@@ -2,8 +2,9 @@
 Description=llama-server (alias coder)
 After=network-online.target
 Wants=network-online.target
-# Refuse to start while paused by the user (see pc/power).
+# Refuse to start while paused: by `ai off` (the hold survives a reboot) or by the CV stack swap (see pc/power).
 ConditionPathExists=!/run/ai/paused
+ConditionPathExists=!/var/lib/ai/hold
 
 [Service]
 User=REPLACE_ME

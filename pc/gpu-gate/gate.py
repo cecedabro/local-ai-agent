@@ -8,9 +8,11 @@ it swaps back. Python 3.11+, standard library only.
 Contract (agreed with the capaciteitsmanager side):
   GET  /v1/status    -> 200 {"state", "detail", "retry_after", "since", "idle_timeout_s", "active_until"}
                         state: idle | loading | active | unloading
-  POST /v1/warmup    -> 202 + status; starts the swap in. With ?pin=1 (`ai gpu on`) the stack stays on: no idle
+  POST /v1/warmup    -> 202 + status; starts the swap in. With ?pin=1 (`ai cv on`) the stack stays on: no idle
                         timer until /v1/cooldown
-  POST /v1/cooldown  -> 202 + status; starts the swap back (`ai gpu off`)
+  POST /v1/cooldown  -> 202 + status; starts the swap back (`ai cv off`)
+Owner hold (`ai off`, the file GATE_HOLD_FILE): nothing swaps in while it exists (state stays idle, detail says
+why, requests get 503 + Retry-After), and a loaded stack swaps back within a tick.
   any other /v1/...  -> active: proxied to the stack (127.0.0.1:8089) with the internal key + X-Requester;
                         idle: starts the swap in; idle/loading/unloading: 503 + Retry-After + status
   GET  /healthz      -> 200 {"ok": true}, no key (local liveness only)
@@ -74,6 +76,7 @@ class Config:
     retry_after: int = 15
     tick_s: float = 5
     beat_s: float = 60
+    hold_file: Path = Path("/var/lib/ai/hold")   # `ai off` (pc/power/ai-ctl): the owner switched AI off
     status_url: str = ""            # agent-status service: the model lease (optional)
     status_token: str = ""
 
@@ -88,6 +91,7 @@ class Config:
                    swap_cmd=shlex.split(e("GATE_SWAP_CMD", "sudo -n /usr/local/sbin/cv-gpu-swap")),
                    idle_s=int(e("GATE_IDLE_S", "600")), load_timeout_s=int(e("GATE_LOAD_TIMEOUT_S", "300")),
                    retry_after=int(e("GATE_RETRY_AFTER", "15")),
+                   hold_file=Path(e("GATE_HOLD_FILE", "/var/lib/ai/hold")),
                    status_url=e("STATUS_URL", "").rstrip("/"), status_token=e("STATUS_TOKEN", ""))
 
 
@@ -146,7 +150,8 @@ class Lease:
 
 
 ACTIVE = "stack up; requests are proxied"
-ACTIVE_PINNED = "stack up and held on (ai gpu on); requests are proxied; ai gpu off switches back to coder"
+ACTIVE_PINNED = "stack up and held on (ai cv on); requests are proxied; ai cv off switches back to coder"
+HELD = "AI is switched off on the PC (ai off); nothing starts until the owner runs: ai on"
 
 
 class Gate:
@@ -168,17 +173,29 @@ class Gate:
         self.state, self.detail, self.since = state, detail, time.time()
         log(f"state {state}: {detail}")
 
+    def held(self) -> bool:
+        try:
+            return self.cfg.hold_file.exists()
+        except OSError:
+            return False
+
     def status(self) -> dict:
+        held = self.held()
         with self.lock:
             busy = self.state in ("loading", "unloading")
-            return {"state": self.state, "detail": self.detail,
+            detail = HELD if held and self.state == "idle" else self.detail
+            return {"state": self.state, "detail": detail,
                     "retry_after": self.cfg.retry_after if busy else None, "since": iso(self.since),
                     "idle_timeout_s": self.cfg.idle_s,
                     "active_until": iso(self.last_request + self.cfg.idle_s)
                     if self.state == "active" and not self.pinned else None}
 
     def want(self, pin: bool = False) -> None:
-        """Make sure the stack is (getting) loaded; *pin* keeps it loaded until cooldown."""
+        """Make sure the stack is (getting) loaded; *pin* keeps it loaded until cooldown. Not while held."""
+        if self.held():
+            with self.lock:
+                self.want_in = False
+            return
         with self.lock:
             if pin:
                 self.pinned = True
@@ -224,6 +241,8 @@ class Gate:
                 ok, msg = False, f"stack not healthy after {self.cfg.load_timeout_s} s"
                 break
             time.sleep(1)
+        if ok and self.held():                            # `ai off` came in while loading
+            ok, msg = False, HELD
         if ok:
             with self.lock:
                 self.last_request = time.time()
@@ -234,7 +253,7 @@ class Gate:
         self.lease.release()
         with self.lock:
             self.pinned = False
-            self._set("idle", f"swap in failed: {msg}")
+            self._set("idle", HELD if self.held() else f"swap in failed: {msg}")
 
     def _swap_out(self) -> None:
         ok, msg = self._swap("out", self.cfg.load_timeout_s)
@@ -249,10 +268,14 @@ class Gate:
         """Swap back after idle_s without requests; keep the PC awake and the lease alive while loaded."""
         next_beat = 0.0
         while not self.stop.wait(self.cfg.tick_s):
+            held = self.held()
             with self.lock:
                 state, idle = self.state, time.time() - self.last_request
                 expired = state == "active" and not self.pinned and self.inflight == 0 and idle > self.cfg.idle_s
-                if expired:
+                if state == "active" and held:
+                    expired, self.pinned = True, False
+                    self._set("unloading", "swapping back: AI switched off on the PC (ai off)")
+                elif expired:
                     self._set("unloading", f"swapping back after {self.cfg.idle_s} s without requests")
             if expired:
                 threading.Thread(target=self._swap_out, daemon=True).start()

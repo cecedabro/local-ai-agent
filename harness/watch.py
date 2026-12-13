@@ -11,8 +11,8 @@ Run it in its own tmux window, inside the project repo:
     agent-watch --once           # one check, for testing
 
 It skips a cycle while an agent-loop holds .agent/lock or the tree is dirty, and
-stops when .agent/WATCH-STOP exists. `ai pause` on the PC also holds it back,
-because agent-loop waits for `ai resume` before using the model.
+stops when .agent/WATCH-STOP exists. `ai off` on the PC also holds it back,
+because agent-loop waits for `ai on` before using the model.
 Stdlib only.
 """
 from __future__ import annotations

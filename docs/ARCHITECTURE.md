@@ -33,7 +33,7 @@ through External Secrets; nothing secret is in this repo.
 | Part | Code | Runs as | Job |
 |---|---|---|---|
 | Model server | `pc/llama/` | systemd unit in WSL2 on the PC | Serves Qwen3.6-35B-A3B (4-bit, MTP) as `coder` on :8080, `/metrics` on |
-| Power control | `pc/power/`, `mac/ai` | Windows tasks + an SSH forced command (:2223) | Keeps the PC awake while `/run/ai/busy` exists; `ai pause/resume` from the Mac |
+| Power control | `pc/power/`, `mac/ai` | Windows tasks + an SSH forced command (:2223) | Keeps the PC awake while `/run/ai/busy` exists; `ai off/on` (Mac or PC) switches coder and the CV stack off and on |
 | Waker | homelab `apps/ai-agent/` | pod on the host network | Sends the magic packet that wakes the sleeping PC |
 | agent-status | `status/app.py` (stdlib) | Deployment `agent-status`, Tailscale only | The status page, the job queue, run history, the model lease, token metrics, and the `/v1` gateway |
 | Devbox | `devbox/` | StatefulSet `devbox-0` (+ Postgres sidecar) | The agent's workplace: repos in `~/repos`, OpenCode, toolchains, Chromium |
@@ -110,14 +110,14 @@ jobs, events, token samples, daily totals, imported history (`status/backfill.py
   Cloudflare Access in front.
 - The devbox has no Kubernetes token, egress is limited (internet on 80/443, the PC, the waker), and
   its GitHub token can push branches and open PRs but the agent never merges.
-- The agent cannot edit protected paths, cannot pause the model (only you can, `ai pause`), and the
+- The agent cannot edit protected paths, cannot switch the model off (only you can, `ai off`), and the
   model is never reachable without a gateway key or the PC's LAN firewall.
 
 ## When something breaks
 
 | Symptom | Look at |
 |---|---|
-| Page says "model unreachable" | Is the PC asleep or paused (`ai status` on the Mac)? `ssh pc`, `systemctl status llama-server` in WSL |
+| Page says "model unreachable" | Is the PC asleep or switched off (`ai status`)? `ssh pc`, `systemctl status llama-server` in WSL |
 | "no worker" on the page | tmux window `agent:queue` in `devbox-0`; `~/.agent-queue-STOP` pauses it |
 | A job never starts | "devbox update waiting" on the Queue card (it starts after the restart); `jobs.running` in `/api/status` |
 | Tasks keep getting skipped | `~/repos/<repo>/.agent/logs/<task>-a<n>.log` in the devbox; the `accept:` command output is at the end; usually the task is too big |
