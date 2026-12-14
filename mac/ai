@@ -1,103 +1,35 @@
 #!/usr/bin/env bash
 # `ai`: control the Windows PC's GPU from the Mac. `ai help` lists every command.
-# The GPU runs either the agent's model (coder, llama-server in WSL) or the cv-skills stack
-# (pc/gpu-gate: the gatekeeper swaps between them). Talks to the PC through `ssh pc` into WSL,
-# and to the gatekeeper over Tailscale (CV_GATE_URL, default http://cv-skills-gpu).
+# Everything except `ai cv deploy` runs pc/power/ai-ctl in WSL over `ssh pc`: the PC has the same `ai`
+# commands (pc/power/ai.cmd), so both sides behave the same.
 set -euo pipefail
 
-GATE="${CV_GATE_URL:-http://cv-skills-gpu}"
 CV_DIR=/opt/cv-skills/AI-Engineers
 COMPOSE="docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml"
 
 # ---------------------------------------------------------------- output
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-  B=$'\e[1m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' C=$'\e[36m' N=$'\e[0m'
+  B=$'\e[1m' D=$'\e[2m' R=$'\e[31m' C=$'\e[36m' G=$'\e[32m' N=$'\e[0m' COLOR=1
 else
-  B='' D='' G='' Y='' R='' C='' N=''
+  B='' D='' R='' C='' G='' N='' COLOR=0
 fi
 ok()   { printf '%s✓%s %s\n' "$G" "$N" "$*"; }
-warn() { printf '%s!%s %s\n' "$Y" "$N" "$*"; }
 fail() { printf '%s✗%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
 step() { printf '%s→%s %s\n' "$C" "$N" "$*"; }
-row()  { printf '  %-14s %s\n' "$1" "$2"; }
+
+UNREACHABLE="PC unreachable (asleep or off?)"
 
 # Run a script in WSL as root. The script goes in on stdin (quoting through PowerShell breaks otherwise).
-pc() { ssh -o LogLevel=ERROR -o ConnectTimeout=8 pc 'wsl -d Ubuntu -u root -- bash -s' \
-         || fail "PC unreachable (asleep or off?)"; }
+pc() { ssh -o LogLevel=ERROR -o ConnectTimeout=8 pc 'wsl -d Ubuntu -u root -- bash -s' || fail "$UNREACHABLE"; }
 
-# ---------------------------------------------------------------- gatekeeper
-gate() {  # gate METHOD PATH -> JSON on stdout
-  curl -sS --max-time 15 -X "$1" -H "X-Requester: ${USER:-mac}" "${GATE}$2" 2>/dev/null \
-    || fail "gatekeeper unreachable at $GATE (PC asleep or off?)"
-}
-
-# One readable line for the gatekeeper's status JSON: "<state>\t<text>".
-describe() {
-  python3 -c '
-import json, sys, datetime as dt
-s = json.load(sys.stdin)
-st, until = s["state"], s.get("active_until")
-def hm(t): return dt.datetime.fromisoformat(t).astimezone().strftime("%H:%M")
-if st == "active" and until is None:
-    txt = "CV stack on, held until you run: ai coder"
-elif st == "active":
-    txt = f"CV stack on, switches back to coder at {hm(until)} (10 min without requests)"
-elif st == "loading":
-    txt = "switching to the CV stack…"
-elif st == "unloading":
-    txt = "switching back to coder…"
-else:
-    txt, d = "coder (CV stack off)", s["detail"]
-    if d != "stack not loaded":
-        txt += "; last change: " + d
-print(f"{st}\t{txt}")'
-}
-
-gpu_line() {  # prints the GPU row
-  local st txt
-  IFS=$'\t' read -r st txt < <(gate GET /v1/status | describe)
-  case "$st" in active) row "GPU" "${G}●${N} $txt" ;; idle) row "GPU" "${C}●${N} $txt" ;; *) row "GPU" "${Y}●${N} $txt" ;; esac
-}
-
-wait_for() {  # wait_for STATE TIMEOUT_S: dots until the gatekeeper reports STATE (or idle after a failed swap)
-  local want="$1" end=$((SECONDS + $2)) st txt
-  while ((SECONDS < end)); do
-    IFS=$'\t' read -r st txt < <(gate GET /v1/status | describe)
-    if [[ "$st" == "$want" ]]; then printf '\n'; return 0; fi
-    if [[ "$want" == active && "$st" == idle ]]; then printf '\n'; fail "$txt"; fi
-    printf '.'; sleep 3
-  done
-  printf '\n'; fail "still not $want after $2 s; check with: ai status"
-}
-
-gpu() {
-  case "${1:-status}" in
-    on)
-      step "Switching the GPU to the CV stack (stops coder)"
-      gate POST '/v1/warmup?pin=1' >/dev/null
-      wait_for active 300
-      ok "CV stack is on and stays on until you run: ${B}ai coder${N}" ;;
-    off)
-      step "Switching the GPU back to coder"
-      gate POST /v1/cooldown >/dev/null
-      wait_for idle 120
-      ok "coder is back (the model takes about a minute to load)" ;;
-    status) gpu_line ;;
-    *) fail "unknown: ai gpu ${1}. Try: ai help" ;;
-  esac
-}
-
-# ---------------------------------------------------------------- coder (llama-server)
-coder_line() {  # coder_line GPU_STATE
-  local s
-  s=$(pc <<<'if test -e /run/ai/paused; then echo paused; else systemctl is-active llama-server || true; fi; test -e /run/ai/busy && echo busy || true')
-  case "$s" in
-    paused*)  if [[ "${1:-idle}" != idle ]]; then row "coder" "${D}●${N} stopped while the GPU runs the CV stack"
-              else row "coder" "${Y}●${N} paused by hand (ai resume starts it)"; fi ;;
-    active*)  row "coder" "${G}●${N} running" ;;
-    *)        row "coder" "${D}●${N} stopped" ;;
-  esac
-  if [[ "$s" == *busy* ]]; then row "PC" "kept awake (a job or the CV stack holds it)"; else row "PC" "may sleep when idle"; fi
+# Run ai-ctl on the PC with these arguments (plain words only: they pass through the Windows shell).
+ctl() {
+  local a rc=0
+  for a in "$@"; do [[ "$a" =~ ^[A-Za-z0-9._-]+$ ]] || fail "bad argument: $a"; done
+  ssh -o LogLevel=ERROR -o ConnectTimeout=8 pc \
+    "wsl -d Ubuntu -u root -- env AI_COLOR=$COLOR /usr/local/sbin/ai-ctl $*" || rc=$?
+  ((rc == 255)) && fail "$UNREACHABLE"
+  return "$rc"
 }
 
 # ---------------------------------------------------------------- cv stack
@@ -131,92 +63,46 @@ $COMPOSE build -q cv-skills-api >/tmp/cv-build.log 2>&1 || { tail -20 /tmp/cv-bu
 if [ -n "\$($COMPOSE ps -q cv-skills-api)" ]; then $COMPOSE up -d cv-skills-api >/dev/null 2>&1; echo restarted; else echo built; fi
 EOF
       ok "$branch is on the PC"
-      echo "  Start it with ${B}ai gpu on${N} (if it was already on, the API was restarted)." ;;
-    status)
-      echo "${B}CV stack${N}"
-      pc <<EOF | while IFS=$'\t' read -r k v; do row "$k" "$v"; done
-cd $CV_DIR
-printf 'branch\t%s\n' "\$(git rev-parse --abbrev-ref HEAD)"
-printf 'commit\t%s\n' "\$(git log -1 --format='%h %s' | cut -c1-70)"
-$COMPOSE ps --format '{{.Service}}\t{{.Status}}' 2>/dev/null | grep . || printf 'containers\tnot running\n'
-EOF
-      gpu_line ;;
-    logs) pc <<<"cd $CV_DIR && $COMPOSE logs --no-log-prefix --tail ${2:-50} cv-skills-api" ;;
-    matcher)
-      # Which matcher the API runs (MATCHER in the PC's .env; see MATCHER-SWITCH.md in AI-Engineers).
-      local want="${2:-}"
-      if [[ -z "$want" ]]; then
-        pc <<EOF | while IFS=$'\t' read -r k v; do row "$k" "$v"; done
-cd $CV_DIR
-printf 'in .env\t%s\n' "\$(sed -n 's/^MATCHER=//p' .env 2>/dev/null | tail -1 | grep . || echo 'not set (eliel, the default)')"
-id=\$($COMPOSE ps -q cv-skills-api)
-if [ -n "\$id" ]; then printf 'API runs\t%s\n' "\$(docker exec "\$id" printenv MATCHER)"; else printf 'API runs\tnothing (stack off)\n'; fi
-EOF
-        return
-      fi
-      [[ "$want" =~ ^(eliel|samy|exact)$ ]] || fail "which one? ai cv matcher eliel|samy|exact"
-      step "Setting MATCHER=$want on the PC"
-      pc <<EOF
-set -euo pipefail
-cd $CV_DIR
-touch .env
-{ grep -v '^MATCHER=' .env || true; echo MATCHER=$want; } > /tmp/cv-env
-cat /tmp/cv-env > .env && rm /tmp/cv-env
-if [ -z "\$($COMPOSE ps -q cv-skills-api)" ]; then echo "stack off: ai gpu on starts it with MATCHER=$want"; exit 0; fi
-$COMPOSE up -d cv-skills-api >/dev/null 2>&1
-id=\$($COMPOSE ps -q cv-skills-api)
-for _ in \$(seq 60); do [ "\$(docker inspect -f '{{.State.Health.Status}}' "\$id")" = healthy ] && break; sleep 2; done
-echo "API: \$(docker inspect -f '{{.State.Health.Status}}' "\$id"), \$($COMPOSE logs --no-log-prefix --since 5m cv-skills-api | grep -o 'koppelhulp .*' | tail -1)"
-EOF
-      ok "MATCHER=$want on the PC" ;;
-    *) fail "unknown: ai cv ${1}. Try: ai help" ;;
+      echo "  Start it with ${B}ai cv on${N} (if it was already on, the API was restarted)." ;;
+    *) ctl cv "$@" ;;
   esac
 }
 
 usage() {
   cat <<EOF
-${B}ai${N}: the PC's GPU from your Mac. It runs either ${B}coder${N} (the agent's model) or the ${B}CV stack${N}.
+${B}ai${N}: the PC's GPU. It runs either ${B}coder${N} (the agent's model) or the ${B}CV stack${N}.
+Same commands on the Mac and on the PC (PowerShell or cmd).
 
 ${B}Overview${N}
-  ai status                  what the GPU and the PC are doing now
+  ai status               what AI, the GPU and the PC are doing now
+
+${B}All AI off / on${N}
+  ai off                  everything off: coder and the CV stack; GPU and RAM freed. Nothing
+                          starts again, also after a reboot, until ai on   (also: pause, stop)
+  ai on                   on again: coder starts (about a minute)          (also: resume)
 
 ${B}Switch the GPU${N}
-  ai gpu on                  CV stack on, and it stays on (stops coder)
-  ai coder                   back to coder (same as: ai gpu off)
-  ai gpu status              just the GPU line
+  ai cv on                CV stack on, stays on (stops coder)              (also: gpu on)
+  ai cv off               back to coder                                    (also: gpu off, coder)
 
 ${B}CV stack${N}
-  ai cv deploy <branch>      put an AI-Engineers branch on the PC and rebuild it
-  ai cv status               branch, commit and containers on the PC
-  ai cv logs [n]             last n lines of the API log (default 50)
-  ai cv matcher [m]          switch the matcher: eliel, samy or exact (no m: which one runs)
+  ai cv status            branch, commit and containers
+  ai cv logs [n]          last n lines of the API log (default 50)
+  ai cv matcher [m]       switch the matcher: eliel, samy or exact (no m: which one runs)
+  ai cv deploy <branch>   put an AI-Engineers branch on the PC and rebuild it
 
-${B}coder by hand${N}
-  ai pause                   stop coder and free the GPU (nothing restarts it)
-  ai resume                  start coder again
+${B}Logs${N}
+  ai logs coder|cv|gate [n]   last n lines of that log (default 50)
 
-${D}Don't run ai gpu on while an agent loop runs: it stops the model the loop uses.
-Settings: CV_GATE_URL (gatekeeper), CV_REPO (your AI-Engineers clone). NO_COLOR=1 turns colours off.${N}
+${D}Don't switch to the CV stack while an agent loop runs: it stops the model the loop uses.
+On the PC: the same ai command, plus "AI off" and "AI on" shortcuts in the Start menu and on the desktop.
+Settings: CV_REPO (your AI-Engineers clone). NO_COLOR=1 turns colours off.${N}
 EOF
 }
 
 case "${1:-help}" in
   help|-h|--help) usage ;;
-  status)
-    echo "${B}PC${N}"
-    gst=$(gate GET /v1/status | describe | cut -f1)
-    coder_line "$gst"
-    gpu_line ;;
-  gpu)   shift; gpu "$@" ;;
-  coder) gpu off ;;
-  cv)    shift; cv "$@" ;;
-  # Dropping the page cache matters: the model file stays cached in WSL's VM after the
-  # server stops, and WSL on Windows 10 does not give that memory back by itself.
-  pause)
-    pc <<<'mkdir -p /run/ai && touch /run/ai/paused && systemctl stop llama-server && sync && echo 3 > /proc/sys/vm/drop_caches && echo 1 > /proc/sys/vm/compact_memory'
-    ok "coder paused; GPU memory and RAM freed. ${B}ai resume${N} starts it again." ;;
-  resume)
-    pc <<<'rm -f /run/ai/paused && systemctl start llama-server'
-    ok "coder starting (the model takes about a minute to load)" ;;
+  cv) shift; cv "$@" ;;
+  status|off|pause|stop|on|resume|gpu|coder|logs) ctl "$@" ;;
   *) printf '%s✗%s unknown command: %s\n\n' "$R" "$N" "$1" >&2; usage >&2; exit 2 ;;
 esac

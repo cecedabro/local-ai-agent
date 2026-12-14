@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# ai-ctl: the PC's GPU switch. One implementation for every way in, run in WSL as root:
+#   Mac      `ai <command>` (mac/ai runs this over `ssh pc`)
+#   Windows  `ai <command>` (pc/power/ai.cmd) and the "AI off" / "AI on" shortcuts (ai.ps1)
+# Installed to /usr/local/sbin/ai-ctl (root 0755) by setup-wsl.sh. `ai-ctl help` lists the commands.
+#
+# The GPU runs either coder (the agent's model, llama-server) or the CV stack (the cv-skills gatekeeper
+# swaps between them, pc/gpu-gate). `ai off` switches both off with an owner hold (HOLD): llama-server's unit,
+# the gatekeeper and cv-gpu-swap all refuse to start anything while it exists. It lives on disk, so a reboot
+# or WSL restart keeps it; only `ai on` lifts it.
+set -euo pipefail
+
+FLAGS=${AI_FLAGS:-/run/ai}                          # paused, busy, gpu-gate: runtime flags
+HOLD=${AI_HOLD:-/var/lib/ai/hold}                   # the owner's off switch (persistent)
+GATE=${AI_GATE_URL:-http://127.0.0.1:8088}          # the gatekeeper, local in WSL
+SWAP=${AI_SWAP:-/usr/local/sbin/cv-gpu-swap}
+CODER_URL=${AI_CODER_URL:-http://127.0.0.1:8080}
+CV_DIR=${CV_DIR:-/opt/cv-skills/AI-Engineers}
+BUSY_TTL_MIN=20                                     # ai-power.ps1 ignores an older busy flag
+
+# ---------------------------------------------------------------- output
+if [[ -z "${NO_COLOR:-}" && ( -t 1 || "${AI_COLOR:-}" == 1 ) ]]; then
+  B=$'\e[1m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' C=$'\e[36m' N=$'\e[0m'
+else
+  B='' D='' G='' Y='' R='' C='' N=''
+fi
+ok()   { printf '%s✓%s %s\n' "$G" "$N" "$*"; }
+fail() { printf '%s✗%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+step() { printf '%s→%s %s\n' "$C" "$N" "$*"; }
+row()  { printf '  %-10s %s\n' "$1" "$2"; }
+
+held() { [[ -e "$HOLD" ]]; }
+held_since() { date -r "$HOLD" '+%a %H:%M' 2>/dev/null || echo '?'; }
+
+free_ram() {
+  # The model file stays in WSL's page cache after the server stops, and WSL on Windows 10 does not give
+  # that memory back by itself.
+  { sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory; } 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- gatekeeper
+gate() {  # gate METHOD PATH -> JSON on stdout; non-zero if the gatekeeper does not answer
+  curl -sS --max-time 10 -X "$1" -H "X-Requester: ai-ctl" "${GATE}$2" 2>/dev/null
+}
+
+# "<state>\t<text>" for the gatekeeper's status JSON, or "down\t..." if it does not answer.
+gate_line() {
+  local js
+  js=$(gate GET /v1/status) || { printf 'down\tgatekeeper not answering (systemctl status cv-gpu-gate)\n'; return 0; }
+  python3 -c '
+import json, sys, datetime as dt
+s = json.loads(sys.argv[1])
+st, until, d = s["state"], s.get("active_until"), s.get("detail", "")
+def hm(t): return dt.datetime.fromisoformat(t).astimezone().strftime("%H:%M")
+if st == "active" and until is None:
+    txt = "CV stack, stays on until: ai cv off"
+elif st == "active":
+    txt = f"CV stack, back to coder at {hm(until)} (10 min without requests)"
+elif st == "loading":
+    txt = "switching to the CV stack…"
+elif st == "unloading":
+    txt = "switching back to coder…"
+else:
+    txt = "coder"
+    if d and d != "stack not loaded" and "ai off" not in d:
+        txt += " (last change: " + d + ")"
+print(f"{st}\t{txt}")' "$js"
+}
+
+gate_state() { gate_line | cut -f1; }
+
+wait_for() {  # wait_for STATE TIMEOUT_S: dots until the gatekeeper reports STATE
+  local want="$1" end=$((SECONDS + $2)) st txt
+  while ((SECONDS < end)); do
+    IFS=$'\t' read -r st txt < <(gate_line)
+    if [[ "$st" == "$want" ]]; then printf '\n'; return 0; fi
+    if [[ "$st" == down ]]; then printf '\n'; fail "$txt"; fi
+    if [[ "$want" == active && "$st" == idle ]]; then
+      printf '\n'; fail "the swap failed: $(gate GET /v1/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["detail"])')"
+    fi
+    printf '.'; sleep "${AI_POLL_S:-3}"
+  done
+  printf '\n'; fail "still not $want after $2 s; check with: ai status"
+}
+
+# ---------------------------------------------------------------- commands
+cmd_off() {
+  mkdir -p "$(dirname "$HOLD")" "$FLAGS"
+  if held; then step "Already off since $(held_since); making sure everything is stopped"; fi
+  date '+%Y-%m-%dT%H:%M:%S%z' > "$HOLD"; chmod 0644 "$HOLD"
+  touch "$FLAGS/paused"                             # agent jobs see "paused" and wait
+  step "Stopping coder"
+  systemctl stop llama-server
+  if [[ $(gate_state) == down ]]; then
+    if [[ -e "$FLAGS/gpu-gate" ]]; then step "Stopping the CV stack (gatekeeper not answering)"; "$SWAP" out >/dev/null; fi
+  elif [[ $(gate_state) != idle ]]; then
+    step "Stopping the CV stack"
+    gate POST /v1/cooldown >/dev/null || true
+    wait_for idle 330                               # a swap in that is still loading finishes first
+  fi
+  free_ram
+  ok "Everything is off: coder and the CV stack. GPU memory and RAM are free."
+  echo "  It stays off, also after a reboot, until: ${B}ai on${N}"
+}
+
+cmd_on() {
+  if ! held && ! [[ -e "$FLAGS/paused" ]] && systemctl is-active --quiet llama-server; then
+    ok "Already on: coder is running."; return 0
+  fi
+  rm -f "$HOLD"
+  if [[ -e "$FLAGS/gpu-gate" ]]; then
+    ok "On again. The GPU runs the CV stack right now; coder starts when it switches back (now: ai cv off)."
+    return 0
+  fi
+  rm -f "$FLAGS/paused"
+  systemctl start llama-server
+  ok "On: coder is starting (the model takes about a minute to load)."
+}
+
+cmd_cv() {
+  case "${1:-status}" in
+    on)
+      held && fail "AI is off (since $(held_since)). Turn it on first: ai on"
+      [[ $(gate_state) == down ]] && fail "gatekeeper not answering (systemctl status cv-gpu-gate)"
+      step "Switching the GPU to the CV stack (stops coder)"
+      gate POST '/v1/warmup?pin=1' >/dev/null
+      wait_for active 330
+      ok "The CV stack is on and stays on until: ${B}ai cv off${N}" ;;
+    off)
+      [[ $(gate_state) == down ]] && fail "gatekeeper not answering (systemctl status cv-gpu-gate)"
+      step "Switching the GPU back to coder"
+      gate POST /v1/cooldown >/dev/null
+      wait_for idle 120
+      if held; then ok "The CV stack is off; coder stays off too (ai off). ${B}ai on${N} starts it."
+      else ok "coder is back (the model takes about a minute to load)"; fi ;;
+    status)
+      local compose=(docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml)
+      echo "${B}CV stack${N}"
+      if cd "$CV_DIR" 2>/dev/null; then
+        row branch "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+        row commit "$(git log -1 --format='%h %s' 2>/dev/null | cut -c1-70)"
+        "${compose[@]}" ps --format $'{{.Service}}\t{{.Status}}' 2>/dev/null | grep . \
+          | while IFS=$'\t' read -r k v; do row "$k" "$v"; done || row containers "not running"
+      else
+        row checkout "missing: $CV_DIR"
+      fi
+      row GPU "$(gate_line | cut -f2)" ;;
+    logs)
+      local n="${2:-50}"
+      [[ "$n" =~ ^[0-9]+$ ]] || fail "lines must be a number: $n"
+      cd "$CV_DIR" && docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml logs --no-log-prefix --tail "$n" cv-skills-api ;;
+    matcher)
+      # Which matcher the API runs (MATCHER in the stack's .env; see MATCHER-SWITCH.md in AI-Engineers).
+      local want="${2:-}" id
+      local compose=(docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml)
+      cd "$CV_DIR" || fail "missing: $CV_DIR"
+      if [[ -z "$want" ]]; then
+        row "in .env" "$(sed -n 's/^MATCHER=//p' .env 2>/dev/null | tail -1 | grep . || echo 'not set (eliel, the default)')"
+        id=$("${compose[@]}" ps -q cv-skills-api 2>/dev/null || true)
+        if [[ -n "$id" ]]; then row "API runs" "$(docker exec "$id" printenv MATCHER)"; else row "API runs" "nothing (stack off)"; fi
+        return 0
+      fi
+      [[ "$want" =~ ^(eliel|samy|exact)$ ]] || fail "which one? ai cv matcher eliel|samy|exact"
+      step "Setting MATCHER=$want"
+      touch .env
+      { grep -v '^MATCHER=' .env || true; echo "MATCHER=$want"; } > /tmp/cv-env
+      cat /tmp/cv-env > .env && rm /tmp/cv-env
+      if [[ -z "$("${compose[@]}" ps -q cv-skills-api 2>/dev/null)" ]]; then
+        ok "MATCHER=$want; the stack is off, ai cv on starts it with this matcher"; return 0
+      fi
+      "${compose[@]}" up -d cv-skills-api >/dev/null 2>&1
+      id=$("${compose[@]}" ps -q cv-skills-api)
+      for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" == healthy ]] && break; sleep 2; done
+      echo "API: $(docker inspect -f '{{.State.Health.Status}}' "$id"), $("${compose[@]}" logs --no-log-prefix --since 5m cv-skills-api | grep -o 'koppelhulp .*' | tail -1)"
+      ok "MATCHER=$want" ;;
+    *) fail "unknown: ai cv ${1}. Try: ai help" ;;
+  esac
+}
+
+cmd_logs() {
+  local unit n="${2:-50}"
+  case "${1:-coder}" in
+    coder) unit=llama-server ;;
+    gate)  unit=cv-gpu-gate ;;
+    cv)    cmd_cv logs "$n"; return ;;
+    *) fail "unknown: ai logs ${1}. Try: ai logs coder|cv|gate [lines]" ;;
+  esac
+  [[ "$n" =~ ^[0-9]+$ ]] || fail "lines must be a number: $n"
+  journalctl -u "$unit" -n "$n" --no-pager -o short-iso
+}
+
+cmd_status() {
+  local gst gtxt code
+  IFS=$'\t' read -r gst gtxt < <(gate_line)
+  echo "${B}PC${N}"
+  if held; then row AI "${Y}●${N} off since $(held_since) (ai on turns it back on)"
+  else row AI "${G}●${N} on"; fi
+  if held; then
+    row coder "${D}●${N} off"
+  elif [[ -e "$FLAGS/gpu-gate" || ( "$gst" != idle && "$gst" != down ) ]]; then
+    row coder "${D}●${N} stopped while the GPU runs the CV stack"
+  elif systemctl is-active --quiet llama-server; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$CODER_URL/health" 2>/dev/null || true)
+    if [[ "$code" == 200 ]]; then row coder "${G}●${N} ready"; else row coder "${Y}●${N} running, model loading"; fi
+  elif [[ -e "$FLAGS/paused" ]]; then
+    row coder "${Y}●${N} paused (ai on starts it)"
+  else
+    row coder "${R}●${N} stopped (ai logs coder; ai on starts it)"
+  fi
+  case "$gst" in
+    active) row GPU "${G}●${N} $gtxt" ;;
+    down)   row GPU "${R}●${N} $gtxt" ;;
+    idle)   if held; then row GPU "${D}●${N} free (nothing on it)"; else row GPU "${C}●${N} $gtxt"; fi ;;
+    *)      row GPU "${Y}●${N} $gtxt" ;;
+  esac
+  if [[ -n $(find "$FLAGS/busy" -mmin -"$BUSY_TTL_MIN" 2>/dev/null) ]]; then
+    row awake "kept awake (an agent job or the CV stack)"
+  else
+    row awake "may sleep when idle"
+  fi
+}
+
+usage() {
+  cat <<EOF
+${B}ai${N}: the PC's GPU. It runs either ${B}coder${N} (the agent's model) or the ${B}CV stack${N}.
+Same commands on the Mac and on the PC (PowerShell or cmd).
+
+${B}Overview${N}
+  ai status               what AI, the GPU and the PC are doing now
+
+${B}All AI off / on${N}
+  ai off                  everything off: coder and the CV stack; GPU and RAM freed. Nothing
+                          starts again, also after a reboot, until ai on   (also: pause, stop)
+  ai on                   on again: coder starts (about a minute)          (also: resume)
+
+${B}Switch the GPU${N}
+  ai cv on                CV stack on, stays on (stops coder)              (also: gpu on)
+  ai cv off               back to coder                                    (also: gpu off, coder)
+
+${B}CV stack${N}
+  ai cv status            branch, commit and containers
+  ai cv logs [n]          last n lines of the API log (default 50)
+  ai cv matcher [m]       switch the matcher: eliel, samy or exact (no m: which one runs)
+  ai cv deploy <branch>   Mac only: put an AI-Engineers branch on the PC and rebuild it
+
+${B}Logs${N}
+  ai logs coder|cv|gate [n]   last n lines of that log (default 50)
+
+${D}Don't switch to the CV stack while an agent loop runs: it stops the model the loop uses.
+On the PC: the Start menu and desktop have "AI off" and "AI on" shortcuts.${N}
+EOF
+}
+
+case "${1:-help}" in
+  help|-h|--help)   usage ;;
+  status)           cmd_status ;;
+  off|pause|stop)   cmd_off ;;
+  on|resume)        cmd_on ;;
+  cv)               shift; cmd_cv "$@" ;;
+  gpu)              shift; cmd_cv "${1:-status}" ;;
+  coder)            cmd_cv off ;;
+  logs)             shift; cmd_logs "$@" ;;
+  *) printf '%s✗%s unknown command: %s\n\n' "$R" "$N" "$1" >&2; usage >&2; exit 2 ;;
+esac

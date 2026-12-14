@@ -25,7 +25,7 @@ back to sleep when done.
   notifications, `REPORT.md` + PR at the end.
 - **Safety:** own namespace, no SA token, default-deny egress (public internet on 80/443 plus the PC and
   waker; no hostname filtering, the CNI cannot), repo-scoped GitHub token, PRs into `main`, protected paths.
-  The devbox cannot pause the model; only the user can (`ai pause`).
+  The devbox cannot switch the model off; only the user can (`ai off`).
 - **Agent environment:** a toolbox in the image (uv, node, platformio, kustomize, shellcheck, Chromium,
   bandit, pip-audit, schemathesis), a Postgres sidecar, offline docs via `fetch-docs`. No Docker.
 

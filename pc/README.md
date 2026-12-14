@@ -56,7 +56,10 @@ Then elevated PowerShell in `pc/power/`:
 ```
 `Start-ScheduledTask ai-power` (or reboot) and check `pc\power\ai-power.log`: it should show the
 keepalive and, on Windows 10, `portproxy: 8080,2223 -> <WSL address>` (`netsh interface portproxy show all`).
-Desktop shortcuts for `ai.ps1 pause` and `ai.ps1 resume`.
+Then, in a normal PowerShell in `pc/power/`: `.\install-ai-command.ps1`. It puts `ai` on your PATH (the same
+commands as on the Mac: `ai off`, `ai on`, `ai status`, `ai help`) and adds "AI off" / "AI on" shortcuts to the
+Start menu and the desktop. `ai off` stops coder and the CV stack and keeps them off, also after a reboot, until
+`ai on`.
 
 **Check:** sleep the PC, `curl -X POST` the waker from the devbox (`curl -X POST -H "X-Waker-Token: $WAKER_TOKEN" $WAKER_URL/wake`),
 PC answers within ~90 s. `ssh -p 2223 <you>@<pc-ip> busy on` keeps it awake;
@@ -71,4 +74,6 @@ PC answers within ~90 s. `ssh -p 2223 <you>@<pc-ip> busy on` keeps it awake;
 | `llama/llama-server.env` | `/etc/llama/llama-server.env` (by setup-wsl.sh) |
 | `llama/llama-server.service` | `/etc/systemd/system/` (by setup-wsl.sh) |
 | `power/ai-power-remote` | `/usr/local/bin/` (by setup-wsl.sh) |
+| `power/ai-ctl` | `/usr/local/sbin/` (by setup-wsl.sh): every `ai` command, Mac and PC |
+| `power/ai.cmd`, `power/ai.ps1` | `%LOCALAPPDATA%\ai\` (by install-ai-command.ps1): `ai` on Windows, the shortcuts |
 | `power/ai-power.ps1` | stays here; boot task points at it (keeps WSL up, portproxy on Windows 10) |

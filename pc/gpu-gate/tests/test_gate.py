@@ -70,7 +70,7 @@ class GateTest(unittest.TestCase):
         self.cfg = gate.Config(port=0, auth="keys", upstream=f"http://127.0.0.1:{self.up.server_port}", keys_file=self.dir / "keys",
                                internal_key_file=self.dir / "internal",
                                swap_cmd=[sys.executable, str(self.dir / "swap.py"), str(self.dir)],
-                               idle_s=1, load_timeout_s=10, tick_s=0.1, beat_s=0.2)
+                               idle_s=1, load_timeout_s=10, tick_s=0.1, beat_s=0.2, hold_file=self.dir / "hold")
         self.server, self.gate = gate.make_server(self.cfg)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
@@ -189,6 +189,35 @@ class GateTest(unittest.TestCase):
         self.call("POST", "/v1/warmup")                           # a plain warmup after that has the timer again
         self.wait_state("active")
         self.wait_state("idle")
+
+    def test_owner_hold_blocks_every_swap_in(self) -> None:
+        (self.dir / "hold").touch()                               # `ai off`
+        code, st, _ = self.call("POST", "/v1/warmup?pin=1")
+        self.assertEqual((code, st["state"]), (202, "idle"))
+        self.assertIn("ai off", st["detail"])
+        code, st, headers = self.call("POST", "/v1/skills-profile", {})
+        self.assertEqual((code, st["state"], headers.get("Retry-After")), (503, "idle", "15"))
+        time.sleep(0.5)
+        self.assertEqual(self.swaps(), [])
+        (self.dir / "hold").unlink()                              # `ai on`
+        self.call("POST", "/v1/warmup")
+        self.wait_state("active")
+
+    def test_owner_hold_swaps_a_pinned_stack_back(self) -> None:
+        self.call("POST", "/v1/warmup?pin=1")
+        self.wait_state("active")
+        (self.dir / "hold").touch()
+        st = self.wait_state("idle")
+        self.assertIn("ai off", st["detail"])
+        self.assertEqual(self.swaps()[-1], "out")
+        self.assertFalse(self.gate.pinned)
+
+    def test_owner_hold_during_loading_ends_idle(self) -> None:
+        self.call("POST", "/v1/warmup")
+        (self.dir / "hold").touch()
+        st = self.wait_state("idle")
+        self.assertIn("ai off", st["detail"])
+        self.assertEqual(self.swaps()[-1], "out")
 
     def test_long_request_is_not_unloaded_midway(self) -> None:
         self.cfg.idle_s = 1

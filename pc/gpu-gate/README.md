@@ -2,7 +2,8 @@
 
 The PC answers cv-skills requests on demand (uwv-hva/capaciteitsmanager#479). A small always-on gatekeeper
 in WSL takes the requests. The first one swaps the GPU from the agent's model (`coder`) to the AI-Engineers
-stack. After 10 min without requests it swaps back, unless `ai gpu on` pinned it (then it stays until `ai gpu off`).
+stack. After 10 min without requests it swaps back, unless `ai cv on` pinned it (then it stays until `ai cv off`).
+`ai off` (the owner's hold, `/var/lib/ai/hold`) blocks it entirely: see Owner hold.
 
 ```
 kind: API → CV_AI_PROXY cv-skills-egress:1055 (tailscale userspace, ephemeral node, tag:cv-skills-client)
@@ -17,7 +18,7 @@ kind: API → CV_AI_PROXY cv-skills-egress:1055 (tailscale userspace, ephemeral 
 | Call | Answer |
 |---|---|
 | `GET /v1/status` | 200 `{"state", "detail", "retry_after", "since", "idle_timeout_s", "active_until"}`; state is `idle`, `loading`, `active` or `unloading` |
-| `POST /v1/warmup` | 202 + status; starts the swap in. `?pin=1` (`ai gpu on`) keeps it on: no idle timer until `/v1/cooldown` |
+| `POST /v1/warmup` | 202 + status; starts the swap in. `?pin=1` (`ai cv on`) keeps it on: no idle timer until `/v1/cooldown` |
 | `POST /v1/cooldown` | 202 + status; starts the swap back |
 | any other `/v1/…` | active: proxied. Otherwise 503 + `Retry-After: 15` + the status body; idle/unloading also start a swap in |
 | `GET /healthz` | 200, no key; local liveness only |
@@ -38,18 +39,28 @@ kind: API → CV_AI_PROXY cv-skills-egress:1055 (tailscale userspace, ephemeral 
 - **`in`:**
   - Checks first that every image of the compose files, and `MODEL_PATH`, is already there; otherwise it fails
     fast (exit 3). The containers have no internet.
-  - Then the `ai pause` steps: `/run/ai/paused`, stop llama-server, free RAM.
+  - Refused (exit 4) while the owner's hold exists (`ai off`).
+  - Then it stops coder: `/run/ai/paused`, stop llama-server, free RAM.
   - Then `/run/ai/busy` so Windows stays awake.
   - Then `docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml up -d`.
   - After that the gatekeeper waits for `/healthz` on 8089.
 - **`out`:**
   - `compose down`, then starts llama-server again.
-  - If `coder` was paused by hand before the swap, it stays paused.
+  - While the owner's hold exists (`ai off`), coder stays off.
   - The busy flag is left to expire (20 min TTL), so it never clears an agent job's flag.
 - **`beat`:** touches the busy flag; the gatekeeper calls it every minute while active.
 - **Model lease (optional, `STATUS_URL`/`STATUS_TOKEN` in gate.env):**
   - The gatekeeper takes the lease with `preempt`, falling back to `acquire` on an older status service.
   - It goes ahead either way: a cv-skills request wins over agent jobs.
+
+## Owner hold (`ai off`)
+
+- `ai off` (Mac, PC terminal or the "AI off" shortcut; `pc/power/ai-ctl`) writes `/var/lib/ai/hold`. It is on disk,
+  so it survives a reboot; only `ai on` removes it.
+- While it exists, the gatekeeper swaps nothing in: `/v1/status` stays `idle` with a detail that says why, and
+  requests get 503 + `Retry-After` as usual. A loaded stack (pinned or not) swaps back within a tick; a swap
+  in that was loading ends idle.
+- `cv-gpu-swap in` refuses it too, and `out` keeps coder off. llama-server's unit has the same condition.
 
 ## Install on the PC (done 2026-11-24)
 
@@ -77,7 +88,7 @@ kind: API → CV_AI_PROXY cv-skills-egress:1055 (tailscale userspace, ephemeral 
    - Pull the stack's images and model in advance.
 4. **Windows:** `tailscale serve --bg --tcp=80 tcp://127.0.0.1:8088` (TCP, not `--http`: HTTP serve matches the
    Host header, so IP access and other Host values would get 404). Check from the Mac with
-   `ai gpu status`.
+   `ai status`.
 
 **Undo:**
 - Windows: `tailscale serve reset`.
@@ -99,25 +110,25 @@ kind: API → CV_AI_PROXY cv-skills-egress:1055 (tailscale userspace, ephemeral 
   `secret/cap-app/cv-skills-tailscale` (`authkey`).
 - **Compose:** later, the same egress proxy as a compose service.
 
-## From the Mac
+## From the Mac or the PC
 
-`ai gpu on|off|status` (`ai coder` = `ai gpu off`). `ai gpu on` pins the stack: it stays on until `ai gpu off`;
-a stack started by a request (kind) still swaps back after 10 min idle. It calls `http://cv-skills-gpu` over Tailscale (`CV_GATE_URL` overrides); no key.
+`ai cv on|off|status` (old names still work: `ai gpu on|off`, `ai coder`). `ai cv on` pins the stack: it stays on until `ai cv off`;
+a stack started by a request (kind) still swaps back after 10 min idle. `ai` runs `ai-ctl` on the PC (over `ssh pc` from the Mac), which talks to the gatekeeper on 127.0.0.1:8088.
 
 ### A new AI-Engineers branch on the PC
 
 ```bash
 ai cv deploy feature/366-koppelhulp-in-service   # copy the branch over, rebuild the image, restart the API if it runs
-ai gpu on                                         # swap the stack in and keep it on (pauses coder); wait for "active"
+ai cv on                                          # swap the stack in and keep it on (pauses coder); wait for "active"
 ai cv status                                      # branch, gatekeeper state, containers
 ai cv logs                                        # the API log (e.g. the "Catalogus … geladen" line)
-ai coder                                          # swap back to coder (same as ai gpu off)
+ai cv off                                         # swap back to coder
 ```
 
 - `/opt/cv-skills/AI-Engineers` on the PC is a git checkout, but the PC has no GitHub access: `ai cv deploy` fetches
   the branch in your Mac clone (`CV_REPO`, default `~/HvA/UWV Project/AI-Engineers`) and sends it as a git bundle.
 - The first build of a branch with new dependencies takes about 10 minutes (torch CPU); later builds use the cache.
-- Don't deploy while an agent job runs if you will also `ai gpu on`: the swap stops `coder`.
+- Don't deploy while an agent job runs if you will also `ai cv on`: the swap stops `coder`.
 
 ## Tests
 

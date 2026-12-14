@@ -31,6 +31,8 @@ sed "s/REPLACE_ME/${ME}/g" "${REPO}/pc/llama/llama-server.service" | sudo tee /e
 
 # Forced-command script + sudo rule limited to llama-server.
 sudo install -m 0755 "${REPO}/pc/power/ai-power-remote" /usr/local/bin/ai-power-remote
+# Your `ai` commands (Mac over ssh, Windows ai.cmd) all run this, as root.
+sudo install -m 0755 "${REPO}/pc/power/ai-ctl" /usr/local/sbin/ai-ctl
 echo "${ME} ALL=(root) NOPASSWD: /usr/bin/systemctl restart llama-server, /usr/bin/systemctl start llama-server, /usr/bin/systemctl stop llama-server" \
   | sudo tee /etc/sudoers.d/ai-power >/dev/null
 sudo chmod 0440 /etc/sudoers.d/ai-power

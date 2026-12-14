@@ -6,6 +6,7 @@
 set -euo pipefail
 
 FLAGS=/run/ai
+HOLD=/var/lib/ai/hold        # `ai off` (ai-ctl): the owner switched AI off; survives a reboot
 read -r verb arg _ <<<"${SSH_ORIGINAL_COMMAND:-status}"
 
 case "${verb}:${arg:-}" in
@@ -16,11 +17,11 @@ case "${verb}:${arg:-}" in
   busy:off)
     rm -f "${FLAGS}/busy"; echo busy-off ;;
   status:)
-    if [[ -e "${FLAGS}/paused" ]]; then echo paused
+    if [[ -e "${FLAGS}/paused" || -e "${HOLD}" ]]; then echo paused
     elif systemctl is-active --quiet llama-server; then echo ready
     else echo down; fi ;;
   restart:)
-    if [[ -e "${FLAGS}/paused" ]]; then echo paused; exit 0; fi
+    if [[ -e "${FLAGS}/paused" || -e "${HOLD}" ]]; then echo paused; exit 0; fi
     sudo -n /usr/bin/systemctl restart llama-server; echo restarting ;;
   *)
     echo "usage: busy on|busy off|status|restart" >&2; exit 2 ;;

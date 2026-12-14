@@ -26,9 +26,9 @@ download and open in a browser; arrow keys, F for fullscreen, P to print).
 | --- | --- | --- |
 | `pc/wsl/` | `.wslconfig`, `wsl.conf` | PC |
 | `pc/llama/` | build, bench, systemd unit, server flags | PC (WSL) |
-| `pc/power/` | keep-awake, pause/resume, SSH forced command, setup | PC (Windows + WSL) |
+| `pc/power/` | keep-awake, `ai` commands (`ai-ctl`, Windows `ai.cmd` + shortcuts), SSH forced command, setup | PC (Windows + WSL) |
 | `devbox/` | Container image for the agent pod (toolchains, QA tools, Chromium, `fetch-docs`) | k3s |
-| `mac/` | `ai pause\|resume\|status`: control the model from the Mac over `ssh pc` | Mac |
+| `mac/` | `ai`: the PC's GPU from the Mac (`ai help`); the same commands run on the PC itself (`pc/power/ai-ctl`) | Mac |
 | (homelab repo) `apps/ai-agent/` | Cluster side: namespaces, devbox StatefulSet, waker, NetworkPolicy, ExternalSecrets | k3s (via Flux) |
 | `harness/` | `loop.py` and its prompt; project templates | devbox pod |
 | `status/` | Status page, job queue, model lease and `/v1` gateway (stdlib Python, `status/SPEC.md`) | k3s |
@@ -63,7 +63,7 @@ cluster objects such as the privileged waker namespace.
 | Chat with the model | Dewdrop (dewdrop.cedricschippers.dev), or the quick chat on the status page. Chat goes before agent work in the gateway's queue |
 | Fix failures on main automatically | in a tmux window in the project repo: `agent-watch` (checks every 10 min, one fix PR per failing commit; stop with `touch .agent/WATCH-STOP`) |
 | Tell it what to do | edit `PLAN.md` / `SPEC.md` / `AGENTS.md` in the project repo; the agent cannot edit them |
-| Free the GPU for myself | on the Mac: `ai pause`; give it back with `ai resume`; `ai status` |
+| Free the GPU for myself | `ai off` (coder and the CV stack, stays off after a reboot); back with `ai on`; `ai status`. Mac terminal, PC terminal, or the "AI off" / "AI on" shortcuts on the PC |
 | Watch the GPU | `ssh -t pc "nvidia-smi -l 2"` |
 | Read the model log | `ssh pc 'wsl -d Ubuntu -u root -- journalctl -u llama-server -f'` |
 | Get offline docs for the agent | on the devbox: `fetch-docs` (into `~/docs`, searched with `rg`) |
@@ -81,7 +81,7 @@ browser and no parallel heavy jobs.
   the waker. Private ranges and other pods are blocked. The cluster network cannot filter by
   hostname, so GitHub/PyPI/npm are not singled out. Ingress is closed.
 - The devbox key on the PC only runs `ai-power-remote` (busy/status/restart). It cannot pause or
-  resume the model: that switch is yours (`ai pause`), and while paused nothing restarts the server.
+  resume the model: that switch is yours (`ai off`), and while it is off nothing restarts the server or the CV stack.
 - Protected paths the agent may not change (checked by the harness): `tests/`, `contract/`,
   `PLAN.md`, `SPEC.md`, `AGENTS.md` (set with `PROTECTED`), plus every path listed in the project's
   committed `.agent-protected` file (which protects itself).

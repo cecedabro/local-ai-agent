@@ -356,7 +356,7 @@ class Pc:
             status = self.ssh("status")
             if status == "paused":
                 if not paused_notified:
-                    notify("PC paused", "Waiting for `ai resume` on the PC.", "pause_button")
+                    notify("PC paused", "Waiting for `ai on` on the PC.", "pause_button")
                     paused_notified = True
                 time.sleep(300)
                 deadline = time.monotonic() + timeout   # waiting on you, not a fault

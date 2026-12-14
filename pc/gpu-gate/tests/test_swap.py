@@ -32,7 +32,7 @@ class SwapTest(unittest.TestCase):
         self.log = self.d / "log"
         self.env = dict(os.environ, PATH=f"{self.d / 'bin'}:{os.environ['PATH']}", LOG=str(self.log),
                         MISSING=str(self.d / "missing"), CV_GATE_SWAP_ENV=str(self.d / "swap.env"),
-                        CV_GATE_FLAGS=str(self.flags))
+                        CV_GATE_FLAGS=str(self.flags), CV_GATE_HOLD=str(self.d / "hold"))
 
     def swap(self, verb: str) -> subprocess.CompletedProcess:
         return subprocess.run(["bash", str(SWAP), verb], env=self.env, capture_output=True, text=True)
@@ -60,12 +60,21 @@ class SwapTest(unittest.TestCase):
         self.assertNotIn("systemctl", self.calls())
         self.assertFalse((self.flags / "paused").exists())
 
-    def test_paused_by_hand_stays_paused(self) -> None:
-        self.flags.mkdir()
-        (self.flags / "paused").touch()
-        self.swap("in")
-        self.swap("out")
+    def test_hold_refuses_the_swap_in_and_touches_nothing(self) -> None:
+        (self.d / "hold").touch()
+        res = self.swap("in")
+        self.assertEqual(res.returncode, 4)
+        self.assertIn("ai off", res.stderr)
+        self.assertEqual(self.calls(), "")
+        self.assertFalse((self.flags / "busy").exists())
+
+    def test_hold_set_while_the_stack_runs_keeps_coder_off_on_the_way_out(self) -> None:
+        self.assertEqual(self.swap("in").returncode, 0)
+        (self.d / "hold").touch()                                 # `ai off` while the stack is up
+        self.assertEqual(self.swap("out").returncode, 0)
+        self.assertIn("down", self.calls())
         self.assertTrue((self.flags / "paused").exists())
+        self.assertFalse((self.flags / "gpu-gate").exists())
         self.assertNotIn("systemctl start", self.calls())
 
     def test_unknown_verb(self) -> None:
