@@ -88,6 +88,7 @@ ${B}Switch the GPU${N}
 ${B}CV stack${N}
   ai cv status            branch, commit and containers
   ai cv logs [n]          last n lines of the API log (default 50)
+  ai cv matcher [m]       switch the matcher: eliel, samy or exact (no m: which one runs)
   ai cv deploy <branch>   put an AI-Engineers branch on the PC and rebuild it
 
 ${B}Logs${N}

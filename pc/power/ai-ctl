@@ -149,6 +149,30 @@ cmd_cv() {
       local n="${2:-50}"
       [[ "$n" =~ ^[0-9]+$ ]] || fail "lines must be a number: $n"
       cd "$CV_DIR" && docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml logs --no-log-prefix --tail "$n" cv-skills-api ;;
+    matcher)
+      # Which matcher the API runs (MATCHER in the stack's .env; see MATCHER-SWITCH.md in AI-Engineers).
+      local want="${2:-}" id
+      local compose=(docker compose -p cv-skills -f compose.yaml -f compose.gpu.yml)
+      cd "$CV_DIR" || fail "missing: $CV_DIR"
+      if [[ -z "$want" ]]; then
+        row "in .env" "$(sed -n 's/^MATCHER=//p' .env 2>/dev/null | tail -1 | grep . || echo 'not set (eliel, the default)')"
+        id=$("${compose[@]}" ps -q cv-skills-api 2>/dev/null || true)
+        if [[ -n "$id" ]]; then row "API runs" "$(docker exec "$id" printenv MATCHER)"; else row "API runs" "nothing (stack off)"; fi
+        return 0
+      fi
+      [[ "$want" =~ ^(eliel|samy|exact)$ ]] || fail "which one? ai cv matcher eliel|samy|exact"
+      step "Setting MATCHER=$want"
+      touch .env
+      { grep -v '^MATCHER=' .env || true; echo "MATCHER=$want"; } > /tmp/cv-env
+      cat /tmp/cv-env > .env && rm /tmp/cv-env
+      if [[ -z "$("${compose[@]}" ps -q cv-skills-api 2>/dev/null)" ]]; then
+        ok "MATCHER=$want; the stack is off, ai cv on starts it with this matcher"; return 0
+      fi
+      "${compose[@]}" up -d cv-skills-api >/dev/null 2>&1
+      id=$("${compose[@]}" ps -q cv-skills-api)
+      for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" == healthy ]] && break; sleep 2; done
+      echo "API: $(docker inspect -f '{{.State.Health.Status}}' "$id"), $("${compose[@]}" logs --no-log-prefix --since 5m cv-skills-api | grep -o 'koppelhulp .*' | tail -1)"
+      ok "MATCHER=$want" ;;
     *) fail "unknown: ai cv ${1}. Try: ai help" ;;
   esac
 }
@@ -216,6 +240,7 @@ ${B}Switch the GPU${N}
 ${B}CV stack${N}
   ai cv status            branch, commit and containers
   ai cv logs [n]          last n lines of the API log (default 50)
+  ai cv matcher [m]       switch the matcher: eliel, samy or exact (no m: which one runs)
   ai cv deploy <branch>   Mac only: put an AI-Engineers branch on the PC and rebuild it
 
 ${B}Logs${N}

@@ -157,7 +157,7 @@ class AiCtlTest(unittest.TestCase):
         self.assertIn("journalctl -u cv-gpu-gate -n 20", self.calls())
         self.assertEqual(self.ctl("logs", "coder", "x;y").returncode, 1)
         res = self.ctl("help")
-        for cmd in ("ai off", "ai on", "ai status", "ai cv on", "ai cv off", "ai logs"):
+        for cmd in ("ai off", "ai on", "ai status", "ai cv on", "ai cv off", "ai cv matcher", "ai logs"):
             self.assertIn(cmd, res.stdout)
         self.assertEqual(self.ctl("reboot").returncode, 2)
 
