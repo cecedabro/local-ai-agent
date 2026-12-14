@@ -142,6 +142,33 @@ $COMPOSE ps --format '{{.Service}}\t{{.Status}}' 2>/dev/null | grep . || printf 
 EOF
       gpu_line ;;
     logs) pc <<<"cd $CV_DIR && $COMPOSE logs --no-log-prefix --tail ${2:-50} cv-skills-api" ;;
+    matcher)
+      # Which matcher the API runs (MATCHER in the PC's .env; see MATCHER-SWITCH.md in AI-Engineers).
+      local want="${2:-}"
+      if [[ -z "$want" ]]; then
+        pc <<EOF | while IFS=$'\t' read -r k v; do row "$k" "$v"; done
+cd $CV_DIR
+printf 'in .env\t%s\n' "\$(sed -n 's/^MATCHER=//p' .env 2>/dev/null | tail -1 | grep . || echo 'not set (eliel, the default)')"
+id=\$($COMPOSE ps -q cv-skills-api)
+if [ -n "\$id" ]; then printf 'API runs\t%s\n' "\$(docker exec "\$id" printenv MATCHER)"; else printf 'API runs\tnothing (stack off)\n'; fi
+EOF
+        return
+      fi
+      [[ "$want" =~ ^(eliel|samy|exact)$ ]] || fail "which one? ai cv matcher eliel|samy|exact"
+      step "Setting MATCHER=$want on the PC"
+      pc <<EOF
+set -euo pipefail
+cd $CV_DIR
+touch .env
+{ grep -v '^MATCHER=' .env || true; echo MATCHER=$want; } > /tmp/cv-env
+cat /tmp/cv-env > .env && rm /tmp/cv-env
+if [ -z "\$($COMPOSE ps -q cv-skills-api)" ]; then echo "stack off: ai gpu on starts it with MATCHER=$want"; exit 0; fi
+$COMPOSE up -d cv-skills-api >/dev/null 2>&1
+id=\$($COMPOSE ps -q cv-skills-api)
+for _ in \$(seq 60); do [ "\$(docker inspect -f '{{.State.Health.Status}}' "\$id")" = healthy ] && break; sleep 2; done
+echo "API: \$(docker inspect -f '{{.State.Health.Status}}' "\$id"), \$($COMPOSE logs --no-log-prefix --since 5m cv-skills-api | grep -o 'koppelhulp .*' | tail -1)"
+EOF
+      ok "MATCHER=$want on the PC" ;;
     *) fail "unknown: ai cv ${1}. Try: ai help" ;;
   esac
 }
@@ -162,6 +189,7 @@ ${B}CV stack${N}
   ai cv deploy <branch>      put an AI-Engineers branch on the PC and rebuild it
   ai cv status               branch, commit and containers on the PC
   ai cv logs [n]             last n lines of the API log (default 50)
+  ai cv matcher [m]          switch the matcher: eliel, samy or exact (no m: which one runs)
 
 ${B}coder by hand${N}
   ai pause                   stop coder and free the GPU (nothing restarts it)
