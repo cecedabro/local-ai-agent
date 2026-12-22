@@ -1,0 +1,71 @@
+name: terminal-image
+on:
+  push:
+    branches: [main]
+    paths: [assistant/terminal/**, .github/workflows/terminal-image.yml]
+  pull_request:
+    paths: [assistant/terminal/**, Makefile, .github/workflows/terminal-image.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck tmux zsh
+      - run: shellcheck assistant/terminal/image/entrypoint.sh assistant/terminal/image/terminal-passkey assistant/terminal/image/repo-status
+      - run: make terminal-test
+      - run: CHROME_BIN="$(command -v google-chrome || command -v chromium)" make terminal-browser-test
+  # A pull request builds and tries the image but does not publish it. On main it is published by commit sha only:
+  # this image gets full rights on the cluster, so the homelab repo pins its digest by hand (no Flux image automation).
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: assistant/terminal/Dockerfile
+          load: true
+          tags: terminal:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Try the image
+        run: |
+          set -euo pipefail
+          docker run -d --name t -e ORIGIN=https://terminal.example.ts.net terminal:test
+          for _ in $(seq 1 30); do docker exec t curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
+          docker exec t sh -ec '
+            test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/)" = 403
+            curl -fsS -H "Host: terminal.example.ts.net" -H "Tailscale-User-Login: x" http://127.0.0.1:8080/ | grep -q Unlock
+            terminal-passkey add | grep -q "Setup code"
+            sudo -n true; tmux has-session -t main
+            kubectl version --client; flux --version; helm version --short; k9s version -s; gh --version'
+          docker exec t pkill uvicorn; sleep 5
+          docker exec t curl -fsS http://127.0.0.1:8080/healthz
+          docker exec t tmux has-session -t main
+          docker logs t
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: assistant/terminal/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/homelab-terminal:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
