@@ -1,7 +1,7 @@
 // The whole path in a real Chromium with a virtual passkey: set up the device, unlock, type, lock, unlock again.
 // Run: make terminal-browser-test   (CHROME_BIN picks the browser)
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,11 @@ async function until(what, fn, ms = 20000) {
 }
 
 let out = "";
-const app = spawn(join(HERE, "..", ".venv", "bin", "python"), [join(HERE, "dev.py"), String(PORT)]);
+// Its own .zshrc: without one, zsh on Linux opens a first-run menu that eats what is typed. The image always has one.
+const ZDOTDIR = mkdtempSync(join(tmpdir(), "terminal-zsh-"));
+writeFileSync(join(ZDOTDIR, ".zshrc"), "PROMPT='ready %# '\n");
+const app = spawn(join(HERE, "..", ".venv", "bin", "python"), [join(HERE, "dev.py"), String(PORT)],
+  { env: { ...process.env, ZDOTDIR } });
 app.stdout.on("data", (d) => (out += d)); app.stderr.on("data", (d) => (out += d));
 const chrome = spawn(process.env.CHROME_BIN || "/usr/bin/google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu",
   `--remote-debugging-port=${DPORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "terminal-"))}`, "about:blank"], { stdio: "ignore" });
@@ -50,7 +54,7 @@ try {
   await ev(`document.getElementById("show-setup").click(); document.getElementById("code").value="${code}"; document.querySelector("#setup button").click()`);
   await until("the terminal after setup", () => visible("app"));
   console.log("ok   passkey added and unlocked");
-  await until("a prompt", async () => (await screen()).trim());
+  await until("a prompt", async () => (await screen()).includes("ready"));
   await cmd("Input.insertText", { text: "echo $((40+2))x" });
   await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
   await until("the answer", async () => (await screen()).includes("42x"));
@@ -65,6 +69,11 @@ try {
   await until("the same session", async () => (await screen()).includes("42x"));
   console.log("ok   locked, unlocked, same session");
   if (errors.length) throw new Error("console errors: " + errors.join(" | "));
-} catch (e) { failed = 1; console.log("FAIL " + e.message + "\n" + out); }
+} catch (e) {
+  failed = 1;
+  const shown = spawnSync("tmux", ["-L", "terminal-dev", "capture-pane", "-p", "-t", "main"], { encoding: "utf8" });
+  console.log("FAIL " + e.message + "\n--- screen\n" + (shown.stdout || shown.stderr || "") + "\n--- app\n"
+    + out.split("\n").filter((l) => !l.includes("GET /api/screen")).join("\n"));
+}
 chrome.kill(); app.kill();
 spawn("tmux", ["-L", "terminal-dev", "kill-server"]).on("error", () => {}).on("close", () => process.exit(failed));
