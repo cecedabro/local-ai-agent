@@ -24,7 +24,8 @@ input { font: inherit; color: inherit; background: var(--key); border: 0; border
 /* --vh and --top follow the visible part of the page, above the phone keyboard (app.js) */
 #app { position: fixed; left: 0; right: 0; top: var(--top, 0); height: var(--vh, 100dvh); display: flex; flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-#screen { flex: 1; min-height: 0; padding: 4px 6px 0; overflow: hidden; touch-action: none; }
+#screen { flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+#screen .xterm { padding: 4px 6px 0; }   /* here, not on #screen: xterm's fit addon only subtracts padding of this element */
 #keys { display: flex; gap: 6px; padding: 6px 6px calc(6px + var(--safe, env(safe-area-inset-bottom))); overflow-x: auto;
   scrollbar-width: none; }
 #keys::-webkit-scrollbar { display: none; }

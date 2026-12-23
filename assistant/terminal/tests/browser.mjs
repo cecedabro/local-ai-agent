@@ -61,6 +61,16 @@ try {
   await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
   await until("the answer", async () => (await screen()).includes("42x"));
   console.log("ok   typed a command");
+  // every column and row is inside the page, at the widths and heights of real phones, upright and on their side
+  for (const [width, height] of [[375, 600], [390, 664], [393, 760], [402, 874], [430, 350], [844, 390]]) {
+    await cmd("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    const over = await ev(`(() => { const a = document.querySelector(".xterm-screen").getBoundingClientRect(),
+      b = document.getElementById("screen").getBoundingClientRect(); return [a.right - b.right, a.bottom - b.bottom, a.width]; })()`);
+    if (over[0] > 0 || over[1] > 0 || over[2] < width * 0.9) throw new Error(`does not fit at ${width}x${height}: ${over}`);
+  }
+  await cmd("Emulation.clearDeviceMetricsOverride");
+  console.log("ok   fits the page");
   await ev(`document.getElementById("lock").click()`);
   await until("the lock", () => visible("signin"));
   if ((await ev("fetch('/api/screen').then((r) => r.status)")) !== 401) throw new Error("still open after lock");
