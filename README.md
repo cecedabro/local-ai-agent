@@ -34,6 +34,7 @@ download and open in a browser; arrow keys, F for fullscreen, P to print).
 | `status/` | Status page, job queue, model lease and `/v1` gateway (stdlib Python, `status/SPEC.md`) | k3s |
 | `chat/` | Dewdrop, the chat app (FastAPI, `chat/SPEC.md`) with Clear Source | k3s (public via Cloudflare Tunnel) |
 | `assistant/terminal/` | The homelab terminal: a full-rights shell in a web page, for the owner's phone ([README](assistant/terminal/README.md)) | k3s (Tailscale only) |
+| `assistant/agent/` | The homelab assistant: talks to a small local model, shown as a tab in the terminal app ([README](assistant/agent/README.md)) | not deployed yet |
 | `assistant/reader/` | The homelab assistant's looking tools, read-only ([README](assistant/reader/README.md)) | not deployed yet |
 | `docs/` | Architecture, decisions, how-tos, design history, presentations | — |
 

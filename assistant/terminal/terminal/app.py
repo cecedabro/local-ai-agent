@@ -20,6 +20,7 @@ from webauthn.helpers import base64url_to_bytes
 from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
                                       ResidentKeyRequirement, UserVerificationRequirement)
 
+from . import ai
 from .config import Settings
 from .pty_session import PtySession
 from .store import Store
@@ -174,6 +175,37 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                                                     stderr=asyncio.subprocess.DEVNULL)
         out, _ = await asyncio.wait_for(proc.communicate(), 10)
         return PlainTextResponse(out.decode(errors="replace"))
+
+    # the AI tab. The agent never gets the session, and cannot reach the shell: the page is the only thing between them.
+    async def ask_agent(request: Request, method: str, path: str, body: dict | None = None) -> JSONResponse:
+        need_session(request)
+        if not s.agent_url:
+            return JSONResponse({"detail": "the assistant is not switched on yet"}, 503)
+        if method == "POST":
+            db.touch(request.cookies[cookie])
+        status, answer = await asyncio.to_thread(ai.call, s.agent_url, method, path, body)
+        return JSONResponse(answer, status)
+
+    @app.get("/api/ai")
+    async def ai_chat(request: Request) -> JSONResponse:
+        return await ask_agent(request, "GET", "/chat")
+
+    @app.post("/api/ai/ask")
+    async def ai_ask(request: Request) -> JSONResponse:
+        need_session(request)
+        try:
+            text = (await request.json())["text"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(422, "ask something") from exc
+        return await ask_agent(request, "POST", "/chat", {"text": str(text)})
+
+    @app.post("/api/ai/stop")
+    async def ai_stop(request: Request) -> JSONResponse:
+        return await ask_agent(request, "POST", "/stop")
+
+    @app.post("/api/ai/new")
+    async def ai_new(request: Request) -> JSONResponse:
+        return await ask_agent(request, "POST", "/new")
 
     @app.websocket("/ws")
     async def terminal(ws: WebSocket) -> None:

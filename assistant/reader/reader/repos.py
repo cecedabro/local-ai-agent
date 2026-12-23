@@ -19,7 +19,7 @@ class Repos:
     def names(self) -> list[str]:
         if not self.root.is_dir():
             return []
-        return sorted(p.name for p in self.root.iterdir() if (p / ".git").exists() and not p.is_symlink())
+        return sorted(p.name for p in self.root.iterdir() if os.path.exists(p / ".git") and not p.is_symlink())
 
     def _files(self, repo: str) -> list[str]:
         if repo not in self.names():

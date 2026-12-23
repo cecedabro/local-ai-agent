@@ -1,3 +1,5 @@
+import { openAssistant, closeAssistant, clearAssistant, askAbout } from "./ai.js";
+
 // The phone side of the terminal: passkey sign-in, xterm.js, the key row, and reconnecting.
 const $ = (id) => document.getElementById(id);
 const post = (path, body) => fetch(path, { method: "POST", credentials: "same-origin",
@@ -43,6 +45,7 @@ function showSignIn(text = "") {
   $("app").hidden = true; $("copybox").hidden = true; $("signin").hidden = false;
   $("copytext").textContent = ""; $("message").textContent = text;
   term.reset();                                  // nothing readable stays behind the sign-in page
+  clearAssistant();
 }
 
 async function attempt(button, work) {
@@ -95,8 +98,21 @@ function connect() {
 function showTerminal() {
   $("signin").hidden = true; $("app").hidden = false;
   if (!opened) { term.open($("screen")); opened = true; }
-  wanted = true; layout(); connect(); term.focus();
+  wanted = true; pick("terminal"); connect();
 }
+
+// ---------- the two tabs
+function pick(name) {
+  for (const n of ["terminal", "ai", "live"]) { $(n).hidden = n !== name; $("tab-" + n).setAttribute("aria-selected", n === name); }
+  layout();
+  if (name !== "terminal") { term.blur(); openAssistant({ locked, putInTerminal }); } else { closeAssistant(); term.focus(); }
+}
+$("tab-terminal").onclick = () => pick("terminal");
+$("tab-ai").onclick = () => pick("ai");
+$("tab-live").onclick = () => pick("live");
+const locked = () => { wanted = false; if (ws) ws.close(); showSignIn("Locked."); };
+// One line, without Enter: the owner reads it and presses Enter. paste() keeps the shell from running it by itself.
+const putInTerminal = (command) => { pick("terminal"); term.paste(command.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim()); };
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && wanted) { retry = 0; connect(); } });
 addEventListener("online", connect);
@@ -108,7 +124,7 @@ function layout() {
     root.setProperty("--vh", v.height + "px"); root.setProperty("--top", v.offsetTop + "px");
     root.setProperty("--safe", innerHeight - v.height > 100 ? "0px" : "env(safe-area-inset-bottom)");
   }
-  if (opened && !$("app").hidden) fit.fit();
+  if (opened && !$("app").hidden && !$("terminal").hidden) fit.fit();
 }
 term.onResize(sendSize);
 addEventListener("resize", layout);
@@ -168,6 +184,11 @@ $("copy").onclick = async () => {
   $("copybox").hidden = false; $("copytext").scrollTop = $("copytext").scrollHeight;
 };
 $("copy-all").onclick = async () => { try { await navigator.clipboard.writeText($("copytext").textContent); $("copy-close").click(); } catch { /* select by hand */ } };
+$("copy-ask").onclick = () => {
+  const chosen = String(getSelection()).trim() || $("copytext").textContent.split("\n").slice(-40).join("\n").trim();
+  $("copybox").hidden = true; $("copytext").textContent = "";
+  pick("ai"); askAbout(chosen);
+};
 $("copy-close").onclick = () => { $("copybox").hidden = true; $("copytext").textContent = ""; term.focus(); };
 
 // ---------- a finger that drags scrolls tmux's history (as mouse wheel steps)

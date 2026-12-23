@@ -6,7 +6,8 @@ from pathlib import Path
 
 import uvicorn
 
-sys.path.insert(0, str(Path(__file__).parents[1]))
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1])]
+from fake_agent import Fake  # noqa: E402
 from terminal.app import create_app  # noqa: E402
 from terminal.config import Settings  # noqa: E402
 from terminal.store import Store  # noqa: E402
@@ -16,7 +17,7 @@ path = Path(tempfile.mkdtemp()) / "terminal.db"
 store = Store(path)
 conf = str(Path(__file__).parents[1] / "image" / "tmux.conf")
 tmux = ["tmux", "-L", "terminal-dev", "-f", conf]
-settings = Settings(origin=f"http://localhost:{port}", db_path=path, require_tailscale=False,
+settings = Settings(origin=f"http://localhost:{port}", db_path=path, require_tailscale=False, agent_url=Fake().url,
                     command=[*tmux, "new-session", "-A", "-s", "main"],
                     capture=[*tmux, "capture-pane", "-p", "-J", "-S", "-2000", "-t", "main"])
 print(f'document.cookie="terminal={store.new_session(b"dev", "test")}"', flush=True)

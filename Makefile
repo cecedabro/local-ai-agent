@@ -4,7 +4,7 @@ SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ct
 PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
 
-.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test reader-test
+.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test reader-test agent-test
 lint:
 	shellcheck $(SH_FILES)
 	python3 -m py_compile $(PY_FILES)
@@ -64,3 +64,13 @@ $(READER_DIR)/.venv/.stamp: $(READER_DIR)/requirements.txt
 
 reader-test: $(READER_DIR)/.venv/.stamp
 	cd $(READER_DIR) && .venv/bin/python -m pytest -q -p no:cacheprovider tests
+
+# The assistant itself (assistant/agent/README.md), against a pretend model.
+AGENT_DIR := assistant/agent
+$(AGENT_DIR)/.venv/.stamp: $(AGENT_DIR)/requirements.txt
+	python3 -m venv $(AGENT_DIR)/.venv
+	$(AGENT_DIR)/.venv/bin/pip install -q -r $(AGENT_DIR)/requirements.txt pytest==9.2.0
+	touch $@
+
+agent-test: $(AGENT_DIR)/.venv/.stamp
+	cd $(AGENT_DIR) && .venv/bin/python -m pytest -q -p no:cacheprovider tests
