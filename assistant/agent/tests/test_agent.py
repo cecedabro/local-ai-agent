@@ -25,7 +25,7 @@ def call(name, arguments, index=0):
 
 class World:
     """A pretend model that plays a script, and a pretend reader."""
-    def __init__(self, path, script, result="0 seeders", slow=0.0):
+    def __init__(self, path, script, result="0 seeders", slow=0.0, ok=True):
         self.script, self.asked, self.used, self.slow = list(script), [], [], slow
 
         def model(request):
@@ -42,7 +42,7 @@ class World:
             if request.url.path == "/tools":
                 return httpx.Response(200, json=TOOLS)
             self.used.append(json.loads(request.content))
-            return httpx.Response(200, json={"ok": True, "text": result})
+            return httpx.Response(200, json={"ok": ok, "text": result})
         self.agent = Agent(Store(path / "a.db"), Model("http://m", httpx.MockTransport(model)), Reader("http://r", httpx.MockTransport(reader)))
         self.web = TestClient(create_app(self.agent))
 
@@ -84,6 +84,21 @@ def test_never_loops_forever(tmp_path):
     w = World(tmp_path, [call("torrent_details", {"title": str(n)}) for n in range(MAX_STEPS)] + [words("Enough.")])
     got = w.ask("go")
     assert got["text"] == "Enough." and len(got["steps"]) == MAX_STEPS and w.asked[-1]["tools"] == []
+
+
+def test_a_failed_look_is_not_an_answer(tmp_path):
+    w = World(tmp_path, [call("torrent_details", {"title": "Dune"}), words("I could not check it.")], result="no such repo", ok=False)
+    w.ask("why?")
+    assert "FAILED" in w.asked[-1]["messages"][-1]["content"] and "no such repo" in w.asked[-1]["messages"][-1]["content"]
+
+
+def test_made_up_commands_are_left_out(tmp_path):
+    real, fake = "```bash\nkubectl -n media delete pod radarr-1\n```", "```\nsudo systemctl restart radarr\n```"
+    w = World(tmp_path, [call("torrent_details", {}), [{"content": f"Run:\n{real}\nor:\n{fake}\nok?"}]],
+              result="command to restart it: kubectl -n media delete pod radarr-1")
+    said = w.ask("restart radarr")["text"]
+    assert real in said and "systemctl" not in said and said.endswith("ok?")
+    assert "rm -rf" not in World(tmp_path, [[{"content": "```\nrm -rf /"}]]).ask("hi")["text"]       # never closed
 
 
 def test_same_call_runs_once(tmp_path):

@@ -117,6 +117,8 @@ def test_torrent_answers(repos):
     tools = make(repos)
     text = ask(tools, "download_status")["text"]
     assert "not finished: 1; finished: 1" in text and "ANOTHER RELEASE WOULD HELP" in text and "stalled" in text
+    tools2 = make(repos, {"/api/v2/transfer/info": {"connection_status": "firewalled"}})
+    assert "firewalled" not in ask(tools2, "download_status")["text"]
     text = ask(tools, "torrent_details", title="dune")["text"]
     assert "another release would help: yes" in text and "work: 0 of 1; they say: unregistered" in text
     text = ask(tools, "find_episode_releases", title="severance", season=1)["text"]
@@ -124,6 +126,10 @@ def test_torrent_answers(repos):
     ask(tools, "find_episode_releases", title="severance", season=1, episode=2)
     assert dict(seen[-1].url.params) == {"episodeId": "71"}
     assert "must be added first" in ask(tools, "find_movie_releases", title="Alien")["text"]
+    ask(tools, "find_movie_releases", title="Dune (2021)")             # the model likes to add the year
+    assert dict(seen[-1].url.params) == {"movieId": "1"}
+    ask(tools, "find_movie_releases", title="Dune Part Two (2024)")
+    assert dict(seen[-1].url.params) == {"movieId": "2"}
 
 
 def test_stuck_vpn_is_not_blamed_on_the_torrent(repos):
@@ -158,6 +164,7 @@ def test_cluster_answers(repos):
     tools = make(repos)
     text = ask(tools, "why_is_down", app="sonarr")["text"]
     assert "CrashLoopBackOff" in text and "BackOff: restarting" in text and "database is locked" in text
+    assert "command to restart it: kubectl -n media delete pod sonarr-1" in text
     assert "jellyfin-exporter" not in ask(tools, "why_is_down", app="jellyfin")["text"]
     text = ask(tools, "cluster_status")["text"]
     assert "servers ready: 1 of 1" in text and "apps with a problem: 1" in text and "media/sonarr-1" in text
@@ -167,7 +174,7 @@ def test_cluster_answers(repos):
 def test_ruilingen_logs_stay_closed(repos):
     tools = make(repos)
     text = ask(tools, "why_is_down", app="ruilingen")["text"]
-    assert "running and ready" in text and "closed" in text
+    assert "running and ready" in text and "closed" in text and "restart it" not in text
     assert not ask(tools, "app_logs", app="ruilingen")["ok"]
     assert not any(r.url.path.endswith("/log") for r in seen)
 

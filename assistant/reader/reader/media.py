@@ -57,7 +57,10 @@ class Media:
         transfer, tunnel = self.qbit.get("/api/v2/transfer/info"), self.tunnel()
         torrents = self.qbit.get("/api/v2/torrents/info")
         busy = [t for t in torrents if t.get("state") not in DONE and t.get("progress", 0) < 1]
-        out = [f"qBittorrent: {transfer.get('connection_status')}, downloading {speed(transfer.get('dl_info_speed', 0))}, "
+        # "firewalled" only means that nobody can call in, which is always so with this VPN; the model took it for a fault
+        state = {"connected": "connected", "firewalled": "connected (others cannot connect to it, normal with this VPN)",
+                 "disconnected": "NOT CONNECTED"}.get(transfer.get("connection_status", ""), "unknown")
+        out = [f"qBittorrent: {state}, downloading {speed(transfer.get('dl_info_speed', 0))}, "
                f"uploading {speed(transfer.get('up_info_speed', 0))}; through the VPN: "
                + ("not measured" if tunnel is None else speed(tunnel)),
                f"downloads not finished: {len(busy)}; finished: {len(torrents) - len(busy)}"]
@@ -115,7 +118,8 @@ class Media:
 
     @staticmethod
     def _one(arr: Arr, path: str, title: str) -> dict:
-        found = match(title, arr.get(path), "title", "originalTitle")
+        items = [{**m, "with_year": f"{m.get('title')} {m.get('year')}"} for m in arr.get(path)]     # "Dune (2021)" is a title too
+        found = match(title, items, "title", "originalTitle", "with_year")
         if not found:
             raise ToolError(f"{arr.name} does not have that title; it must be added first")
         if len(found) > 1:

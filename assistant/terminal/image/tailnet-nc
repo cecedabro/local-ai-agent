@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""tailnet-nc HOST PORT: stdin/stdout to a device on the tailnet, for ssh's ProxyCommand.
+The pod has no tailnet network card (userspace Tailscale), so this asks the Tailscale container to connect."""
+import os, socket, sys, threading
+
+host, port = sys.argv[1], int(sys.argv[2])
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(15)
+s.connect("/run/tailscale/tailscaled.sock")
+s.sendall((f"POST /localapi/v0/dial HTTP/1.1\r\nHost: local-tailscaled.sock\r\nUpgrade: ts-dial\r\nConnection: upgrade\r\n"
+           f"Dial-Host: {host}\r\nDial-Port: {port}\r\nDial-Network: tcp\r\nContent-Length: 0\r\n\r\n").encode())
+head = b""
+while b"\r\n\r\n" not in head:
+    part = s.recv(1)
+    if not part:
+        break
+    head += part
+if b" 101 " not in head.split(b"\r\n")[0] + b" ":
+    sys.exit("tailnet-nc: no connection: " + head.split(b"\r\n")[0].decode(errors="replace"))
+s.settimeout(None)
+
+def up():
+    while data := os.read(0, 65536):
+        s.sendall(data)
+    s.shutdown(socket.SHUT_WR)
+
+threading.Thread(target=up, daemon=True).start()
+while data := s.recv(65536):
+    while data:
+        data = data[os.write(1, data):]
+os._exit(0)
