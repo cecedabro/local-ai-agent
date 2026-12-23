@@ -19,6 +19,21 @@ All of these, for every request; the code is `terminal/app.py`, the tests are `t
 4. **The right page.** The terminal connection and every change must come from the app's own address, so another website
    open on the phone cannot use the session.
 
+## Add a device
+`terminal-passkey add` prints a setup code. Run it in the terminal on a device that is already signed in, or for the first one:
+`kubectl -n assistant exec terminal-0 -c shell -- terminal-passkey add`. Then open the page on the new device, tap "Set up this
+device" and enter the code.
+
+## Where things are
+| File | What |
+|---|---|
+| `terminal/app.py` | the web server: sign-in, checks on every request, the terminal connection |
+| `terminal/store.py` | passkeys, setup codes and sessions in SQLite (codes and sessions only as a hash) |
+| `terminal/pty_session.py` | starts tmux and passes keys and output on |
+| `terminal/cli.py` | `terminal-passkey` |
+| `terminal/static/` | the page: `app.js`, `style.css`, the icon, and xterm.js |
+| `image/`, `Dockerfile` | start script, shell and tmux settings, and the programs in the image |
+
 ## Commands in the terminal
 | Command | What |
 |---|---|
