@@ -4,7 +4,7 @@ SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ct
 PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
 
-.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test
+.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test reader-test
 lint:
 	shellcheck $(SH_FILES)
 	python3 -m py_compile $(PY_FILES)
@@ -54,3 +54,13 @@ terminal-test: $(TERM_DIR)/.venv/.stamp
 
 terminal-browser-test: $(TERM_DIR)/.venv/.stamp
 	node $(TERM_DIR)/tests/browser.mjs
+
+# The assistant's read-only tools (assistant/reader/README.md), against pretend servers.
+READER_DIR := assistant/reader
+$(READER_DIR)/.venv/.stamp: $(READER_DIR)/requirements.txt
+	python3 -m venv $(READER_DIR)/.venv
+	$(READER_DIR)/.venv/bin/pip install -q -r $(READER_DIR)/requirements.txt pytest==9.2.0
+	touch $@
+
+reader-test: $(READER_DIR)/.venv/.stamp
+	cd $(READER_DIR) && .venv/bin/python -m pytest -q -p no:cacheprovider tests

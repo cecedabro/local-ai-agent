@@ -1,0 +1,66 @@
+name: reader-image
+on:
+  push:
+    branches: [main]
+    paths: [assistant/reader/**, .github/workflows/reader-image.yml]
+  pull_request:
+    paths: [assistant/reader/**, Makefile, .github/workflows/reader-image.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: make reader-test
+  # published by commit sha on main only; the homelab repo pins the digest by hand
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: assistant/reader/Dockerfile
+          load: true
+          tags: reader:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Try the image
+        run: |
+          set -euo pipefail
+          trap 'docker logs reader' ERR
+          mkdir -p sa repos && touch sa/ca.crt && cp /etc/ssl/certs/ca-certificates.crt sa/ca.crt && echo x > sa/token
+          git clone -q --depth 1 . repos/homelab
+          docker run -d --name reader --read-only -p 8080:8080 -v "$PWD/repos:/repos:ro" \
+            -v "$PWD/sa:/var/run/secrets/kubernetes.io/serviceaccount:ro" reader:test
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
+          test "$(curl -fsS http://127.0.0.1:8080/tools | jq length)" = 14
+          ask() { curl -fsS -H 'Content-Type: application/json' -d "$1" http://127.0.0.1:8080/call; }
+          ask '{"name": "read_file", "arguments": {"repo": "homelab", "path": "Makefile"}}' | jq -e .ok
+          ask '{"name": "read_file", "arguments": {"repo": "homelab", "path": ".git/config"}}' | jq -e '.ok | not'
+          ask '{"name": "cluster_status"}' | jq -e '.ok | not'      # no cluster here: a short answer, not a crash
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: assistant/reader/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/homelab-reader:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha

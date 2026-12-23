@@ -1,0 +1,245 @@
+"""Cluster state: only GET requests to Kubernetes and Prometheus."""
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+
+from .registry import ToolError
+from .torrents import ago, ago_seconds
+
+# app name -> (namespace, start of the pod names, may its logs be read). Ruilingen: status only, its logs hold other people's data.
+APPS = {
+    "jellyfin": ("media", "jellyfin-", True), "sonarr": ("media", "sonarr-", True), "radarr": ("media", "radarr-", True),
+    "lidarr": ("media", "lidarr-", True), "prowlarr": ("media", "prowlarr-", True), "bazarr": ("media", "bazarr-", True),
+    "seerr": ("media", "seerr-", True), "qbittorrent": ("media", "qbittorrent-", True),
+    "navidrome": ("media", "navidrome-", True), "homepage": ("homepage", "homepage-", True),
+    "searxng": ("searxng", "searxng-", True), "grafana": ("monitoring", "grafana-", True),
+    "nextcloud": ("nextcloud", "nextcloud-", True), "minecraft": ("minecraft", "minecraft-", True),
+    "woodshed": ("woodshed", "", True), "dewdrop": ("dewdrop", "", True), "weatherstation": ("weatherstation", "", True),
+    "open-webui": ("open-webui", "", True), "scopeo": ("scopeo", "", True), "ruilingen": ("ruilingen", "", False),
+}
+NOT_THE_APP = ("jellyfin-exporter-",)
+BAD = ("error", "fail", "fatal", "exception", "panic", "denied", "refused", "timeout", "timed out", "killed", "corrupt", "no space")
+
+
+class Kube:
+    def __init__(self, url: str, token_file: str = "", ca: str | bool = True, transport: httpx.BaseTransport | None = None) -> None:
+        self.token_file = token_file
+        self.http = httpx.Client(base_url=url, verify=ca, timeout=15, transport=transport)
+
+    def _get(self, path: str, **params: object) -> httpx.Response:
+        head = {"Authorization": "Bearer " + Path(self.token_file).read_text().strip()} if self.token_file else {}
+        try:
+            res = self.http.get(path, params=params, headers=head)
+        except httpx.HTTPError as e:
+            raise ToolError("the cluster did not answer") from e
+        if res.status_code != 200:
+            raise ToolError(f"the cluster refused this ({res.status_code})")
+        return res
+
+    def items(self, path: str, **params: object) -> list[dict]:
+        return self._get(path, **params).json().get("items", [])
+
+    def log(self, namespace: str, pod: str, container: str, lines: int, previous: bool = False) -> str:
+        return self._get(f"/api/v1/namespaces/{namespace}/pods/{pod}/log", container=container, tailLines=lines,
+                         previous=str(previous).lower()).text
+
+
+class Prometheus:
+    def __init__(self, url: str, transport: httpx.BaseTransport | None = None) -> None:
+        self.http = httpx.Client(base_url=url, timeout=15, transport=transport)
+
+    def query(self, q: str) -> list[tuple[dict, float]]:
+        try:
+            res = self.http.get("/api/v1/query", params={"query": q})
+            res.raise_for_status()
+            return [(r["metric"], float(r["value"][1])) for r in res.json()["data"]["result"]]
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            raise ToolError("the measurements (Prometheus) did not answer") from e
+
+
+def problems(pod: dict) -> str:
+    """Why this pod is not fine; "" when it is."""
+    status = pod.get("status", {})
+    if status.get("phase") == "Succeeded" or any(o.get("kind") == "Job" for o in pod["metadata"].get("ownerReferences", [])) \
+            and status.get("phase") != "Failed":
+        return ""
+    if status.get("phase") == "Failed":
+        return f"failed {status.get('reason', '')}".strip()
+    out = []
+    for c in status.get("initContainerStatuses", []) + status.get("containerStatuses", []):
+        waiting = c.get("state", {}).get("waiting")
+        last = c.get("lastState", {}).get("terminated")
+        ended = c.get("state", {}).get("terminated")
+        if waiting and waiting.get("reason") not in ("PodInitializing", "ContainerCreating"):
+            out.append(f"{c['name']}: {waiting.get('reason')} {waiting.get('message', '')[:200]}".strip())
+        elif waiting:
+            out.append(f"{c['name']}: starting")
+        elif not c.get("ready") and not (ended and ended.get("exitCode") == 0):
+            out.append(f"{c['name']}: running but not ready")
+        if last and out:
+            out.append(f"{c['name']} last stopped: {last.get('reason')}, exit code {last.get('exitCode')}")
+    if not out and status.get("phase") == "Pending":
+        why = next((c.get("message", "") for c in status.get("conditions", []) if c.get("status") == "False"), "")
+        out.append(f"cannot start: {why[:250]}")
+    return "; ".join(out)
+
+
+class Cluster:
+    def __init__(self, kube: Kube, prom: Prometheus, now: Callable[[], float] = time.time) -> None:
+        self.kube, self.prom, self.now = kube, prom, now
+
+    def _pods(self, app: str) -> list[dict]:
+        namespace, start, _ = APPS[app]
+        return [p for p in self.kube.items(f"/api/v1/namespaces/{namespace}/pods")
+                if p["metadata"]["name"].startswith(start) and not p["metadata"]["name"].startswith(NOT_THE_APP)
+                and not any(o.get("kind") == "Job" for o in p["metadata"].get("ownerReferences", []))]
+
+    def cluster_status(self) -> str:
+        nodes = self.kube.items("/api/v1/nodes")
+        ready = [n for n in nodes if any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"]["conditions"])]
+        out = [f"servers ready: {len(ready)} of {len(nodes)}"]
+        for n in nodes:
+            wrong = [c["type"] for c in n["status"]["conditions"] if c["type"] != "Ready" and c["status"] == "True"]
+            if n not in ready or wrong or n["spec"].get("unschedulable"):
+                out.append(f"  {n['metadata']['name']}: {', '.join(wrong) or ('not ready' if n not in ready else 'closed for new apps')}")
+        bad = [(p["metadata"], why) for p in self.kube.items("/api/v1/pods") if (why := problems(p))]
+        out.append(f"apps with a problem: {len(bad)}")
+        out += [f"  {m['namespace']}/{m['name']}: {why[:300]}" for m, why in bad[:12]]
+        try:
+            alerts = [m for m, _ in self.prom.query('ALERTS{alertstate="firing",alertname!="Watchdog"}')]
+            out.append(f"alerts: {len(alerts)}")
+            out += ["  " + ", ".join([m["alertname"]] + [m[k] for k in ("namespace", "persistentvolumeclaim", "pod", "node") if k in m])
+                    for m in alerts[:12]]
+            load = self.prom.query('1 - avg by (node) (rate(node_cpu_seconds_total{mode="idle"}[5m]))')
+            memory = {m.get("node"): v for m, v in self.prom.query("1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes")}
+            heat = {m.get("node"): v for m, v in self.prom.query("max by (node) (node_hwmon_temp_celsius)")}
+            for m, v in sorted(load, key=lambda x: str(x[0].get("node"))):
+                node = m.get("node")
+                hot = f", {heat[node]:.0f} C" if node in heat else ""
+                out.append(f"  {node}: processor {v:.0%}, memory {memory.get(node, 0):.0%}{hot}")
+        except ToolError as e:
+            out.append(str(e))
+        return "\n".join(out)
+
+    def why_is_down(self, app: str) -> str:
+        namespace, _, logs = APPS[app]
+        pods = self._pods(app)
+        if not pods:
+            return f"{app} has no running copies: it is stopped (scaled to 0) or was removed"
+        out, names = [], set()
+        for p in pods[:4]:
+            name = p["metadata"]["name"]
+            names.add(name)
+            restarts = sum(c.get("restartCount", 0) for c in p["status"].get("containerStatuses", []))
+            why = problems(p)
+            out.append(f"{name} on {p['spec'].get('nodeName', 'no server yet')}: {why or 'running and ready'}; "
+                       f"{restarts} restarts; started {ago(p['status'].get('startTime'), self.now())}")
+            for c in p["status"].get("containerStatuses", []):
+                last = c.get("lastState", {}).get("terminated")
+                if last and not why:
+                    out.append(f"  {c['name']} last stopped {ago(last.get('finishedAt'), self.now())}: {last.get('reason')}, "
+                               f"exit code {last.get('exitCode')}")
+        events = [e for e in self.kube.items(f"/api/v1/namespaces/{namespace}/events")
+                  if e.get("type") == "Warning" and e.get("involvedObject", {}).get("name") in names]
+        events.sort(key=lambda e: e.get("lastTimestamp") or e.get("eventTime") or "")
+        out.append("warnings: " + ("none" if not events else ""))
+        out += [f"  {ago(e.get('lastTimestamp') or e.get('eventTime'), self.now())}: {e.get('reason')}: {e.get('message', '')[:250]}"
+                for e in events[-5:]]
+        if not logs:
+            out.append("its logs are closed to the assistant")
+            return "\n".join(out)
+        for p in pods[:2]:
+            for c in p["status"].get("containerStatuses", []):
+                crashed = "waiting" in c.get("state", {}) and c.get("restartCount", 0) > 0
+                try:
+                    lines = self.kube.log(namespace, p["metadata"]["name"], c["name"], 300, crashed).splitlines()
+                except ToolError:
+                    continue
+                wrong = [x for x in lines if any(b in x.lower() for b in BAD)]
+                out.append(f"log of {c['name']}: " + (f"{len(wrong)} of the last {len(lines)} lines look like a problem" if wrong
+                                                      else f"no problem in the last {len(lines)} lines"))
+                out += ["  " + x[:250] for x in (wrong[-8:] or (lines[-5:] if crashed else []))]
+        return "\n".join(out)
+
+    def app_logs(self, app: str, lines: int = 40, words: str = "") -> str:
+        namespace, _, allowed = APPS[app]
+        if not allowed:
+            raise ToolError("the logs of this app are closed to the assistant")
+        out = []
+        for p in self._pods(app)[:2]:
+            for c in p["spec"]["containers"]:
+                text = self.kube.log(namespace, p["metadata"]["name"], c["name"], 2000 if words else lines).splitlines()
+                part = [x for x in text if all(w in x.lower() for w in words.lower().split())][-lines:]
+                out += [f"{p['metadata']['name']}, {c['name']}, {len(part)} lines"] + [x[:300] for x in part]
+        return "\n".join(out) or f"{app} has no running copies"
+
+    def recent_changes(self, hours: int = 24) -> str:
+        """What was really rolled out, from the cluster itself: every new version of an app leaves a ReplicaSet or revision."""
+        out = []
+        for path in ("/apis/apps/v1/replicasets", "/apis/apps/v1/controllerrevisions"):
+            for r in self.kube.items(path):
+                meta = r["metadata"]
+                if ago_seconds(meta["creationTimestamp"], self.now()) > hours * 3600:
+                    continue
+                template = (r.get("spec") or r.get("data", {}).get("spec", {})).get("template", {}).get("spec", {})
+                images = ", ".join(c.get("image", "?").split("@")[0].rsplit("/", 1)[-1] for c in template.get("containers", []))
+                owner = next((o["name"] for o in meta.get("ownerReferences", [])), meta["name"])
+                out.append((meta["creationTimestamp"], f"{meta['namespace']}/{owner} rolled out: {images}"))
+        out.sort(reverse=True)
+        head = []
+        for k in self.kube.items("/apis/kustomize.toolkit.fluxcd.io/v1/kustomizations"):
+            ok = next((c for c in k.get("status", {}).get("conditions", []) if c["type"] == "Ready"), {})
+            head.append(f"Flux {k['metadata']['name']}: {'up to date' if ok.get('status') == 'True' else 'PROBLEM'}, "
+                        f"{ok.get('message', '')[:200]}")
+        return "\n".join(head + [f"rolled out in the last {hours} hours: {len(out)}"]
+                         + [f"  {ago(t, self.now())}: {x}" for t, x in out[:25]])
+
+    def storage_status(self) -> str:
+        out = ["fullest app volumes:"]
+        used = "kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes"
+        for m, v in self.prom.query(f"topk(8, max by (namespace, persistentvolumeclaim) ({used}))"):
+            out.append(f"  {m.get('namespace')}/{m.get('persistentvolumeclaim')}: {v:.0%} full")
+        out.append("disks of the servers:")
+        disks = self.prom.query('1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}')
+        out += [f"  {m.get('node')}: {v:.0%} full" for m, v in sorted(disks, key=lambda x: -x[1])]
+        sick = self.prom.query("min by (node, device) (smartctl_device_smart_status) == 0")
+        out.append("disk health: " + (", ".join(f"{m.get('node')} {m.get('device')} FAILS its own test" for m, _ in sick) or "no disk reports a problem"))
+        volumes = self.kube.items("/apis/longhorn.io/v1beta2/namespaces/longhorn-system/volumes")
+        bad = [v for v in volumes if v["status"].get("robustness") in ("degraded", "faulted")]
+        out.append(f"Longhorn volumes: {len(volumes)}, with a problem: {len(bad)}")
+        out += [f"  {v['status']['kubernetesStatus'].get('pvcName', v['metadata']['name'])}: {v['status']['robustness']}" for v in bad[:10]]
+        return "\n".join(out)
+
+    def backup_status(self) -> str:
+        out = ["backup jobs, last success:"]
+        for j in self.kube.items("/apis/batch/v1/cronjobs"):
+            name = j["metadata"]["name"]
+            if "backup" in name or "dump" in name:
+                out.append(f"  {j['metadata']['namespace']}/{name}: {ago(j.get('status', {}).get('lastSuccessfulTime'), self.now())}"
+                           + (" (switched off)" if j["spec"].get("suspend") else ""))
+        old, none, fine = [], [], 0
+        for v in self.kube.items("/apis/longhorn.io/v1beta2/namespaces/longhorn-system/volumes"):
+            state = v["status"].get("kubernetesStatus", {})
+            name, last = f"{state.get('namespace', '')}/{state.get('pvcName') or v['metadata']['name']}", v["status"].get("lastBackupAt")
+            if not last:
+                none.append(name)
+            elif ago_seconds(last, self.now()) > 36 * 3600:
+                old.append(f"{name} ({ago(last, self.now())})")
+            else:
+                fine += 1
+        out.append(f"volumes with a backup from the last 36 hours: {fine}")
+        out.append("older backup: " + (", ".join(sorted(old)[:15]) or "none"))
+        out.append("never backed up (some on purpose): " + (", ".join(sorted(none)[:25]) or "none"))
+        return "\n".join(out)
+
+    def tunnel(self) -> float | None:
+        """Bytes per second coming in through qBittorrent's VPN; None when it is not measured."""
+        try:
+            got = self.prom.query('sum(rate(container_network_receive_bytes_total{namespace="media",pod=~"qbittorrent-.*",interface="tun0"}[5m]))')
+        except ToolError:
+            return None
+        return got[0][1] if got else None
