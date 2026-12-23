@@ -1,9 +1,10 @@
 SHELL := bash
-SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ctl pc/gpu-gate/cv-gpu-swap mac/ai harness/tests/fakebin/gh
+SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ctl pc/gpu-gate/cv-gpu-swap mac/ai harness/tests/fakebin/gh \
+  assistant/terminal/image/terminal-passkey assistant/terminal/image/repo-status
 PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
 
-.PHONY: lint test check status-test chat-test chat-browser-test
+.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test
 lint:
 	shellcheck $(SH_FILES)
 	python3 -m py_compile $(PY_FILES)
@@ -40,3 +41,16 @@ chat-test: $(CHAT_VENV)/.stamp
 # Dewdrop in a real headless Chromium: sign in, send a message, add and use a passkey (chat/tests/browser/).
 chat-browser-test: $(CHAT_VENV)/.stamp
 	node chat/tests/browser/run.mjs
+
+# The homelab terminal web app (assistant/terminal/README.md): its own venv, a real shell on a real port.
+TERM_DIR := assistant/terminal
+$(TERM_DIR)/.venv/.stamp: $(TERM_DIR)/requirements.txt
+	python3 -m venv $(TERM_DIR)/.venv
+	$(TERM_DIR)/.venv/bin/pip install -q -r $(TERM_DIR)/requirements.txt pytest==9.2.0 httpx==0.29.0
+	touch $@
+
+terminal-test: $(TERM_DIR)/.venv/.stamp
+	cd $(TERM_DIR) && .venv/bin/python -m pytest -q -p no:cacheprovider tests
+
+terminal-browser-test: $(TERM_DIR)/.venv/.stamp
+	node $(TERM_DIR)/tests/browser.mjs

@@ -1,0 +1,18 @@
+# Copied to ~/.zshrc on first start; yours to change after that.
+autoload -Uz compinit && compinit
+HISTFILE=~/.zsh_history HISTSIZE=50000 SAVEHIST=50000
+setopt share_history hist_ignore_dups hist_ignore_space auto_cd interactive_comments prompt_subst
+bindkey -e
+bindkey '^[[A' history-search-backward
+bindkey '^[[B' history-search-forward
+autoload -Uz vcs_info && precmd() { vcs_info }
+zstyle ':vcs_info:git:*' formats ' %F{242}%b%f'
+PROMPT='%F{114}homelab%f %1~${vcs_info_msg_0_} %# '
+export EDITOR=nano PATH="$HOME/.local/bin:$PATH"
+alias k=kubectl ll='ls -lah --color=auto' ls='ls --color=auto'
+source <(kubectl completion zsh)
+source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+work="$(repo-status)"
+[[ -n "$work" ]] && print "Not on GitHub yet:\n$work"
+unset work

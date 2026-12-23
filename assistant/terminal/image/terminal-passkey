@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Add, list or remove the passkeys that open the terminal web app.
+cd /opt/terminal && exec /opt/terminal/venv/bin/python -m terminal.cli "$@"

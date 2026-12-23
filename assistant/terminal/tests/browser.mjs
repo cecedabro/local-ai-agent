@@ -1,0 +1,81 @@
+// The whole path in a real Chromium with a virtual passkey: set up the device, unlock, type, lock, unlock again.
+// Run: make terminal-browser-test   (CHROME_BIN picks the browser)
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PORT = 8200 + Math.floor(Math.random() * 700), DPORT = 9300 + Math.floor(Math.random() * 600);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, fn, ms = 20000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) {
+    try { const v = await fn(); if (v) return v; } catch { /* not yet */ }
+  }
+  throw new Error("timed out: " + what);
+}
+
+let out = "";
+// Its own shell settings, so no question at startup eats what is typed: Ubuntu's /etc/zsh/zshrc runs compinit, which asks
+// about folder permissions on GitHub's machines, and zsh without a .zshrc opens a first-run menu.
+const ZDOTDIR = mkdtempSync(join(tmpdir(), "terminal-zsh-"));
+writeFileSync(join(ZDOTDIR, ".zshenv"), "skip_global_compinit=1\n");
+writeFileSync(join(ZDOTDIR, ".zshrc"), "PROMPT='ready %# '\n");
+const app = spawn(join(HERE, "..", ".venv", "bin", "python"), [join(HERE, "dev.py"), String(PORT)],
+  { env: { ...process.env, ZDOTDIR } });
+app.stdout.on("data", (d) => (out += d)); app.stderr.on("data", (d) => (out += d));
+const chrome = spawn(process.env.CHROME_BIN || "/usr/bin/google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu",
+  `--remote-debugging-port=${DPORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "terminal-"))}`, "about:blank"], { stdio: "ignore" });
+let failed = 0;
+try {
+  const code = await until("the app", () => /setup code: (\w+)/.exec(out)?.[1]);
+  await until("healthz", async () => (await fetch(`http://localhost:${PORT}/healthz`)).ok);
+  const target = await until("Chromium", async () => (await (await fetch(`http://127.0.0.1:${DPORT}/json`)).json()).find((t) => t.type === "page"));
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let id = 0; const waiting = {}, errors = [];
+  ws.onmessage = (m) => {
+    const j = JSON.parse(m.data);
+    if (waiting[j.id]) waiting[j.id](j);
+    if (j.method === "Runtime.exceptionThrown") errors.push(j.params.exceptionDetails.exception?.description || j.params.exceptionDetails.text);
+    if (j.method === "Log.entryAdded" && j.params.entry.level === "error") errors.push(j.params.entry.text);
+  };
+  const cmd = (method, params = {}) => new Promise((r) => { waiting[++id] = r; ws.send(JSON.stringify({ id, method, params })); })
+    .then((j) => { if (j.error) throw new Error(method + ": " + j.error.message); return j.result; });
+  const ev = async (expression) => (await cmd("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true })).result.value;
+  const screen = () => ev("fetch('/api/screen').then((r) => r.text())");
+  const visible = (el) => ev(`!document.getElementById("${el}").hidden`);
+
+  for (const d of ["Runtime", "Page", "Log", "WebAuthn"]) await cmd(d + ".enable");
+  await cmd("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true,
+    hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await cmd("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await until("the sign-in page", () => visible("signin"));
+  console.log("ok   locked at first");
+  await ev(`document.getElementById("show-setup").click(); document.getElementById("code").value="${code}"; document.querySelector("#setup button").click()`);
+  await until("the terminal after setup", () => visible("app"));
+  console.log("ok   passkey added and unlocked");
+  await until("a prompt", async () => (await screen()).includes("ready"));
+  await cmd("Input.insertText", { text: "echo $((40+2))x" });
+  await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await until("the answer", async () => (await screen()).includes("42x"));
+  console.log("ok   typed a command");
+  await ev(`document.getElementById("lock").click()`);
+  await until("the lock", () => visible("signin"));
+  if ((await ev("fetch('/api/screen').then((r) => r.status)")) !== 401) throw new Error("still open after lock");
+  const expected = errors.splice(0).filter((e) => !e.includes("401"));
+  if (expected.length) throw new Error("console errors: " + expected.join(" | "));
+  await ev(`document.getElementById("login").click()`);
+  await until("the terminal again", () => visible("app"));
+  await until("the same session", async () => (await screen()).includes("42x"));
+  console.log("ok   locked, unlocked, same session");
+  if (errors.length) throw new Error("console errors: " + errors.join(" | "));
+} catch (e) {
+  failed = 1;
+  const shown = spawnSync("tmux", ["-L", "terminal-dev", "capture-pane", "-p", "-t", "main"], { encoding: "utf8" });
+  console.log("FAIL " + e.message + "\n--- screen\n" + (shown.stdout || shown.stderr || "") + "\n--- app\n"
+    + out.split("\n").filter((l) => !l.includes("GET /api/screen")).join("\n"));
+}
+chrome.kill(); app.kill();
+spawn("tmux", ["-L", "terminal-dev", "kill-server"]).on("error", () => {}).on("close", () => process.exit(failed));

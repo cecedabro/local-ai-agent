@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# One line for every clone in ~/repos with work that is not on GitHub yet. Reads only, no network.
+set -uo pipefail
+for dir in "$HOME"/repos/*/; do
+  [[ -d "$dir/.git" ]] || continue
+  changed=$(git -C "$dir" status --porcelain 2>/dev/null | wc -l)
+  ahead=$(git -C "$dir" log --branches --not --remotes --oneline 2>/dev/null | wc -l)
+  if (( changed + ahead > 0 )); then
+    printf '  %s: %d changed file(s), %d unpushed commit(s)\n' "$(basename "$dir")" "$changed" "$ahead"
+  fi
+done
+exit 0

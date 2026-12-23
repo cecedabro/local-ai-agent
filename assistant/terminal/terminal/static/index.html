@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b0f0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Homelab">
+<title>Homelab terminal</title>
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/icon-180.png">
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main id="signin" hidden>
+  <h1>homelab<span class="cursor">_</span></h1>
+  <button id="login" class="big">Unlock with Face ID</button>
+  <button id="show-setup" class="quiet">Set up this device</button>
+  <form id="setup" hidden>
+    <label for="code">Setup code, from <code>terminal-passkey add</code></label>
+    <input id="code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40">
+    <button class="big">Add passkey</button>
+  </form>
+  <p id="message" role="status"></p>
+</main>
+
+<div id="app" hidden>
+  <div id="screen"></div>
+  <div id="notice" role="status" hidden></div>
+  <div id="keys" role="toolbar" aria-label="Extra keys">
+    <button data-key="esc">esc</button><button data-key="tab">tab</button>
+    <button id="ctrl" aria-pressed="false">ctrl</button>
+    <button data-key="left" data-repeat aria-label="left">&larr;</button><button data-key="down" data-repeat aria-label="down">&darr;</button>
+    <button data-key="up" data-repeat aria-label="up">&uarr;</button><button data-key="right" data-repeat aria-label="right">&rarr;</button>
+    <button data-key="ctrlc">^C</button>
+    <button data-text="|">|</button><button data-text="/">/</button><button data-text="-">-</button><button data-text="~">~</button>
+    <button id="paste">paste</button><button id="copy">copy</button>
+    <button data-key="newwin" aria-label="new window">+win</button><button data-key="nextwin" aria-label="next window">next</button>
+    <button id="smaller" aria-label="smaller text">A-</button><button id="larger" aria-label="larger text">A+</button>
+    <button id="lock">lock</button>
+  </div>
+</div>
+
+<div id="copybox" hidden>
+  <div class="bar"><button id="copy-all">copy all</button><button id="copy-close">close</button></div>
+  <pre id="copytext"></pre>
+</div>
+<script src="/static/vendor/xterm.js"></script>
+<script src="/static/vendor/addon-fit.js"></script>
+<script src="/static/app.js" type="module"></script>
+</body>
+</html>
