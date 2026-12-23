@@ -152,6 +152,7 @@ class Cluster:
         if not logs:
             out.append("its logs are closed to the assistant")
             return "\n".join(out)
+        out.append(f"command to restart it: kubectl -n {namespace} delete pod {' '.join(sorted(names))}")
         for p in pods[:2]:
             for c in p["status"].get("containerStatuses", []):
                 crashed = "waiting" in c.get("state", {}) and c.get("restartCount", 0) > 0
@@ -231,9 +232,9 @@ class Cluster:
                 old.append(f"{name} ({ago(last, self.now())})")
             else:
                 fine += 1
-        out.append(f"volumes with a backup from the last 36 hours: {fine}")
+        out.append(f"volumes with a backup from the last 36 hours: {fine}; with an older one: {len(old)}; WITHOUT ANY BACKUP: {len(none)}")
         out.append("older backup: " + (", ".join(sorted(old)[:15]) or "none"))
-        out.append("never backed up (some on purpose): " + (", ".join(sorted(none)[:25]) or "none"))
+        out.append("without any backup (some on purpose): " + (", ".join(sorted(none)[:25]) or "none"))
         return "\n".join(out)
 
     def tunnel(self) -> float | None:

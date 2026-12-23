@@ -46,6 +46,7 @@ device" and enter the code.
 |---|---|
 | `terminal-passkey add` / `list` / `remove <n>` / `logout-all` | manage devices |
 | `repo-status` | clones in `~/repos` with work that is not on GitHub yet (also shown when a shell opens) |
+| `tailnet-nc <host> <port>` | for `ProxyCommand` in `~/.ssh/config`: ssh to another device on the tailnet, through the Tailscale container |
 
 `tmux` runs always. Buttons: `+win` new window, `next` next window, `copy` the last 2000 lines as selectable text. Drag to
 scroll back; scroll to the bottom (or press `q`) to type again.
