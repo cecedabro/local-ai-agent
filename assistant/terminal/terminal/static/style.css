@@ -24,6 +24,10 @@ input { font: inherit; color: inherit; background: var(--key); border: 0; border
 /* --vh and --top follow the visible part of the page, above the phone keyboard (app.js) */
 #app { position: fixed; left: 0; right: 0; top: var(--top, 0); height: var(--vh, 100dvh); display: flex; flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#terminal, #ai, #live { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+#tabs { display: flex; gap: 6px; padding: 4px 6px; }
+#tabs button { flex: 1; height: 34px; background: none; color: var(--dim); font-size: 14px; }
+#tabs button[aria-selected="true"] { background: var(--key); color: var(--fg); }
 #screen { flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
 #screen .xterm { padding: 4px 6px 0; }   /* here, not on #screen: xterm's fit addon only subtracts padding of this element */
 #keys { display: flex; gap: 6px; padding: 6px 6px calc(6px + var(--safe, env(safe-area-inset-bottom))); overflow-x: auto;
@@ -39,3 +43,33 @@ input { font: inherit; color: inherit; background: var(--key); border: 0; border
 .bar button { min-height: 44px; padding: 0 16px; }
 #copytext { flex: 1; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px;
   user-select: text; -webkit-user-select: text; }
+
+/* the assistant */
+#talk { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px 16px; line-height: 1.5; font-size: 15px;
+  user-select: text; -webkit-user-select: text; }
+#talk .empty { color: var(--dim); }
+#talk .empty button { display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px 14px; text-align: left; color: var(--fg); }
+.mine { background: var(--key); border-radius: 8px; padding: 8px 12px; margin: 20px 0 12px 15%; width: fit-content; max-width: 85%;
+  margin-left: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.theirs p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.command { background: var(--key); border-radius: 8px; margin: 0 0 10px; }
+.command pre { margin: 0; padding: 10px 12px 4px; overflow-x: auto; font: inherit; font-size: 13px; }
+.command button { min-height: 40px; padding: 0 12px; background: none; color: var(--hot); font-size: 13px; }
+.step { margin: 0 0 8px; color: var(--dim); font-size: 13px; }
+.step summary { min-height: 28px; cursor: pointer; }
+.step pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 8px; font: inherit; font-size: 12px; max-height: 40vh; overflow-y: auto; }
+.working::after { content: "_"; color: var(--hot); animation: blink 1.1s steps(1) infinite; }
+@media (prefers-reduced-motion: reduce) { .working::after { animation: none; } }
+#ai-note { margin: 0; padding: 6px 14px; color: var(--dim); font-size: 13px; }
+#ask { flex-direction: row; align-items: flex-end; gap: 6px; padding: 6px 6px calc(6px + var(--safe, env(safe-area-inset-bottom))); }
+#ask button { min-height: 44px; padding: 0 12px; font-size: 15px; }
+#question { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--key); border: 0; border-radius: 8px; padding: 10px 12px;
+  resize: none; max-height: 30vh; line-height: 1.4; }
+#question:focus-visible { outline: 2px solid var(--hot); outline-offset: -2px; }
+button.hot { background: var(--hot); color: var(--bg); }
+/* what the assistant does, as it happens; looks like a terminal but only shows */
+#feed { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px calc(12px + env(safe-area-inset-bottom)); font-size: 12px; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+#feed .time, #feed .out { color: var(--dim); }
+#feed .cmd { color: var(--hot); }
+#feed .bad { color: #f0a08a; }

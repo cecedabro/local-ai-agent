@@ -1,7 +1,7 @@
 # Homelab terminal
 
 A web page with a real shell that has full rights on the homelab, made for a phone. Phase 1 of the homelab assistant
-plan. No AI in it, and no AI may reach it.
+plan. The assistant is a tab next to it and cannot reach the shell.
 
 ```
 phone --Tailscale--> tailscale serve (HTTPS) --127.0.0.1--> web app --> tmux --> zsh
@@ -18,6 +18,28 @@ All of these, for every request; the code is `terminal/app.py`, the tests are `t
 3. **A session** that ends after 30 minutes without typing and always after 12 hours. The shell itself keeps running.
 4. **The right page.** The terminal connection and every change must come from the app's own address, so another website
    open on the phone cannot use the session.
+
+## The assistant and live tabs
+`terminal/ai.py` passes questions to the agent's pod (`AGENT_URL`; empty: the tab says it is not switched on). The agent gets the
+question only, never the session. Its answers are put on the page as text, never as HTML, so they cannot press buttons or type.
+- **assistant:** ask, see what it looked at, "put in terminal" pastes one command without Enter.
+- **live:** every tool it runs with its exact input, output and time. It only shows; the assistant has no shell.
+- **copy, ask assistant:** sends selected terminal text along. The assistant never sees the terminal otherwise.
+
+## Add a device
+`terminal-passkey add` prints a setup code. Run it in the terminal on a device that is already signed in, or for the first one:
+`kubectl -n assistant exec terminal-0 -c shell -- terminal-passkey add`. Then open the page on the new device, tap "Set up this
+device" and enter the code.
+
+## Where things are
+| File | What |
+|---|---|
+| `terminal/app.py` | the web server: sign-in, checks on every request, the terminal connection |
+| `terminal/store.py` | passkeys, setup codes and sessions in SQLite (codes and sessions only as a hash) |
+| `terminal/pty_session.py` | starts tmux and passes keys and output on |
+| `terminal/cli.py` | `terminal-passkey` |
+| `terminal/static/` | the page: `app.js`, `style.css`, the icon, and xterm.js |
+| `image/`, `Dockerfile` | start script, shell and tmux settings, and the programs in the image |
 
 ## Commands in the terminal
 | Command | What |

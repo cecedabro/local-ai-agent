@@ -29,6 +29,12 @@
 </main>
 
 <div id="app" hidden>
+  <div id="tabs" role="tablist">
+    <button id="tab-terminal" role="tab" aria-selected="true" aria-controls="terminal">terminal</button>
+    <button id="tab-ai" role="tab" aria-selected="false" aria-controls="ai">assistant</button>
+    <button id="tab-live" role="tab" aria-selected="false" aria-controls="live">live</button>
+  </div>
+  <section id="terminal" role="tabpanel" aria-labelledby="tab-terminal">
   <div id="screen"></div>
   <div id="notice" role="status" hidden></div>
   <div id="keys" role="toolbar" aria-label="Extra keys">
@@ -43,10 +49,23 @@
     <button id="smaller" aria-label="smaller text">A-</button><button id="larger" aria-label="larger text">A+</button>
     <button id="lock">lock</button>
   </div>
+  </section>
+  <section id="ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
+    <div id="talk" aria-live="polite"></div>
+    <p id="ai-note" role="status" hidden></p>
+    <form id="ask">
+      <button id="ai-new" type="button" aria-label="new conversation">new</button>
+      <textarea id="question" rows="1" maxlength="8000" placeholder="Ask about your homelab" aria-label="Your question"></textarea>
+      <button id="ai-send" class="hot">ask</button>
+    </form>
+  </section>
+  <section id="live" role="tabpanel" aria-labelledby="tab-live" hidden>
+    <div id="feed" role="log"></div>
+  </section>
 </div>
 
 <div id="copybox" hidden>
-  <div class="bar"><button id="copy-all">copy all</button><button id="copy-close">close</button></div>
+  <div class="bar"><button id="copy-all">copy all</button><button id="copy-ask">ask assistant</button><button id="copy-close">close</button></div>
   <pre id="copytext"></pre>
 </div>
 <script src="/static/vendor/xterm.js"></script>

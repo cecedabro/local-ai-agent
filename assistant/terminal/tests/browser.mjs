@@ -71,7 +71,32 @@ try {
   }
   await cmd("Emulation.clearDeviceMetricsOverride");
   console.log("ok   fits the page");
+  // the assistant: a question, its answer, the live view, a command back into the terminal without Enter
+  const text = (id) => ev(`document.getElementById("${id}").innerText`);
+  const click = (id) => ev(`document.getElementById("${id}").click()`);
+  const ask = (q) => ev(`document.getElementById("question").value = ${JSON.stringify(q)}; document.getElementById("ask").requestSubmit()`);
+  await click("tab-ai");
+  await until("the examples", async () => (await text("talk")).includes("Is everything ok?"));
+  await ask("why is Dune slow?");
+  await click("tab-live");
+  await until("the running tool", async () => (await text("feed")).includes('$ torrent_details title="Dune"'));
+  await until("its output", async () => (await text("feed")).includes("done in 1.2 s"));
+  await click("tab-ai");
+  await until("the answer", async () => (await text("talk")).includes("no seeders"));
+  await ev(`[...document.querySelectorAll(".command button")].at(-1).click()`);
+  await until("the command in the terminal", async () => visible("terminal") && (await screen()).includes("kubectl -n media get pod"));
+  if (/kubectl -n media get pod[^]*\n[^\n]*ready/.test(await screen())) throw new Error("the command ran by itself");
+  await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", windowsVirtualKeyCode: 67, modifiers: 2 });
+  await cmd("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67, modifiers: 2 });
+  console.log("ok   assistant: question, live view, command in the terminal");
+  await click("tab-ai"); await ask("evil");
+  await until("the hostile answer", async () => (await text("talk")).split("onerror").length > 3);
+  await click("tab-live");
+  if (await ev(`document.title === "HACKED" || !!document.querySelector("#ai img, #ai script, #live img, #live script")`)) throw new Error("HTML from the agent was used");
+  console.log("ok   assistant: hostile text stays text");
+  await click("tab-terminal");
   await ev(`document.getElementById("lock").click()`);
+  await until("an empty talk after lock", () => ev(`!document.getElementById("app").checkVisibility() && document.getElementById("talk").childNodes.length + document.getElementById("feed").childNodes.length === 0`));
   await until("the lock", () => visible("signin"));
   if ((await ev("fetch('/api/screen').then((r) => r.status)")) !== 401) throw new Error("still open after lock");
   const expected = errors.splice(0).filter((e) => !e.includes("401"));
