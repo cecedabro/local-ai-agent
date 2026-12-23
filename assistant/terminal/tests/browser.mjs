@@ -17,8 +17,10 @@ async function until(what, fn, ms = 20000) {
 }
 
 let out = "";
-// Its own .zshrc: without one, zsh on Linux opens a first-run menu that eats what is typed. The image always has one.
+// Its own shell settings, so no question at startup eats what is typed: Ubuntu's /etc/zsh/zshrc runs compinit, which asks
+// about folder permissions on GitHub's machines, and zsh without a .zshrc opens a first-run menu.
 const ZDOTDIR = mkdtempSync(join(tmpdir(), "terminal-zsh-"));
+writeFileSync(join(ZDOTDIR, ".zshenv"), "skip_global_compinit=1\n");
 writeFileSync(join(ZDOTDIR, ".zshrc"), "PROMPT='ready %# '\n");
 const app = spawn(join(HERE, "..", ".venv", "bin", "python"), [join(HERE, "dev.py"), String(PORT)],
   { env: { ...process.env, ZDOTDIR } });

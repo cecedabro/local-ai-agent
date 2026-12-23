@@ -50,6 +50,11 @@ jobs:
             terminal-passkey add | grep -q "Setup code"
             sudo -n true; tmux has-session -t main
             kubectl version --client; flux --version; helm version --short; k9s version -s; gh --version'
+          # the real shell with the real .zshrc opens to a prompt and answers, without a question at startup
+          docker exec t tmux send-keys -t main 'echo $((40+2))x' Enter
+          for _ in $(seq 1 20); do docker exec t tmux capture-pane -p -t main | grep -qx 42x && break; sleep 1; done
+          docker exec t tmux capture-pane -p -t main | tee screen.txt
+          grep -qx 42x screen.txt
           docker exec t pkill uvicorn; sleep 5
           docker exec t curl -fsS http://127.0.0.1:8080/healthz
           docker exec t tmux has-session -t main
