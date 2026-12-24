@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from .loop import Agent, Model, Reader
+from .loop import Agent, Hands, Model, Reader
 from .store import Store
 
 
@@ -52,4 +52,5 @@ def create_app(agent: Agent) -> FastAPI:
 def from_env() -> FastAPI:
     env = os.environ.get
     return create_app(Agent(Store(Path(env("AGENT_DB", "/data/agent.db"))), Model(env("MODEL_URL", "http://model:8080")),
-                            Reader(env("READER_URL", "http://reader:8080"))))
+                            [Reader(url) for url in (env("READER_URL", "http://reader:8080"), env("WEB_URL", "")) if url],
+                            Hands(env("HANDS_URL", "")) if env("HANDS_URL") else None))

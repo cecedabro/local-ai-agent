@@ -10,8 +10,10 @@ from pydantic import BaseModel
 
 from .cluster import APPS, Cluster, Kube, Prometheus
 from .media import Arr, Media, Qbit
-from .registry import Tool, ToolError, check, clean
+from .docs import Docs
+from .registry import Found, Tool, ToolError, check, clean
 from .repos import Repos
+from .web import Web
 
 log = logging.getLogger("uvicorn.error")
 SA = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -25,16 +27,26 @@ def number(about: str, low: int, high: int) -> dict:
     return {"type": "integer", "description": about, "minimum": low, "maximum": high}
 
 
-def build(cluster: Cluster, media: Media, repos: Repos) -> dict[str, Tool]:
+def tool(run: Callable[..., str | Found], about: str, params: dict | None = None, required: tuple[str, ...] | None = None) -> Tool:
+    params = params or {}
+    return Tool(run.__name__, about, params, tuple(params) if required is None else required, run)
+
+
+def build_web(web: Web) -> dict[str, Tool]:
+    return {t.name: t for t in [
+        tool(web.web_search, "Search the internet and read the best pages. For things the documentation does not have: news, versions, errors of an app.",
+             {"query": text("Search words. Never names, addresses or other private details from this home.")}),
+        tool(web.read_page, "Read more of a page that web_search found.",
+             {"url": text("The address, exactly as web_search gave it."), "words": text("What to look for on the page.")}),
+    ]}
+
+
+def build(cluster: Cluster, media: Media, repos: Repos, docs: Docs) -> dict[str, Tool]:
     app = {"type": "string", "enum": list(APPS)}
     title = text("Title or a few words of it.")
     quality = {"type": "string", "enum": ["2160p", "1080p", "720p"], "description": "Only when the owner asks for it."}
     max_gb = number("Largest size in GB. Only when the owner asks for it.", 1, 200)
     repo = text("Name of the repo, such as homelab.")
-
-    def tool(run: Callable[..., str], about: str, params: dict | None = None, required: tuple[str, ...] | None = None) -> Tool:
-        params = params or {}
-        return Tool(run.__name__, about, params, tuple(params) if required is None else required, run)
 
     return {t.name: t for t in [
         tool(cluster.cluster_status, "Overall health: servers, apps with a problem, alerts, load and temperature."),
@@ -51,6 +63,8 @@ def build(cluster: Cluster, media: Media, repos: Repos) -> dict[str, Tool]:
         tool(media.find_episode_releases, "Search and compare other torrents for a series episode or a whole season. Downloads nothing.",
              {"title": title, "season": number("Season number.", 0, 99), "episode": number("Leave out for a whole season.", 1, 2000),
               "quality": quality, "max_gb": max_gb}, ("title", "season")),
+        tool(docs.search_docs, "Search the documentation of Kubernetes, k3s and Linux commands. Use it for how something works and for the right command.",
+             {"words": text("English search words, such as: drain node."), "about": {"type": "string", "enum": ["kubernetes", "k3s", "linux"]}}, ("words",)),
         tool(repos.find_incident, "Search earlier problems and how they were solved.", {"words": text("A few key words.")}),
         tool(repos.list_files, "List a folder of a local repo.", {"repo": repo, "folder": text("Folder; leave out for the top.")}, ("repo",)),
         tool(repos.search_files, "Find lines in the files of a local repo.", {"repo": repo, "words": text("Words that must be on the line.")}),
@@ -69,7 +83,11 @@ def run(tools: dict[str, Tool], call: Call) -> dict:
     if not tool:
         return {"ok": False, "text": "there is no such tool"}
     try:
-        return {"ok": True, "text": clean(tool.run(**check(tool, call.arguments)))}
+        got = tool.run(**check(tool, call.arguments))
+        if isinstance(got, Found):
+            return {"ok": True, "text": clean(got.text), "sources": [
+                {"title": clean(s["title"], 160).replace("\n", " "), "url": s["url"], "text": clean(s["text"], 4500)} for s in got.sources]}
+        return {"ok": True, "text": clean(got)}
     except ToolError as e:
         return {"ok": False, "text": clean(str(e), 500)}
     except Exception as e:  # noqa: BLE001  the model gets a short answer; the kind of error goes in our own log
@@ -97,10 +115,12 @@ def create_app(tools: dict[str, Tool]) -> FastAPI:
 
 def from_env() -> FastAPI:
     env = os.environ.get
+    if env("ROLE") == "web":       # its own pod: internet, but no keys, no account and no repos
+        return create_app(build_web(Web(env("SEARXNG_URL", "http://searxng.searxng:8080"))))
     cluster = Cluster(Kube("https://kubernetes.default.svc", f"{SA}/token", f"{SA}/ca.crt"),
                       Prometheus(env("PROMETHEUS_URL", "http://prometheus-server.monitoring")))
     media = Media(Arr("Radarr", env("RADARR_URL", "http://radarr.media:7878"), env("RADARR_API_KEY", "")),
                   Arr("Sonarr", env("SONARR_URL", "http://sonarr.media:8989"), env("SONARR_API_KEY", "")),
                   Qbit(env("QBITTORRENT_URL", "http://qbittorrent.media:8080"), env("QBITTORRENT_USER", ""), env("QBITTORRENT_PASSWORD", "")),
                   cluster.tunnel)
-    return create_app(build(cluster, media, Repos(env("REPOS", "/repos"))))
+    return create_app(build(cluster, media, Repos(env("REPOS", "/repos")), Docs(env("DOCS", "/docs/docs.db"))))

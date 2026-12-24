@@ -32,6 +32,26 @@ def test_ask_and_read(site):
         assert c.post("/api/ai/ask", json=body).status_code == 422
 
 
+def test_cards_only_for_the_owner(site):
+    c = site.client()
+    assert c.post("/api/ai/decide", json={"id": "c1", "answer": "approve"}).status_code == 401
+    c = site.signed_in()
+    site.agent.cards = [{"id": "c1", "title": "restart radarr", "status": "waiting", "note": ""}]
+    assert c.get("/api/ai").json()["cards"][0]["title"] == "restart radarr"
+    other = c.post("/api/ai/decide", json={"id": "c1", "answer": "approve"}, headers={"Origin": "https://evil.example"})
+    assert other.status_code == 403 and c.post("/api/ai/decide", json=[]).status_code == 422 and site.agent.decided == []
+    assert c.post("/api/ai/decide", json={"id": "c1", "answer": "approve", "extra": 1}).status_code == 200
+    assert site.agent.decided == [{"id": "c1", "answer": "approve", "text": ""}]
+    assert c.post("/api/ai/decide", json={"id": "c1", "answer": "approve"}).status_code == 409
+    # the agent never gets the key, and cards it makes up itself are not shown
+    c.post("/api/ai/ask", json={"text": "x"})
+    assert "x-approve-key" not in {k.lower() for k in site.agent.headers}
+    site.settings.approve_key = "wrong"
+    assert c.get("/api/ai").json()["cards"] == []
+    site.settings.hands_url = ""
+    assert "cards" not in c.get("/api/ai").json() and c.post("/api/ai/decide", json={"id": "c1", "answer": "approve"}).status_code == 503
+
+
 def test_agent_away_or_not_there(site):
     c = site.client()
     site.register(c)

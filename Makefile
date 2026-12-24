@@ -4,7 +4,7 @@ SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ct
 PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
 
-.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test reader-test agent-test
+.PHONY: lint test check status-test chat-test chat-browser-test terminal-test terminal-browser-test reader-test agent-test hands-test
 lint:
 	shellcheck $(SH_FILES)
 	python3 -m py_compile $(PY_FILES)
@@ -74,3 +74,7 @@ $(AGENT_DIR)/.venv/.stamp: $(AGENT_DIR)/requirements.txt
 
 agent-test: $(AGENT_DIR)/.venv/.stamp
 	cd $(AGENT_DIR) && .venv/bin/python -m pytest -q -p no:cacheprovider tests
+
+# What the assistant may change, and the approve button (assistant/hands/README.md). Uses the reader's code and packages.
+hands-test: $(READER_DIR)/.venv/.stamp
+	cd assistant/hands && ../reader/.venv/bin/python -m pytest -q -p no:cacheprovider tests

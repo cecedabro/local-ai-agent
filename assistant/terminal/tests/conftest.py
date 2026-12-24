@@ -11,7 +11,7 @@ import pytest
 import uvicorn
 
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1])]
-from fake_agent import Fake  # noqa: E402
+from fake_agent import KEY, Fake  # noqa: E402
 from soft_authenticator import SoftAuthenticator  # noqa: E402
 
 from terminal.app import create_app  # noqa: E402
@@ -39,7 +39,7 @@ class Site:
         self.clock = Clock()
         self.store = Store(tmp / "t" / "terminal.db", self.clock)
         self.agent = Fake()
-        self.settings = Settings(origin=self.origin, agent_url=self.agent.url, db_path=tmp / "t" / "terminal.db",
+        self.settings = Settings(origin=self.origin, agent_url=self.agent.url, hands_url=self.agent.url, approve_key=KEY, db_path=tmp / "t" / "terminal.db",
                                  command=["/bin/sh"], capture=["printf", "last lines"])
         self.server = uvicorn.Server(uvicorn.Config(create_app(self.settings, self.store), host="127.0.0.1",
                                                     port=self.port, log_level="warning"))

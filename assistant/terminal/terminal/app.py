@@ -188,7 +188,27 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
 
     @app.get("/api/ai")
     async def ai_chat(request: Request) -> JSONResponse:
-        return await ask_agent(request, "GET", "/chat")
+        need_session(request)
+        if not s.hands_url:
+            return await ask_agent(request, "GET", "/chat")
+        # the cards come straight from the part that wrote them, so the agent cannot show a false one
+        answer, (status, cards) = await asyncio.gather(
+            ask_agent(request, "GET", "/chat"), asyncio.to_thread(ai.call, s.hands_url, "GET", "/cards", None, s.approve_key))
+        return JSONResponse({**json.loads(answer.body), "cards": cards["cards"] if status == 200 else []}, answer.status_code)
+
+    @app.post("/api/ai/decide")
+    async def ai_decide(request: Request) -> JSONResponse:
+        need_session(request)
+        if not s.hands_url:
+            raise HTTPException(503, "changes are not switched on")
+        try:
+            body = await request.json()
+            body = {k: str(body.get(k, "")) for k in ("id", "answer", "text")}
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(422, "strange answer") from exc
+        db.touch(request.cookies[cookie])
+        status, answer = await asyncio.to_thread(ai.call, s.hands_url, "POST", "/decide", body, s.approve_key)
+        return JSONResponse(answer, status)
 
     @app.post("/api/ai/ask")
     async def ai_ask(request: Request) -> JSONResponse:
