@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -131,6 +134,28 @@ class AgentTest(unittest.TestCase):
         (self.d / "hold").touch()
         self.a.step()
         self.assertEqual(self.a.sent[-1], {"loaded": None, "off": True, "failed": ""})
+
+
+class LoadedTest(unittest.TestCase):
+    def test_asks_llama_server_with_its_key(self) -> None:
+        class Llama(BaseHTTPRequestHandler):                 # like the real one: /health is open, /v1/models is not
+            def do_GET(self) -> None:  # noqa: N802
+                ok = self.path == "/health" or self.headers.get("Authorization") == "Bearer k"
+                body = json.dumps({"data": [{"id": "uncensored"}]}).encode()
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_: object) -> None:
+                pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Llama)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        url = f"http://127.0.0.1:{srv.server_port}"
+        self.assertEqual(mod.Agent(status_url="http://x", token="t", llama_url=url, llama_key="k").loaded(), "uncensored")
+        self.assertIsNone(mod.Agent(status_url="http://x", token="t", llama_url=url).loaded())
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 User=ai-model
-# STATUS_URL and STATUS_TOKEN (root 0640, group ai-model)
+# STATUS_URL, STATUS_TOKEN and LLAMA_API_KEY (root 0640, group ai-model)
 EnvironmentFile=/etc/llama/model-switch.env
 ExecStart=/usr/bin/python3 /opt/ai-model-switch/agent.py
 Restart=always
