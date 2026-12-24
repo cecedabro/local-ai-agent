@@ -48,7 +48,7 @@ jobs:
           docker exec terminal sh -ec '
             test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.2:8080/)" = 403
             curl -fsS -H "Host: terminal.example.ts.net" -H "Tailscale-User-Login: x" http://127.0.0.2:8080/ | grep -q Unlock
-            ! curl -s http://127.0.0.1:8080/healthz      # only on its own address
+            if curl -s http://127.0.0.1:8080/healthz; then exit 1; fi      # only on its own address
             terminal-passkey add | grep -q "Setup code"
             sudo -n true; tmux has-session -t main
             kubectl version --client; flux --version; helm version --short; k9s version -s; gh --version'
