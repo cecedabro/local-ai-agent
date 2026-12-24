@@ -771,9 +771,28 @@ Invites, users and devices are managed with `python -m coder.cli` in the pod, no
 |---|---|
 | `invite-create [--rights chat,evidence,admin] [--note TEXT]` | Prints a new invite link (default right: `chat`) |
 | `invite-list`, `invite-revoke ID` | Invites with their state (open / used (who) / expired) |
+| `user-rights NAME [--add R] [--remove R]` | Shows or changes a user's rights (`chat`, `evidence`, `uncensored`, `admin`) |
 | `user-list`, `user-delete NAME --yes` | Users with rights, last login and device count; delete is for good |
 | `device-list [NAME]`, `device-revoke ID` | Active devices; revoke locks that browser out and ends its sessions |
 | `device-link NAME [--hours 48]`, `link-list`, `link-revoke ID` | A one-time link for an existing user's new device |
 
 Links use `ORIGIN`. The judge is `chat/tests/test_gate.py`; the older suites run with the gate off and the web admin
 on (`chat/tests/conftest.py`).
+
+## 19. The Uncensored profile
+
+A third profile, `uncensored`, answers with another model: the gateway runs it on the same PC in place of `coder`
+(status/SPEC.md §17). Its instructions, sources, tools and files work like General's.
+
+- **Right:** `uncensored`, given by name (`invite-create --rights`, or `user-rights NAME --add uncensored` in the pod).
+  `admin` does **not** include it. Without it: no menu entry, **403** on its chats, messages, compression, profile
+  settings and `/api/model`. Taking the right away also closes the person's existing Uncensored chats for new messages.
+- Requests of this profile (answers and summaries) carry `"model": "uncensored"`; all other profiles send `"coder"`.
+  The gateway holds a request until its model is loaded. 503 with type `model_unavailable` → its message is the error.
+- `GET /api/model` → `{model, state, stage, elapsed_s, expected_s, detail}` as in status/SPEC.md §17; `unavailable`
+  when the gateway can't be reached. `POST /api/model` also asks for the uncensored model.
+- **Loading bar** (`#model-load`, `chat/static/js/model.js`): picking the profile, or sending a message in it, starts
+  loading. Opening an old Uncensored chat only looks. The bar is an estimate from earlier switches: 90 % at the
+  expected time, then ever slower until the model really answers. Polled every second while something moves, else 15 s.
+
+Judge: `chat/tests/test_uncensored.py`, `chat/tests/js/model.test.mjs`.

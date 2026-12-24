@@ -6,6 +6,7 @@ both uvicorn and the test client.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
 import re
@@ -434,12 +435,10 @@ def create_app(settings: dict | None = None) -> FastAPI:
         except Exception:
             body = {}
         profile = (body.get("profile") or "general").strip()
-        if profile not in ("general", "evidence"):
+        if profile not in profiles.PROFILES:
             return JSONResponse({"error": "invalid profile"}, status_code=400)
-        if not user.get("admin") and "admin" not in user.get("rights", []):
-            required_right = profile if profile == "evidence" else "chat"
-            if required_right not in user.get("rights", []):
-                return JSONResponse({"error": "forbidden"}, status_code=403)
+        if not profiles.allowed(profile, user.get("rights", [])):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         chat = app.state.db.create_chat(username, profile)
         return JSONResponse(chat, status_code=201)
 
@@ -569,9 +568,21 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if profile not in profiles.PROFILES:
             return JSONResponse({"error": "not found"}, status_code=404)
         rights = r[1]["rights"]
-        if "admin" not in rights and profiles.RIGHT.get(profile) not in rights:
+        if not profiles.allowed(profile, rights):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         return r
+
+    @app.get("/api/model")
+    async def api_model(request: Request) -> JSONResponse:
+        """Is the uncensored model loaded, or how far is it (SPEC §19)?"""
+        r = _profile_access(request, "uncensored")
+        return r if isinstance(r, Response) else JSONResponse(await gateway.model_state(app.state.settings))
+
+    @app.post("/api/model")
+    async def api_pick_model(request: Request) -> JSONResponse:
+        """Someone picked the Uncensored profile: start loading its model."""
+        r = _profile_access(request, "uncensored")
+        return r if isinstance(r, Response) else JSONResponse(await gateway.model_state(app.state.settings, pick=True))
 
     def _profile_json(username: str, profile: str) -> JSONResponse:
         cfg = profiles.config(app.state.db, username, profile)
@@ -621,7 +632,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         profiles_list = [
             {"id": p, "name": profiles.NAMES[p]}
             for p in profiles.PROFILES
-            if "admin" in rights or profiles.RIGHT.get(p) in rights
+            if profiles.allowed(p, rights)
         ]
         return templates.TemplateResponse(request, "profiles.html",
                                           {"me": {"username": username, "rights": sorted(rights)},
@@ -882,6 +893,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
             body = await request.json()
         except Exception:
             body = {}
+        if chat["profile"] in profiles.MODEL and not profiles.allowed(chat["profile"], r[1]["rights"]):
+            return JSONResponse({"error": "You can't use the uncensored model."}, status_code=403)     # SPEC §19
         content = str(body.get("content") or "")
         file_ids = body.get("files") or []
         if not content.strip() and not file_ids:
@@ -954,7 +967,10 @@ def create_app(settings: dict | None = None) -> FastAPI:
         chat = db.get_chat(chat_id, username)
         if chat is None:
             return JSONResponse({"error": "Chat not found."}, status_code=404)
-        await context.compress(db, chat, settings, gateway.complete)
+        model = profiles.MODEL.get(chat["profile"])
+        if model and not profiles.allowed(chat["profile"], r[1]["rights"]):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        await context.compress(db, chat, settings, functools.partial(gateway.complete, model=model) if model else gateway.complete)
         chat = db.get_chat(chat_id, username)
         return JSONResponse({"context": context.info(db, chat, settings)})
 
@@ -976,7 +992,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         rights = body.get("rights", [])
         if not isinstance(rights, list) or len(rights) == 0:
             return JSONResponse({"error": "rights must be a non-empty list"}, status_code=400)
-        valid_rights = {"chat", "evidence", "admin"}
+        valid_rights = {"chat", "evidence", "uncensored", "admin"}
         for r in rights:
             if r not in valid_rights:
                 return JSONResponse({"error": f"invalid right: {r}"}, status_code=400)

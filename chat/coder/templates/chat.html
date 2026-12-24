@@ -37,11 +37,16 @@
     {% if 'evidence' in me.rights or 'admin' in me.rights %}
     <button class="opt" data-profile="evidence"><b>Clear Source</b><small>Answers from medical evidence, with sources.</small></button>
     {% endif %}
+    {% if 'uncensored' in me.rights %}
+    <button class="opt" data-profile="uncensored"><b>Uncensored</b><small>A model that refuses less. Takes a moment to load.</small></button>
+    {% endif %}
     <a class="opt settings" href="/profiles"><b>Profile settings…</b><small>Instructions, sources, documents.</small></a>
   </div>
   <div class="thread" id="thread"><div class="col" id="messages"></div></div>
   <div class="dock">
     <button type="button" class="jump" id="jump" hidden>↓ Latest</button>
+    <div class="model-load" id="model-load" role="status" hidden><span id="model-load-text"></span>
+      <div class="bar" role="progressbar" aria-label="Loading the model" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
     <form class="composer" id="composer" autocomplete="off">
       <div class="chips" id="file-chips"></div>
       <textarea id="input" rows="1" placeholder="Message Dewdrop…" aria-label="Message"></textarea>

@@ -26,6 +26,7 @@ SYSTEM_PROMPTS = {
                  "quote the key finding of the most important sources as a Markdown quote (> \"...\" [n]), and end "
                  "with how strong the evidence is (for example: several large reviews agree, or only small studies)."),
 }
+SYSTEM_PROMPTS["uncensored"] = SYSTEM_PROMPTS["general"]    # another model, the same instructions (SPEC §19)
 SUMMARY_PREFIX = "Summary of the earlier conversation: "
 SUMMARISE_PROMPT = ("Summarise this conversation so far in a few short paragraphs, keeping names, numbers, "
                     "decisions and open questions.")

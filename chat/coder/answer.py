@@ -7,6 +7,7 @@ returns StreamingResponse(run_answer(...), media_type="text/event-stream").
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import time
 from typing import Any, AsyncIterator, Callable
@@ -98,13 +99,21 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                      sleep: Callable = asyncio.sleep,
                      clock: Callable[[], float] = time.monotonic,
                      stop: asyncio.Event | None = None,
-                     run_tool: Callable = tools.run_tool) -> AsyncIterator[str]:
+                     run_tool: Callable = tools.run_tool,
+                     model_state: Callable = gateway.model_state) -> AsyncIterator[str]:
     """Yield the SSE text of one answer. The user's message is already stored.
 
     Implements tool rounds (up to MAX_ROUNDS=4) per SPEC §12.3, with:
       - compress phase, reading phase, tool loop (searching/reading), writing phase
       - stop support (task R04), client disconnect (task R05), phases/chunks/done (task R03).
     """
+    model = profiles.MODEL.get(chat["profile"])
+    if model:                                    # SPEC §19: the gateway holds the request until this model is loaded
+        stream, complete = functools.partial(stream, model=model), functools.partial(complete, model=model)
+        st = await model_state(settings)
+        if (st["model"], st["state"]) != (model, "ready"):
+            yield sse("phase", {"phase": "waiting", "label": "Waiting for the uncensored model"})
+
     # Step 1
     if context.used(db, chat) >= context.window(settings)["compress_at"]:
         yield phase("compressing")
@@ -123,8 +132,11 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     messages = context.build_messages(db, chat)
     cfg = profiles.config(db, chat["username"], chat["profile"])
     specs = tools.tool_specs(cfg) + [files.TOOL]
-    yield phase("thinking")         # the model reads the prompt, then thinks (SPEC §11.3)
-    shown = "thinking"              # the phase on screen, so a new round's reasoning doesn't repeat it
+    if not model or (st["model"], st["state"]) == (model, "ready"):
+        yield phase("thinking")     # the model reads the prompt, then thinks (SPEC §11.3)
+        shown = "thinking"          # the phase on screen, so a new round's reasoning doesn't repeat it
+    else:
+        shown = "waiting"
 
     # Step 3-4: Tool rounds loop
     sources: list[dict] = []

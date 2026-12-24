@@ -7,7 +7,7 @@
   <h1>Profiles</h1>
   <div class="pf-tabs" role="tablist" aria-label="Profile">
     {% for p in profiles %}<button type="button" role="tab" class="pf-tab" data-profile="{{ p.id }}"
-      data-desc="{{ {'general': 'Everyday questions, code and writing. Searches the web and your sources when it helps.', 'evidence': 'Medical questions, answered only from sources it found and read. Every quote is checked word for word.'}.get(p.id, '') }}">{{ p.name }}</button>{% endfor %}
+      data-desc="{{ {'general': 'Everyday questions, code and writing. Searches the web and your sources when it helps.', 'evidence': 'Medical questions, answered only from sources it found and read. Every quote is checked word for word.', 'uncensored': 'Like General, with a model that refuses less. It can be wrong or harmful more easily: check what it says.'}.get(p.id, '') }}">{{ p.name }}</button>{% endfor %}
   </div>
 </header>
 <main class="admin-main pf">

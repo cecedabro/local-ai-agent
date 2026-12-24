@@ -653,6 +653,12 @@ class DB:
             conn.execute("DELETE FROM users WHERE username = ?", (username,))
             conn.commit()
 
+    def set_user_rights(self, username: str, rights: list[str]) -> None:
+        with self._lock:
+            conn = self._connect()
+            conn.execute("UPDATE users SET rights = ? WHERE username = ?", (",".join(sorted(rights)), username))
+            conn.commit()
+
     def update_user_theme(self, username: str, theme: str) -> None:
         with self._lock:
             conn = self._connect()

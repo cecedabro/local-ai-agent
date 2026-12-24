@@ -11,6 +11,7 @@ first within each group. Settled decisions are also summarised for coding agents
 | **llama.cpp `llama-server` in WSL2** on the gaming PC (RTX 3080 Ti 12 GB, 32 GB DDR4) | The GPU is there already; llama.cpp gives fine control over expert offload (`--n-cpu-moe 26`), q8 KV cache, flash attention and MTP speculative decoding. ~40 tok/s generation, ~790 tok/s prompt reading. | — |
 | **48k context, one slot (`-np 1`)** | Fits VRAM (11.9 of 12.3 GB). A second slot or more context would spill to shared memory, which is ~10× slower. | More VRAM |
 | **The PC sleeps between jobs (S3); waking by magic packet** from a host-network waker pod; keep-awake through a `/run/ai/busy` flag | The PC is a home machine: it should not run all night for nothing. No passwordless login on Windows. | — |
+| **A second model, alias `uncensored`, on demand** (2026-12): only for Dewdrop's Uncensored profile, swapped in place of `coder`; the PC polls the status service for it (`pc/model-switch`) | One GPU holds one model. Polling needs no open port on the PC, and the choice sits in `/run`, so a reboot is always back on `coder`. Agent runs never get it. | A GPU that fits both |
 | Not Ollama | Less control over offload and speculative decoding; the earlier Ollama setup was removed. | — |
 
 ## Agent and harness

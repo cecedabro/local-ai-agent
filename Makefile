@@ -1,5 +1,5 @@
 SHELL := bash
-SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ctl pc/gpu-gate/cv-gpu-swap mac/ai harness/tests/fakebin/gh \
+SH_FILES := $(shell git ls-files '*.sh') pc/power/ai-power-remote pc/power/ai-ctl pc/gpu-gate/cv-gpu-swap pc/model-switch/ai-model-swap mac/ai harness/tests/fakebin/gh \
   assistant/terminal/image/terminal-passkey assistant/terminal/image/repo-status
 PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
@@ -15,6 +15,7 @@ test:
 	python3 -m unittest discover -q -s harness/tests -p 'test_*.py'
 	python3 -m unittest discover -q -s pc/gpu-gate/tests
 	python3 -m unittest discover -q -s pc/power/tests
+	python3 -m unittest discover -q -s pc/model-switch/tests
 	harness/tests/selftest.sh
 
 # The agent loop's project check (CHECK_CMD=make check): fast, and no packages the devbox lacks.

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Model switch, PC side: asks the agent-status service which model should run, and reports which one does.
+
+It only makes outgoing calls (POST <STATUS_URL>/api/model/agent every POLL_S), so the PC needs no extra open port.
+The answer can only name one of MODELS; the switch itself is one root helper (`ai-model-swap`, via sudo -n).
+Python 3.11+, standard library only. Contract: status/SPEC.md §17.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+MODELS = ("coder", "uncensored")
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+class Agent:
+    def __init__(self, *, status_url: str, token: str, llama_url: str = "http://127.0.0.1:8080",
+                 swap_cmd: list[str] | None = None, choice: Path = Path("/run/ai-model/override.env"),
+                 off_files: tuple[Path, ...] = (Path("/var/lib/ai/hold"), Path("/run/ai/paused"), Path("/run/ai/gpu-gate")),
+                 load_timeout: float = 300, clock: Callable[[], float] = time.monotonic) -> None:
+        self.status_url, self.token, self.llama_url = status_url.rstrip("/"), token, llama_url.rstrip("/")
+        self.swap_cmd = swap_cmd or ["sudo", "-n", "/usr/local/sbin/ai-model-swap"]
+        self.choice, self.off_files, self.load_timeout, self.clock = choice, off_files, load_timeout, clock
+        self.failed = ""                       # why the last switch failed; sent until the service says "coder"
+        self.loading_since: float | None = None
+        self.next_beat = 0.0
+
+    def selected(self) -> str:
+        return "uncensored" if self.choice.exists() else "coder"
+
+    def off(self) -> bool:
+        return any(p.exists() for p in self.off_files)
+
+    def loaded(self) -> str | None:
+        """The alias llama-server answers with, or None while it loads or is down."""
+        try:
+            with urllib.request.urlopen(self.llama_url + "/health", timeout=3) as r:
+                if r.status != 200:
+                    return None
+            with urllib.request.urlopen(self.llama_url + "/v1/models", timeout=3) as r:
+                name = json.loads(r.read())["data"][0]["id"]
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return None
+        return name if name in MODELS else None
+
+    def swap(self, verb: str) -> str:
+        """Run the helper; "" when it worked, else why not."""
+        try:
+            res = subprocess.run([*self.swap_cmd, verb], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return str(exc)[:200]
+        if res.returncode == 0:
+            return ""
+        return ((res.stderr or res.stdout).strip().splitlines() or [f"exit {res.returncode}"])[-1][:200]
+
+    def report(self, body: dict) -> dict | None:
+        req = urllib.request.Request(self.status_url + "/api/model/agent", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                out = json.loads(r.read() or b"{}")
+                return out if isinstance(out, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def step(self) -> None:
+        loaded, off, selected = self.loaded(), self.off(), self.selected()
+        if loaded == selected or off:
+            self.loading_since = None
+        elif selected == "uncensored":
+            if self.loading_since is None:
+                self.loading_since = self.clock()
+            if self.clock() - self.loading_since > self.load_timeout:
+                self.fail(f"the model was not ready after {self.load_timeout:.0f} s")
+                loaded = None
+        out = self.report({"loaded": None if off else loaded, "off": off, "failed": self.failed})
+        if out is None or out.get("want") not in MODELS:
+            return                                   # service away: leave the PC as it is
+        want = out["want"]
+        if want == "coder":
+            self.failed = ""
+        if want != self.selected() and not (want == "uncensored" and self.failed):
+            log(f"switching to {want}")
+            err = self.swap(want)
+            self.loading_since = None
+            if err and want == "uncensored":
+                self.fail(err)
+            elif err:
+                log(f"switch to {want} failed: {err}")
+        elif want == "uncensored" and not self.failed and not off and self.clock() >= self.next_beat:
+            self.next_beat = self.clock() + 60
+            self.swap("beat")
+
+    def fail(self, why: str) -> None:
+        log(f"uncensored failed: {why}")
+        self.failed, self.loading_since = why, None
+        if self.selected() != "coder":
+            self.swap("coder")
+
+
+def main() -> None:
+    env = os.environ
+    agent = Agent(status_url=env["STATUS_URL"], token=env["STATUS_TOKEN"],
+                  llama_url=env.get("LLAMA_URL", "http://127.0.0.1:8080"),
+                  swap_cmd=shlex.split(env["SWAP_CMD"]) if env.get("SWAP_CMD") else None)
+    poll = float(env.get("POLL_S", "2"))
+    log(f"model switch: asking {agent.status_url} every {poll:g} s")
+    while True:
+        agent.step()
+        time.sleep(poll)
+
+
+if __name__ == "__main__":
+    main()

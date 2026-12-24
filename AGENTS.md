@@ -10,6 +10,7 @@ changing architecture. Decisions below are settled unless the user says otherwis
 - Model: Qwen3.6-35B-A3B, `UD-Q4_K_XL` GGUF (MTP variant), served by llama-server
   in WSL2 on the user's PC (RTX 3080 Ti 12 GB, 32 GB DDR4). Always exposed as
   alias `coder`; clients never reference the real model name.
+  Second alias `uncensored` only for Dewdrop's Uncensored profile (`pc/model-switch`, status/SPEC.md §17).
 - PC sleeps between jobs (S3). No passwordless login. Wake via magic packet from
   a hostNetwork waker pod. Keep-awake via `/run/ai/busy` flag in WSL.
 - Agent runs in a devbox pod on k3s, never on the PC. Tests run in the pod.

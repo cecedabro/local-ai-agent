@@ -1,0 +1,181 @@
+"""Tests for the model switch (SPEC §17): coder / uncensored on one GPU. Run: make check"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+from test_contract import TOKEN
+from test_unit_gateway import GatewayBase, app
+
+KEY, LOOP = "scrum-key-123", "loop-key-123"
+JOB = {"repo": "cecedabro/x"}
+
+
+class SwitchTest(GatewayBase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.on_pc = "coder"
+        test = self
+
+        def do_get(h) -> None:                       # llama-server's own answer to "which model are you?"
+            data = json.dumps({"data": [{"id": test.on_pc}]}).encode()
+            h.send_response(200)
+            h.send_header("Content-Length", str(len(data)))
+            h.end_headers()
+            h.wfile.write(data)
+        self.fake.srv.RequestHandlerClass.do_GET = do_get
+
+    def pc(self, loaded: str | None = "same", **kw: object) -> str:
+        """One poll of the PC's switch service; returns what it is told to run."""
+        if loaded != "same":
+            self.on_pc = loaded or self.on_pc
+        body = {"loaded": self.on_pc if loaded == "same" else loaded, "off": False, "failed": "", **kw}
+        return json.loads(self.req("POST", "/api/model/agent", body, token=TOKEN)[2])["want"]
+
+    def model(self) -> dict:
+        return json.loads(self.req("GET", "/v1/model", token=KEY)[2])
+
+    def pick(self, key: str = KEY) -> tuple[int, dict]:
+        code, _, raw = self.req("POST", "/v1/model", {"model": "uncensored"}, token=key)
+        return code, json.loads(raw)
+
+    def ask(self, model: str, tag: str = "") -> tuple[int, dict]:
+        code, _, raw = self.req("POST", "/v1/chat/completions", {"model": model, "tag": tag, "messages": []}, token=KEY)
+        return code, json.loads(raw)
+
+    def later(self, model: str, tag: str) -> tuple[threading.Thread, list]:
+        got: list = []
+        t = threading.Thread(target=lambda: got.append(self.ask(model, tag)), daemon=True)
+        t.start()
+        for _ in range(100):
+            if any(r["client"] == "scrum-agent" for r in self.status()["gateway"]["waiting"]):
+                break
+            time.sleep(0.02)
+        return t, got
+
+    def load(self) -> None:
+        self.pc()
+        self.assertEqual(self.pick()[0], 202)
+        self.assertEqual(self.pc(), "uncensored")
+        self.pc(None)
+        self.pc("uncensored")
+        self.assertEqual((self.model()["model"], self.model()["state"]), ("uncensored", "ready"))
+
+    def test_without_a_switch_service_nothing_changes(self) -> None:
+        self.assertEqual(self.ask("coder")[0], 200)
+        self.assertEqual(self.pick()[0], 409)
+        code, out = self.ask("uncensored")
+        self.assertEqual((code, out["error"]["type"]), (503, "model_unavailable"))
+        self.assertEqual(self.model()["state"], "unavailable")
+
+    def test_pick_load_ask_and_back_after_idle(self) -> None:
+        self.pc()
+        self.pick()
+        self.assertEqual(self.model()["stage"], "stopping")
+        self.pc(None)
+        self.clock.t += 30
+        st = self.model()
+        self.assertEqual((st["state"], st["stage"], st["elapsed_s"], st["expected_s"]), ("switching", "loading", 30, 45))
+        self.pc("uncensored")
+        self.assertEqual(self.ask("uncensored", "u")[0], 200)
+        self.clock.t += 599
+        self.assertEqual(self.pc(), "uncensored")
+        self.clock.t += 2
+        self.pc()
+        self.assertEqual(self.pc(), "coder")
+        self.pc("coder")
+        self.assertEqual((self.model()["model"], self.model()["state"]), ("coder", "ready"))
+        self.pick()
+        self.assertEqual(self.model()["expected_s"], 30)          # learned from the last switch
+
+    def test_a_running_answer_finishes_first(self) -> None:
+        self.pc()
+        self.fake.hold["slow"] = threading.Event()
+        t = threading.Thread(target=self.ask, args=("coder", "slow"), daemon=True)
+        t.start()
+        while "slow" not in self.fake.order:
+            time.sleep(0.02)
+        self.pick()
+        self.assertEqual(self.pc(), "coder")
+        self.assertEqual(self.model()["state"], "waiting")
+        self.fake.hold["slow"].set()
+        t.join(5)
+        self.assertEqual(self.pc(), "uncensored")
+
+    def test_a_normal_question_brings_coder_back_and_never_reaches_the_other_model(self) -> None:
+        self.load()
+        self.ask("uncensored", "u")
+        t, got = self.later("coder", "c")
+        self.assertEqual(self.pc(), "coder")
+        self.assertNotIn("c", self.fake.order)
+        self.pc(None)
+        self.assertNotIn("c", self.fake.order)
+        self.pc("coder")
+        t.join(5)
+        self.assertEqual(got[0][0], 200)
+
+    def test_whoever_waited_gets_a_minute(self) -> None:
+        self.load()
+        t, got = self.later("coder", "c")
+        self.assertEqual(self.pc(), "uncensored")
+        self.clock.t += 14
+        self.pc()
+        self.clock.t += 14
+        self.pc()
+        for _ in range(4):
+            self.clock.t += 10
+            want = self.pc()
+        self.assertEqual(want, "coder")
+        self.pc("coder")
+        t.join(5)
+        self.assertEqual(got[0][0], 200)
+
+    def test_the_server_itself_is_asked_before_every_answer(self) -> None:
+        self.pc()
+        self.on_pc = "uncensored"                                # changed behind our back
+        code, out = self.ask("coder", "c")
+        self.assertEqual((code, out["error"]["type"]), (503, "model_switch"))
+        self.assertNotIn("c", self.fake.order)
+
+    def test_agent_jobs_go_first_and_never_run_on_uncensored(self) -> None:
+        self.pc()
+        self.req("POST", "/api/lease", {"action": "acquire", "run_id": "r", "repo": "x"}, token=TOKEN)
+        code, st = self.pick()
+        self.assertEqual((code, st["state"]), (409, "blocked"))
+        self.assertEqual(self.ask("uncensored")[0], 503)
+        self.req("POST", "/api/lease", {"action": "release", "run_id": "r", "repo": "x"}, token=TOKEN)
+        self.load()
+        self.req("POST", "/api/jobs", JOB, token=TOKEN)
+        claim = json.loads(self.req("POST", "/api/jobs/claim", {"worker": "w"}, token=TOKEN)[2])
+        self.assertEqual(claim, {"job": None, "hold": "uncensored model in use"})
+        lease = json.loads(self.req("POST", "/api/lease", {"action": "acquire", "run_id": "r2", "repo": "x"}, token=TOKEN)[2])
+        self.assertFalse(lease["granted"])
+
+    def test_failure_goes_back_and_says_so(self) -> None:
+        self.pc()
+        t, got = self.later("uncensored", "u")
+        self.assertEqual(self.pc(), "uncensored")
+        self.assertEqual(self.pc(failed="secret/path missing"), "coder")
+        t.join(5)
+        self.assertEqual(got[0][0], 503)
+        self.assertNotIn("secret", json.dumps(got[0][1]) + json.dumps(self.model()))
+        self.assertEqual(self.ask("coder")[0], 200)
+
+    def test_off_and_asleep(self) -> None:
+        self.pc(None, off=True)
+        self.assertEqual(self.model()["state"], "unavailable")
+        self.load()
+        self.pc(None, off=True)
+        self.assertEqual(self.model()["model"], "coder")
+        self.pc("coder")
+        self.load()
+        self.clock.t += 20                                       # the PC went to sleep
+        self.assertEqual(self.ask("uncensored")[0], 503)
+
+    def test_batch_clients_and_strangers(self) -> None:
+        self.pc()
+        self.assertEqual(self.pick(LOOP)[0], 403)
+        self.assertEqual(self.pick("nope")[0], 401)
+        self.assertEqual(self.req("POST", "/api/model/agent", {}, token=KEY)[0], 401)
+        self.assertEqual(app.ModelSwitch.IDLE, 600)
