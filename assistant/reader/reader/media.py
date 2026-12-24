@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 
 from .registry import ToolError
-from .torrents import DONE, describe, describe_release, diagnose, match, rank, speed
+from .torrents import DONE, describe, describe_release, diagnose, match, rank, same_release, speed
 
 ARR_PATHS = {"/api/v3/queue", "/api/v3/movie", "/api/v3/series", "/api/v3/episode", "/api/v3/release", "/api/v3/health"}
 QBIT_PATHS = {"/api/v2/torrents/info", "/api/v2/transfer/info", "/api/v2/torrents/trackers"}
@@ -101,20 +101,26 @@ class Media:
     def find_movie_releases(self, title: str, quality: str = "", max_gb: int = 0) -> str:
         movie = self._one(self.radarr, "/api/v3/movie", title)
         found = self.radarr.get("/api/v3/release", movieId=movie["id"])
-        return self._releases(f"{movie['title']} ({movie.get('year')})", found, quality, max_gb)
+        return self._releases(f"{movie['title']} ({movie.get('year')})", found, quality, max_gb, self._now(self.radarr, "movieId", movie["id"]))
 
     def find_episode_releases(self, title: str, season: int, episode: int = 0, quality: str = "", max_gb: int = 0) -> str:
         """Without an episode number: whole-season releases."""
         show = self._one(self.sonarr, "/api/v3/series", title)
         if not episode:
             found = self.sonarr.get("/api/v3/release", seriesId=show["id"], seasonNumber=season)
-            return self._releases(f"{show['title']}, season {season}", [r for r in found if r.get("fullSeason")], quality, max_gb)
+            return self._releases(f"{show['title']}, season {season}", [r for r in found if r.get("fullSeason")], quality, max_gb,
+                                  self._now(self.sonarr, "seriesId", show["id"]))
         one = next((e for e in self.sonarr.get("/api/v3/episode", seriesId=show["id"], seasonNumber=season)
                     if e.get("episodeNumber") == episode), None)
         if not one:
             raise ToolError(f"Sonarr does not know that episode of {show['title']}")
         return self._releases(f"{show['title']} S{season:02d}E{episode:02d}", self.sonarr.get("/api/v3/release", episodeId=one["id"]),
-                              quality, max_gb)
+                              quality, max_gb, self._now(self.sonarr, "episodeId", one["id"]))
+
+    @staticmethod
+    def _now(arr: Arr, key: str, value: int) -> list[dict]:
+        """What is downloading for this film, series or episode at this moment."""
+        return [q for q in arr.get("/api/v3/queue", pageSize=200).get("records", []) if q.get(key) == value]
 
     @staticmethod
     def _one(arr: Arr, path: str, title: str) -> dict:
@@ -127,10 +133,17 @@ class Media:
         return found[0]
 
     @staticmethod
-    def _releases(what: str, found: list[dict], quality: str, max_gb: int) -> str:
+    def _releases(what: str, found: list[dict], quality: str, max_gb: int, queue: list[dict]) -> str:
         best = rank(found, quality, max_gb)
         refused = sum(bool(r.get("rejected")) for r in best)
         head = f"{what}: {len(found)} releases found, {len(best)} fit the wishes and have seeders, {refused} of those would be refused"
-        return "\n".join([head] + [describe_release(n, r) for n, r in enumerate(best[:5], 1)])
+        names = list(dict.fromkeys(str(q.get("title", "?"))[:140] for q in queue))
+        if names:
+            head += ("\ndownloading now: " + "; ".join(names[:3]) + "\n\"release in queue\" below only means that this one is already downloading; "
+                     "to switch to another, replace the download")
+
+        def current(r: dict) -> bool:
+            return any(same_release(r, str(q.get("title") or ""), str(q.get("downloadId") or "")) for q in queue)
+        return "\n".join([head] + [describe_release(n, r, current(r)) for n, r in enumerate(best[:5], 1)])
 
 

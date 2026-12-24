@@ -14,7 +14,7 @@ import httpx
 from reader.cluster import APPS, NOT_THE_APP, Kube, problems
 from reader.media import Arr, Qbit
 from reader.registry import ToolError, clean
-from reader.torrents import match, rank, size, speed
+from reader.torrents import match, rank, same_release, size, speed
 
 log = logging.getLogger("uvicorn.error")
 RESTART = [a for a, (_, _, open_) in APPS.items() if open_]          # not Ruilingen, and never the assistant itself
@@ -74,7 +74,11 @@ class Hands:
     # ---- downloads
     def _arr(self, arr: Arr, method: str, path: str, **kw: object) -> None:
         try:
-            arr.http.request(method, path, **kw).raise_for_status()
+            res = arr.http.request(method, path, **kw)
+            if res.status_code >= 400 and "failed to add torrent" in res.text.lower():
+                raise ToolError(f"{arr.name} works, but qBittorrent did not take the torrent; most likely it already has this one. "
+                                "Restarting an app does not help; choose another release")
+            res.raise_for_status()
         except httpx.HTTPError as e:
             raise ToolError(f"{arr.name} refused this or did not answer") from e
 
@@ -101,6 +105,10 @@ class Hands:
         if not pick:
             raise ToolError("there is no release with exactly that name now; search again and copy the name")
         r = max(pick, key=lambda x: x.get("seeders") or 0)
+        have = next((t for t in self.qbit.get("/api/v2/torrents/info") if any(same_release(x, t["name"], t["hash"]) for x in pick)), None)
+        if have:
+            raise ToolError(f"qBittorrent already has exactly this torrent ({have.get('progress', 0):.0%} done), so downloading it again changes nothing. "
+                            "If it is slow, use replace_stuck_download, which picks other releases")
         lines = [f"For: {name}", f"Release: {r['title']}", self._facts(r)]
         if r.get("rejected"):
             lines.append(f"{arr.name} would not pick this itself: " + "; ".join(map(str, r.get("rejections", [])[:3])))

@@ -113,11 +113,19 @@ def rank(releases: list[dict], quality: str = "", max_gb: int = 0) -> list[dict]
     return sorted((r for r in releases if fits(r)), key=key)
 
 
-def describe_release(n: int, r: dict) -> str:
+def same_release(r: dict, name: str, code: str) -> bool:
+    """Is this release the torrent with that name or that code (hash)? Many indexers leave the code out, so the name counts too."""
+    return (bool(name) and str(r.get("title", "")).strip().lower() == name.strip().lower()
+            or bool(code) and str(r.get("infoHash") or "").lower() == code.lower())
+
+
+def describe_release(n: int, r: dict, current: bool = False) -> str:
     langs = ", ".join(x.get("name", "") for x in r.get("languages", [])[:3]) or "unknown"
     text = (f"{n}. {r.get('title', '?')[:140]}\n  {r.get('quality', {}).get('quality', {}).get('name', '?')}; {size(r.get('size', 0))}; "
             f"{r.get('seeders') or 0} seeders, {r.get('leechers') or 0} downloaders; language {langs}; "
             f"{int(r.get('ageHours', 0) // 24)} days old; from {r.get('indexer', '?')[:40]}")
+    if current:
+        return text + "\n  THIS IS THE ONE THAT IS DOWNLOADING NOW, so it is not an alternative"
     if r.get("rejected"):
         text += "\n  would be refused: " + "; ".join(str(x) for x in r.get("rejections", [])[:3])[:300]
     return text

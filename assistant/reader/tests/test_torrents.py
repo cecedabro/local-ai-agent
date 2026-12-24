@@ -1,6 +1,6 @@
 import pytest
 
-from reader.torrents import describe_release, diagnose, match, rank
+from reader.torrents import describe_release, diagnose, match, rank, same_release
 
 NOW = 1_800_000_000
 OK = {"connection_status": "connected", "dl_info_speed": 0, "dl_rate_limit": 0}
@@ -56,3 +56,9 @@ def test_match():
     assert match("dune two", films, "title") == [films[1]]
     assert match("", films, "title") == [] and match("the", films, "title") == []
     assert len(match("blue planet", [{"name": "Blue.Planet.S01E01"}, {"name": "blue planet s01e02"}], "name")) == 2
+
+
+def test_same_release():
+    r = {"title": "Control (2007) [1080p]", "infoHash": "ABC1"}
+    assert same_release(r, "control (2007) [1080p]", "") and same_release(r, "another name", "abc1")
+    assert not same_release(r, "Control (2007) [720p]", "abc2") and not same_release({"title": ""}, "", "")
