@@ -150,6 +150,17 @@ function cardHtml(s) {
   return h;
 }
 
+// Which groups are folded. On a phone the long default lists start folded; a group you open or close stays that way,
+// and a source you just added opens its group.
+const folds = { profile: null, seen: new Set() };
+function groupOpen(g, list) {
+  const old = document.querySelector(`.pf-group[data-group="${g}"]`);
+  const same = folds.profile === state.profile;
+  if (same && list.some((s) => !folds.seen.has(s.id))) return true;
+  if (same && old) return old.open;
+  return !(matchMedia("(max-width: 560px)").matches && (g === "guidelines" || g === "medicines"));
+}
+
 /** Draw the whole profile: tabs (aria-selected on the open one), instructions, web switch, cards, budget. (done) */
 function draw() {
   const d = state.data;
@@ -174,12 +185,14 @@ function draw() {
       const list = sources.filter((s) => (s.group || "websites") === g);
       if (list.length === 0) continue;
       const on = list.filter((s) => s.enabled).length;
-      html += `<section class="pf-group" data-group="${esc(g)}"><header><span class="title">${esc(title)}</span><small>${on} of ${list.length} on</small></header>`;
+      html += `<details class="pf-group" data-group="${esc(g)}"${groupOpen(g, list) ? " open" : ""}><summary><span class="title">${esc(title)}</span><small>${on} of ${list.length} on</small></summary>`;
       html += `<div class="pf-list">${list.map(cardHtml).join("")}</div>`;
-      html += `</section>`;
+      html += `</details>`;
     }
     $("#pf-sources").innerHTML = html;
   }
+  folds.profile = state.profile;
+  folds.seen = new Set(sources.map((s) => s.id));
   $("#add-pubmed").hidden = d.sources.some((s) => s.kind === "pubmed");
   drawBudget(d.budget);
 }

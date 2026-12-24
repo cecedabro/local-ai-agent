@@ -1,5 +1,5 @@
-// Phones (chat/SPEC.md §9): the sidebar becomes a drawer behind ☰, and the theme switch and the model
-// badge move into it (the top bar has no room). Human-owned. Plain script, no module: it only moves
+// Phones (chat/SPEC.md §9): the sidebar becomes a drawer behind ☰, and the theme switch
+// moves into it (the top bar has no room). Human-owned. Plain script, no module: it only moves
 // existing elements and toggles classes, so app.js keeps all its event listeners.
 (function () {
   const body = document.body;
@@ -21,9 +21,8 @@
   side.addEventListener("click", (e) => {
     if (e.target.closest(".conv:not(.more), #new-chat") && !e.target.closest(".more")) open(false);
   });
-  // move the theme switch and model badge into the drawer on narrow screens, and back on wide ones
+  // move the theme switch into the drawer on narrow screens, and back on wide ones
   const theme = document.querySelector(".top .seg.theme");
-  const model = document.getElementById("model");
   const home = theme && theme.parentNode;
   const slot = document.createElement("div");
   slot.className = "side-extras";
@@ -31,12 +30,10 @@
   const narrow = window.matchMedia("(max-width: 760px)");
   const place = () => {
     if (narrow.matches) {
-      if (model) slot.appendChild(model);
       if (theme) slot.appendChild(theme);
     } else {
       open(false);
-      if (theme && home) home.appendChild(theme);              // theme first: the model goes back in front of it
-      if (model && home) home.insertBefore(model, theme && theme.parentNode === home ? theme : null);
+      if (theme && home) home.appendChild(theme);
     }
   };
   place();

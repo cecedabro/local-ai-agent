@@ -1,4 +1,4 @@
-// Password fields (chat/SPEC.md §17). ES module, used on the sign-in and settings pages.
+// Password fields (chat/SPEC.md §17). ES module, used on the sign-in, invite and settings pages.
 //  - every .pw-eye button shows/hides the password field next to it;
 //  - #pw-form (settings) changes your own password via POST /api/me/password.
 
@@ -19,7 +19,9 @@ for (const btn of document.querySelectorAll(".pw-eye")) {
 function hideAll(form) {
   for (const btn of form.querySelectorAll(".pw-eye[aria-pressed=true]")) btn.click();
 }
-document.getElementById("login-form")?.addEventListener("submit", (ev) => hideAll(ev.target), { capture: true });
+for (const id of ["login-form", "invite-form"]) {
+  document.getElementById(id)?.addEventListener("submit", (ev) => hideAll(ev.target), { capture: true });
+}
 
 const form = document.getElementById("pw-form");
 if (form) {

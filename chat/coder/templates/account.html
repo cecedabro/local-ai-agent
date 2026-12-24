@@ -46,9 +46,16 @@
       <a class="doc-link" href="/static/clear-source.html" target="_blank" rel="noopener"><b>How Clear Source works</b><small>From your question to a checked answer</small></a>
     </div>
   </section>
+  <section class="card">
+    <h2>Sign out</h2>
+    <p class="muted small">You are signed in as <b>{{ me.username }}</b> on this device.</p>
+    <button type="button" id="logout">Sign out</button>
+    <p id="logout-msg" class="small" role="status"></p>
+  </section>
 </main>
 <script src="/static/js/webauthn.js"></script>
 <script type="module" src="/static/js/icons.js"></script>
 <script type="module" src="/static/js/password.js"></script>
+<script type="module" src="/static/js/account.js"></script>
 </body>
 {% endblock %}

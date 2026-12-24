@@ -6,6 +6,8 @@
 //   round 4: Clear Source's trail, thinking and checked quotes; PubMed strictness (C); the app icon picker
 //   round 5: MeSH chips in the trail, study-type badges, the Dutch guideline sources and #add-defaults
 //   round 6: files in and out: attach (chip with tokens, a refused file), a file the model made, "Download as" (§16)
+//   round 15: the tidy-up: no fixed badge, menu tick, context bar, phone sizes, folded sources, sign out in settings
+//   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -339,6 +341,80 @@ async function main() {
     await waitFor(() => ev(`!!document.querySelector('.ai .files-out a.file-card')`), 6000, "the card again after a reload");
     if (await ev(`!!document.querySelector('.u .msg.user b')`)) throw new Error("your own text is not escaped");
     if (!/<b>please<\/b>/.test(await ev(`[...document.querySelectorAll('.u .msg.user')].pop().textContent`))) throw new Error("typed text lost");
+  });
+
+  await check("round 15: honest top bar, menu tick, context bar when needed, phone sizes, folded sources, sign out", async () => {
+    await go("/");
+    await waitFor(() => ev(`!!document.querySelector('#convs .conv')`), 5000, "the chats");
+    await ev(`document.getElementById('new-chat').click()`);
+    await sendText("html please");
+    await idle();
+    if (await ev(`!!document.getElementById('model')`)) throw new Error("the fixed 'model ready' badge is back");
+    const on = await ev(`[...document.querySelectorAll('#pmenu .opt.on')].map(o=>o.dataset.profile+o.getAttribute('aria-current')).join()`);
+    if (on !== (await ev(`document.documentElement.dataset.profile`)) + "true") throw new Error("the menu marks " + on);
+    if (!(await ev(`document.getElementById('ctx').hidden`))) throw new Error("the context bar shows in a small chat");
+    await ev(`(()=>{const f=window.fetch;window.fetch=async(u,o)=>{const r=await f(u,o);if(!/^[/]api[/]chats[/][0-9]+$/.test(u))return r;` +
+      `const c=await r.json();c.context.used=Math.round(c.context.compress_at*0.8);return new Response(JSON.stringify(c))};` +
+      `document.querySelector('#convs .conv.on').click()})()`);
+    await waitFor(() => ev(`document.getElementById('compress').getBoundingClientRect().height>0`), 5000, "the context bar in a nearly full chat");
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    try {
+      await go("/");
+      await waitFor(() => ev(`!!${last(".dl")}`), 5000, "the last answer");
+      const h = (sel) => ev(`Math.round(document.querySelector('${sel}').getBoundingClientRect().height)`);
+      for (const sel of [".ai:last-of-type [data-copy]", ".ai:last-of-type .dl", "#menu", "#profile", "#send"])
+        if ((await h(sel)) < 44) throw new Error(sel + " is smaller than 44 px on a phone");
+      if ((await h(".ai:last-of-type>.orb")) !== 0) throw new Error("the drop still takes room next to a finished answer");
+      await ev(`${last(".dl")}.click()`);
+      if (await ev(`${last(".dl-menu")}.getBoundingClientRect().right>innerWidth||${last(".dl-menu")}.getBoundingClientRect().left<0`)) throw new Error("the Download menu falls off the screen");
+      await sendText("a long one please");
+      await waitFor(() => ev(`document.querySelector('.sd-label')?.textContent==='Writing'`), 8000, "the word next to stop");
+      if (await ev(`(()=>{const l=document.querySelector('.sd-label');return l.scrollWidth>l.clientWidth+1})()`)) throw new Error("the word next to stop is cut off");
+      await idle();
+      await go("/profiles");
+      await ev(`document.querySelector('.pf-tab[data-profile=evidence]').click()`);
+      await waitFor(() => ev(`!!document.querySelector('.pf-group[data-group=guidelines]')`), 5000, "the source groups");
+      const isOpen = (g) => ev(`document.querySelector('.pf-group[data-group=${g}]').open`);
+      if ((await isOpen("guidelines")) || (await isOpen("medicines"))) throw new Error("the long lists are not folded on a phone");
+      if (!(await ev(`document.getElementById('pf-instructions').getBoundingClientRect().top<document.getElementById('pf-sources').getBoundingClientRect().top`))) throw new Error("instructions come after the sources");
+      await ev(`document.querySelector('.pf-group[data-group=guidelines]>summary').click()`);
+      await ev(`document.querySelector('.pf-group[data-group=guidelines] [data-enabled]').click()`);
+      await waitFor(() => ev(`/^8 of|^9 of 10/.test(document.querySelector('.pf-group[data-group=guidelines] small').textContent)`), 5000, "the count after a switch");
+      if (!(await isOpen("guidelines"))) throw new Error("an opened group folds again after a change");
+      await ev(`document.querySelector('.pf-group[data-group=guidelines] [data-enabled]').click()`);
+      await sleep(600);
+    } finally { await cmd("Emulation.clearDeviceMetricsOverride"); }
+    await go("/account");
+    await ev(`document.getElementById('logout').click()`);
+    await waitFor(() => ev(`location.pathname==='/login'`), 5000, "the sign-in page after signing out");
+    if ((await ev(`fetch('/api/me').then(r=>r.status)`)) !== 401) throw new Error("still signed in");
+    errors.length = 0;                                                    // that 401 is ours
+    await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
+    await waitFor(() => ev(`location.pathname==='/'`), 10000, "signing in again");
+  });
+
+  await check("Uncensored look: the falling code comes and goes, your own theme returns, less motion is respected (SPEC §19)", async () => {
+    await go("/");
+    await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
+    await ev(`import('/static/js/matrix.js').then(m=>{window.mx=m.matrix})`);          // the same module app.js uses
+    const theme = await ev(`document.documentElement.dataset.theme`);
+    const lit = `(()=>{const c=document.querySelector('canvas.rain');if(!c)return -1;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let s=0;for(let i=3;i<d.length;i+=4)s+=d[i];return s})()`;
+    await ev(`(document.documentElement.dataset.profile='uncensored',mx(true),mx(true))`);
+    if ((await ev(`document.querySelectorAll('canvas.rain').length`)) !== 1) throw new Error("not one canvas");
+    await sleep(1200);
+    const a = await ev(lit); await sleep(500); const b = await ev(lit);
+    if (!(a > 0) || a === b) throw new Error(`the code does not fall (${a}, ${b})`);
+    if ((await ev(`getComputedStyle(document.querySelector('.seg.theme')).display`)) !== "none") throw new Error("the theme switch still shows");
+    await ev(`(document.documentElement.dataset.profile='general',mx(false))`);
+    if ((await ev(lit)) !== -1 || (await ev(`document.documentElement.dataset.theme`)) !== theme) throw new Error("the look stays after leaving the profile");
+    await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    try {
+      await ev(`mx(true)`);
+      await sleep(300);
+      const c = await ev(lit); await sleep(500);
+      if (!(c > 0) || c !== (await ev(lit))) throw new Error("the code moves although the device asks for less motion");
+      await ev(`mx(false)`);
+    } finally { await cmd("Emulation.setEmulatedMedia", { features: [] }); }
   });
 
   await check("passkey: add one on /account, sign out, sign in with it", async () => {

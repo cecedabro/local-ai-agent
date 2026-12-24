@@ -118,7 +118,6 @@ input.search{width:100%;padding:7px 12px 7px 34px;background:var(--field) no-rep
 /* ---------------------------------------------------------------- profile menu (open in one shot) */
 .pmenu{position:absolute;top:52px;right:250px;z-index:20;width:300px;padding:6px;border-radius:20px;background:var(--glass);border:1px solid var(--stroke);
   box-shadow:0 20px 50px rgba(0,0,0,.18),inset 0 1px 0 var(--hi);backdrop-filter:blur(30px) saturate(190%);-webkit-backdrop-filter:blur(30px) saturate(190%)}
-:root[data-theme=dark] .pmenu{background:rgba(20,34,52,.9)}
 .pmenu .opt{display:flex;gap:10px;padding:9px 10px;border-radius:14px;font-size:13px;line-height:1.35}
 .pmenu .opt b{display:block;font-size:14px}
 .pmenu .opt small{color:var(--muted)}
@@ -294,7 +293,6 @@ button.more:hover{background:var(--chip)}
 .cmenu{position:fixed;left:var(--x,0);top:var(--y,0);z-index:50;min-width:190px;padding:5px;border-radius:14px;background:var(--glass);
   border:1px solid var(--stroke);box-shadow:0 18px 44px rgba(0,0,0,.2),inset 0 1px 0 var(--hi);
   backdrop-filter:blur(30px) saturate(190%);-webkit-backdrop-filter:blur(30px) saturate(190%)}
-:root[data-theme=dark] .cmenu{background:rgba(20,34,52,.94)}
 .cmenu[hidden]{display:none}
 .cmenu button{display:block;width:100%;text-align:left;padding:7px 10px;border:0;background:none;box-shadow:none;border-radius:9px;
   font-size:13.5px;font-weight:500;color:var(--ink)}
@@ -608,10 +606,6 @@ a.cite{cursor:pointer;margin:0 1px}
 .pf-tabs .pf-tab{border:0;box-shadow:none;background:none;padding:8px 18px;border-radius:999px;min-width:0;min-height:0;height:auto;aspect-ratio:auto}
 .pf-sources{display:block}
 .pf-group+.pf-group{margin-top:18px}
-.pf-group>header{display:flex;align-items:baseline;gap:8px;margin:0 4px 7px}
-.pf-group>header .title{font-size:15px;font-weight:700;background:linear-gradient(90deg,var(--title-a),var(--title-b));-webkit-background-clip:text;
-  background-clip:text;color:transparent}
-.pf-group>header small{color:var(--muted);font-size:12.5px}
 .pf-list{border-radius:16px;background:var(--chip);border:1px solid var(--stroke-soft);overflow:hidden}
 .pf-list .src-card{padding:0;border:0;border-radius:0;background:none}
 .pf-list .src-card+.src-card{border-top:1px solid var(--line)}
@@ -745,14 +739,12 @@ body.admin .pf-head a.back:hover{box-shadow:inset 0 1px 0 var(--hi),0 4px 14px v
   .pf-head .pf-tabs{grid-column:1/-1;justify-self:stretch;display:flex}
   .pf-head .pf-tabs .pf-tab{flex:1}
 }
-.pf-group>header{position:static;z-index:auto;padding:0;background:none;border:0;box-shadow:none;
-  backdrop-filter:none;-webkit-backdrop-filter:none;flex-wrap:nowrap}
 .pf-about h2{font-size:18px;letter-spacing:-.01em;text-transform:none;color:var(--ink);font-weight:750}
 .pf-about h2::before{content:none}
 .pf-tabs .pf-tab{white-space:nowrap}
 @media (max-width:860px){
   .pf-side{display:contents}
-  .pf-about{order:1}.pf-src{order:2}.pf-side>.card:nth-child(2){order:3}.pf-budget{order:4}
+  .pf-about{order:1}.pf-src{order:3}.pf-side>.card:nth-child(2){order:2}.pf-budget{order:4}
 }
 @media (max-width:560px){
   .pf-head .pf-tabs{width:auto}
@@ -804,12 +796,76 @@ body.admin .pf-head a.back:hover{box-shadow:inset 0 1px 0 var(--hi),0 4px 14px v
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ================================================================ §19: the Uncensored profile and its loading bar */
-:root[data-profile=uncensored]{--un:#d97706;--un-soft:rgba(217,119,6,.15)}
-:root[data-profile=uncensored] .profile{border-color:var(--un);box-shadow:0 0 0 3px var(--un-soft)}
-:root[data-profile=uncensored] .composer{border-color:color-mix(in srgb,var(--un) 55%,transparent)}
 .model-load{margin:0 auto 8px;padding:8px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--stroke);
   font-size:13px;color:var(--muted)}
 .model-load[hidden],.model-load .bar[hidden]{display:none}
 .model-load .bar{height:6px;margin-top:6px;border-radius:99px;overflow:hidden;background:var(--chip)}
-.model-load .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--un,#d97706);transition:width 1s linear}
+.model-load .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--accent);transition:width 1s linear}
 @media (prefers-reduced-motion:reduce){.model-load .bar i{transition:none}}
+
+/* ================================================================ round 15: fix and tidy (2026-12-24). Later rules win. */
+/* menus are (almost) solid: glass over a code block was unreadable */
+.pmenu,.cmenu,.dl-menu{background:var(--menu)}
+/* the profile you are in has a tick */
+.pmenu .opt{position:relative;padding:10px 40px 10px 12px;border:1px solid transparent}
+.pmenu .opt small{font-size:12.5px}
+.pmenu .opt.on{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:transparent}
+.pmenu .opt.on::after{content:"";position:absolute;right:18px;top:50%;width:6px;height:12px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;
+  transform:translateY(-65%) rotate(45deg)}
+.pmenu .opt.settings{margin-top:9px}
+.pmenu .opt.settings::before{content:"";position:absolute;left:8px;right:8px;top:-5px;border-top:1px solid var(--line)}
+@media (min-width:761px){.pmenu{right:190px;width:340px}}      /* under its button, now that the model badge is gone */
+/* the loading bar is as wide as the composer */
+.model-load{max-width:780px}
+/* the context bar only shows when a chat is getting full (app.js drawContext) */
+.ctx[hidden]{display:none}
+
+/* sidebar: the whole title, with the profile's name under it; your name with one button */
+.conv:has(.tag){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}
+.conv .tag{grid-area:2/1;justify-self:start}.conv:has(.tag) .more{grid-area:1/2/3/3}
+.tag{font-style:normal;font-size:11px;padding:1px 8px;color:var(--eh-ink);background:var(--eh-soft)}
+.tag.un{color:var(--un-ink);background:var(--un-soft);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:-.02em}      /* a bit of its terminal look (matrix.css) */
+.me div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me .iconbtn{color:var(--link)}
+
+/* room to click: 28 px with a mouse, 44 px with a finger */
+.meta2 button{min-height:28px;padding:0 7px}
+button.more{width:28px;height:28px}
+.pf-list .src-card .more>summary{position:relative}
+@media (max-width:760px),(pointer:coarse){
+  .iconbtn,.me .iconbtn,.newfolder,.menu{width:44px;height:44px;flex:none}
+  .profile{min-height:44px}
+  .side .search{min-height:44px;font-size:16px}
+  button.more{width:44px;height:44px;margin:-6px -8px -6px 0}
+  .meta2 button{min-height:44px;min-width:44px;padding:0 8px;font-size:13px}
+  .meta2:has(.dl-wrap){gap:2px;margin-top:0}
+  .dl-menu{left:auto;right:0}.dl-menu a{padding:12px}
+  .cmenu button{min-height:44px}
+  .code-head{padding-top:4px;padding-bottom:4px}.code-head button{min-height:40px;padding:2px 12px;font-size:12.5px}
+  .send{width:44px;height:44px}
+  .jump,.ctx button,.pw-eye{min-height:44px}.pw-eye{width:44px}
+  .chips button{min-height:44px}
+  /* these keep their size; the area around them counts too */
+  .seg label::after{content:"";position:absolute;inset:-7px 0}
+  .pf-list .src-card .more>summary::after,.pf-list .src-card [data-delete]::after{content:"";position:absolute;inset:-12px -10px}
+}
+@media (max-width:760px){
+  .pmenu{top:calc(60px + env(safe-area-inset-top))}
+  /* while it answers, Quick/Think show only their icons: the word next to the stop button needs the room */
+  .cbar:has(.sd-label) .seg label{font-size:0;gap:0}
+  /* once there is text, the answer gets the full width; the big drop is there while Dewdrop reads and thinks */
+  .ai:has(>.content>.bub:not(:empty)){grid-template-columns:minmax(0,1fr)}
+  .ai:has(>.content>.bub:not(:empty))>.orb{display:none}
+}
+
+/* profile settings: source groups fold (profiles.js groupOpen) */
+.pf-group>summary{display:flex;align-items:center;gap:8px;min-height:32px;margin:0 4px 5px;cursor:pointer;list-style:none}
+.pf-group>summary::-webkit-details-marker{display:none}
+.pf-group>summary::after{content:"";width:7px;height:7px;margin:0 6px 0 auto;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .2s}
+.pf-group[open]>summary::after{transform:rotate(45deg)}
+.pf-group>summary .title{font-size:15px;font-weight:700;background:linear-gradient(90deg,var(--title-a),var(--title-b));-webkit-background-clip:text;
+  background-clip:text;color:transparent}
+.pf-group>summary small{color:var(--muted);font-size:12.5px}
+.pf-group>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+@media (max-width:760px){.pf-group>summary{min-height:44px}.pf-group+.pf-group{margin-top:6px}}
+@media (prefers-reduced-motion:reduce){.pf-group>summary::after{transition:none}}

@@ -204,8 +204,8 @@ only use these hooks; the reference markup is `docs/design/chat/2026-11-17-chat-
 - `<html data-theme="light|dark|blossom" data-theme-pref="auto|light|dark|blossom">`, set before
   paint by `/static/js/theme.js` from `/api/me` (cached in `localStorage` key `coder-theme`).
 - Layout: `body.app` > `aside.side` (`.brand`, `button.newchat`, `input.search`, `nav.convs` with
-  `h4` group headings and `.conv[data-id]` items, `.conv.on` = open, `em.tag` = "EH" for
-  evidence chats, `.me`) and `.main` (`.top` with `.title`, `button.profile`, `#model.badge`,
+  `h4` group headings and `.conv[data-id]` items, `.conv.on` = open, `em.tag` = the
+  profile's name, "Clear Source" or (`.un`) "Uncensored", `.me` with one button to `/account`) and `.main` (`.top` with `.title`, `button.profile`,
   the theme switch `.seg.four.theme`; `.thread > .col` messages; `.dock` with `.composer`,
   `.ctx`, `.hint`).
 - Messages: user = `.u > .msg.user` (+ `.file` chips above it). Assistant = `.ai` > the orb +
@@ -220,7 +220,10 @@ only use these hooks; the reference markup is `docs/design/chat/2026-11-17-chat-
   slower, never "done"; back to `idle` the water drains. JS sets no inline styles other than these
   CSS variables and the fade delays of stream.js `renderFade`.
 - Context bar: `.ctx .bar > i` with `--used` (0–1) and `.line` with `--at` (the
-  `compress_at / max` fraction), `#ctx-text`, `button#compress`.
+  `compress_at / max` fraction), `#ctx-text`, `button#compress`. `#ctx` is `hidden` until
+  the chat reaches 75 % of `compress_at` (app.js `CTX_SHOW`).
+- Profile menu: `#pmenu .opt.on` (+ `aria-current`) is the profile you are in. Signing out is `#logout` on `/account`.
+- Sizes: the main buttons are 44 px high on phones; a phone hides an answer's big drop once it has text.
 - Streaming text: stream.js `Typewriter` buffers the deltas and releases letters every frame at a
   steady, gently changing pace; `renderFade` re-renders the markdown and lets the newest letters
   fade in (class `nw`). The welcome screen uses `.orb.marble` (the drifting cloud marble).
@@ -794,5 +797,9 @@ A third profile, `uncensored`, answers with another model: the gateway runs it o
 - **Loading bar** (`#model-load`, `chat/static/js/model.js`): picking the profile, or sending a message in it, starts
   loading. Opening an old Uncensored chat only looks. The bar is an estimate from earlier switches: 90 % at the
   expected time, then ever slower until the model really answers. Polled every second while something moves, else 15 s.
+- **Look** (`css/matrix.css`, `js/matrix.js`): while the profile is open the chat is a black and green terminal over any
+  theme: `canvas.rain` (12 frames/s, fainter once there are messages, none while hidden, a still picture with reduced
+  motion), a block cursor, monospace around the answers, not in them. The page is in the dark theme meanwhile and the theme
+  switch hides; leaving the profile brings your own theme back. Nothing about the theme is saved.
 
 Judge: `chat/tests/test_uncensored.py`, `chat/tests/js/model.test.mjs`.
