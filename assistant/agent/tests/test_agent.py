@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.app import create_app
-from agent.loop import MAX_STEPS, ROOM, Agent, Hands, Model, Reader, fit, only_real_commands
+from agent.loop import MAX_STEPS, ROOM, Agent, Hands, Model, Reader, fit, mark_commands
 from agent.store import Store
 
 TOOLS = [{"type": "function", "function": {"name": "torrent_details", "description": "x", "parameters": {}}}]
@@ -41,9 +41,17 @@ class World:
         def reader(request):
             if request.url.path == "/tools":
                 return httpx.Response(200, json=TOOLS)
+            if request.url.path == "/browse":
+                got = {"": {"path": "", "entries": [{"name": "repos", "folder": True, "about": ""}]}, "repos/a.md": {"path": "repos/a.md", "text": "hello"}}.get(request.url.params["path"])
+                return httpx.Response(200, json=got) if got else httpx.Response(404)
             self.used.append(json.loads(request.content))
             return httpx.Response(200, json={"ok": ok, "text": result, "sources": list(sources)})
-        self.proposed, self.cancelled = [], []
+        self.proposed, self.cancelled, self.web_tools = [], [], None
+
+        def web(request):
+            if self.web_tools is None:
+                return httpx.Response(500)
+            return httpx.Response(200, json=self.web_tools) if request.url.path == "/tools" else reader(request)
 
         def hands(request):
             if request.url.path == "/tools":
@@ -56,12 +64,12 @@ class World:
                 return httpx.Response(200, json={"ok": True})
             return httpx.Response(200, json=cards.pop(0) if len(cards) > 1 else cards[0])
         self.agent = Agent(Store(path / "a.db"), Model("http://m", httpx.MockTransport(model)),
-                           [Reader("http://r", httpx.MockTransport(reader)), Reader("http://web", httpx.MockTransport(lambda r: httpx.Response(500)))],
+                           [Reader("http://r", httpx.MockTransport(reader)), Reader("http://web", httpx.MockTransport(web))],
                            Hands("http://h", httpx.MockTransport(hands)) if cards else None, wait=0.01)
         self.web = TestClient(create_app(self.agent))
 
-    def ask(self, text):
-        assert self.web.post("/chat", json={"text": text}).status_code == 200
+    def ask(self, text, **more):
+        assert self.web.post("/chat", json={"text": text, **more}).status_code == 200
         return self.wait()
 
     def wait(self):
@@ -88,7 +96,7 @@ def test_remembers_the_talk_and_starts_anew(tmp_path):
     w = World(tmp_path, [words("Hello.")])
     w.ask("hi")
     w.ask("again")
-    assert [m["content"] for m in w.asked[1]["messages"][1:]] == ["hi", "Hello.", "again"]
+    assert [m["content"].split("\n\n(It is")[0] for m in w.asked[1]["messages"][1:]] == ["hi", "Hello.", "again"]
     assert w.web.post("/new").status_code == 200 and w.web.get("/chat").json()["messages"] == []
     w.ask("fresh")
     assert len(w.asked[2]["messages"]) == 2
@@ -106,21 +114,65 @@ def test_a_failed_look_is_not_an_answer(tmp_path):
     assert "FAILED" in w.asked[-1]["messages"][-1]["content"] and "no such repo" in w.asked[-1]["messages"][-1]["content"]
 
 
-def test_made_up_commands_are_left_out(tmp_path):
+def test_commands_are_marked_never_left_out(tmp_path):
     real, fake = "```bash\nkubectl -n media delete pod radarr-1\n```", "```\nsudo systemctl restart radarr\n```"
-    w = World(tmp_path, [call("torrent_details", {}), [{"content": f"Run:\n{real}\nor:\n{fake}\nok?"}]],
+    w = World(tmp_path, [call("torrent_details", {}), [{"content": f"Run:\n{real}\nor:\n{fake}\nok?"}], [{"content": real}]],
               result="command to restart it: kubectl -n media delete pod radarr-1")
     said = w.ask("restart radarr")["text"]
-    assert real in said and "systemctl" not in said and said.endswith("ok?")
-    assert "rm -rf" not in World(tmp_path, [[{"content": "```\nrm -rf /"}]]).ask("hi")["text"]       # never closed
+    assert "```\nkubectl -n media delete pod radarr-1\n```" in said and "```unchecked\nsudo systemctl restart radarr\n```" in said
+    assert "unchecked" not in w.ask("say it again")["text"]                 # looked up earlier in the same conversation
+    assert World(tmp_path / "x", [[{"content": "```\nrm -rf /"}]]).ask("hi")["text"] == "```unchecked\nrm -rf /\n```"       # never closed
 
 
-def test_commands_like_the_documentation(tmp_path):
-    docs = [{"ok": True, "text": "[1] Linux command df (https://x)\ndf --human-readable <path>\nkubectl drain <node>"}]
-    assert only_real_commands("```\ndf -h /mnt\n```", docs) == "```unchecked\ndf -h /mnt\n```"
-    assert "unchecked" in only_real_commands("```bash\nsudo kubectl drain n1\n```", docs)
-    for bad in ("kubectl delete pvc x", "dd if=/dev/zero of=/dev/sda", "df -h\nrm -rf /", "sudo rm x"):
-        assert "left out" in only_real_commands(f"```\n{bad}\n```", docs), bad
+def test_what_counts_as_looked_up():
+    docs = [{"ok": True, "text": "df --human-readable <path>\nrestart: `kubectl rollout x`\nkubectl delete pod radarr-1",
+             "sources": [{"text": "kubectl drain n1 # empties it"}]}]
+    for good in ("kubectl drain n1", "kubectl rollout x", "kubectl delete pod radarr-1"):
+        assert "unchecked" not in mark_commands(f"```\n{good}\n```", docs), good
+    for bad in ("df -h", "kubectl delete pod", "kubectl", "kubectl drain n1\nrm -rf /"):
+        assert "```unchecked" in mark_commands(f"```\n{bad}\n```", docs), bad
+    thought = [{"kind": "thought", "ok": True, "text": "kubectl get pods"}]
+    assert "unchecked" in mark_commands("```\nkubectl get pods\n```", thought)
+
+
+def test_the_start_is_the_same_every_time(tmp_path, monkeypatch):
+    """The model keeps what it has read as long as the start does not change; with the time in it, every question took 35 s more."""
+    w = World(tmp_path, [words("Hello.")])
+    monkeypatch.setattr("agent.loop.time.strftime", lambda _: "Monday, 10:00")
+    w.ask("one")
+    monkeypatch.setattr("agent.loop.time.strftime", lambda _: "Monday, 10:05")
+    w.ask("two")
+    first, second = (r["messages"] for r in w.asked)
+    assert first[0] == second[0] and "10:0" not in first[0]["content"] and "10:05" in second[-1]["content"]
+
+
+def test_web_button(tmp_path):
+    w = World(tmp_path, [words("I know this."), words("Found it.")])
+    assert "web search does not answer" in w.ask("news?", web=True)["text"]
+    w.web_tools = [{"type": "function", "function": {"name": "web_search", "description": "x", "parameters": {}}}]
+    got = w.ask("news?", web=True)
+    assert got["text"] == "Found it." and w.used == [{"name": "web_search", "arguments": {"query": "news?"}}]
+    assert "pressed the web button" in w.asked[0]["messages"][-1]["content"]
+
+
+def test_a_question_about_the_commands_of_an_app(tmp_path):
+    w = World(tmp_path, [words("x")])
+    TOOLS.append({"type": "function", "function": {"name": "app_commands", "description": "x", "parameters": {"properties": {"app": {"enum": ["radarr", "homepage"]}}}}})
+    try:
+        for q in ("What's the command to see the Homepage pod?", "is homepage ok?", "what command shows all pods?"):
+            w.ask(q)
+    finally:
+        TOOLS.pop()
+    assert ["for homepage: use app_commands" in r["messages"][-1]["content"] for r in w.asked] == [True, False, False]
+
+
+def test_files(tmp_path):
+    w = World(tmp_path, [words("x")])
+    assert [e["name"] for e in w.web.get("/files").json()["entries"]] == ["repos", "assistant"]
+    assert w.web.get("/files", params={"path": "repos/a.md"}).json()["text"] == "hello"
+    assert w.web.get("/files", params={"path": "nope"}).status_code == 404
+    assert "Never guess a state" in w.web.get("/files", params={"path": "assistant/instructions.md"}).json()["text"]
+    assert "`torrent_details`" in w.web.get("/files", params={"path": "assistant/tools.md"}).json()["text"]
 
 
 def test_thinks_first_and_shows_it(tmp_path):

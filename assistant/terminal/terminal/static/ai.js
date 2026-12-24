@@ -1,9 +1,10 @@
 // The assistant's tab. Everything it says is put on the page as text, never as HTML.
+import { blocks, el, link } from "./text.js";
 const $ = (id) => document.getElementById(id);
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const post = (path, body) => fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const DOING = { cluster_status: ["checking the cluster", "checked the cluster"], why_is_down: ["finding out what is wrong with", "checked what is wrong with"],
+  app_commands: ["looking up the commands for", "looked up the commands for"],
   app_logs: ["reading the log of", "read the log of"], recent_changes: ["looking up recent changes", "looked up recent changes"],
   storage_status: ["checking the disks", "checked the disks"], backup_status: ["checking the backups", "checked the backups"],
   download_status: ["checking the downloads", "checked the downloads"], torrent_details: ["checking the torrent", "checked the torrent"],
@@ -83,41 +84,25 @@ function step(s, key, live) {
   return box;
 }
 
-function link(x, cls, ...inside) {
-  const a = el("a", cls);
-  if (/^https:\/\//.test(x.url)) { a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
-  a.append(...inside);
-  return a;
-}
-
-function words(text, sources) {          // text with [1] as a link to source 1
-  const out = document.createDocumentFragment();
-  text.replace(/\*\*/g, "").split(/(\[\d{1,2}\])/).forEach((part, n) => {
-    const x = n % 2 && sources.find((s) => "[" + s.n + "]" === part);
-    out.append(x ? link(x, "cite", part) : part);
-  });
-  return out;
-}
-
 function said(box, text, more, m, sources) {
   const parts = [];
   text.split("```").forEach((part, n) => {
-    if (n % 2 === 0) { if (part.trim()) { const p = el("p"); p.append(words(part.trim(), sources)); parts.push(p); } return; }
+    if (n % 2 === 0) { parts.push(...blocks(part, sources)); return; }
     const unsure = part.startsWith("unchecked\n"), command = part.replace(/^(unchecked|bash|sh|zsh|shell|console|text)?\n/, "").trim();
     if (!command) return;
     const c = el("div", "command");
-    if (unsure) c.append(el("div", "unsure", "! made from the documentation, not checked: read it before you run it"));
+    if (unsure) c.append(el("div", "unsure", "! not looked up, may be wrong: read it before you run it"));
     c.append(el("pre", "", command));
     if (m.done && !more && !command.includes("\n")) { const b = el("button", "", "put in terminal"); b.onclick = () => page.putInTerminal(command); c.append(b); }
     parts.push(c);
   });
-  if (more || !m.done) (parts.at(-1) || parts[parts.push(el("p")) - 1]).classList.add("caret");
+  if (more || !m.done) { const last = parts.at(-1) || parts[parts.push(el("p")) - 1]; (last.className === "item" ? last.lastChild : last).classList.add("caret"); }
   if (m.done && !more) {
     // without numbers in the answer: what it opened, said as such
     const cited = sources.filter((s) => text.includes("[" + s.n + "]")), used = cited.length ? cited : sources.slice(0, 4);
     if (used.length) {
       const list = el("div", "sources", cited.length ? "sources" : "looked at, but the answer does not say where it used them");
-      for (const s of used) { let host = ""; try { host = new URL(s.url).hostname; } catch { /* shown without it */ } list.append(link(s, "", el("b", "", "[" + s.n + "] "), s.title + " · " + host)); }
+      for (const s of used) { let host = ""; try { host = new URL(s.url).hostname; } catch { /* shown without it */ } list.append(link(s.url, "", el("b", "", "[" + s.n + "] "), s.title + " · " + host)); }
       parts.push(list);
     }
   }
@@ -247,13 +232,15 @@ async function refresh() {
 async function ask(text) {
   if (!text.trim() || busy) return;
   try {
-    if (!await result(await post("/api/ai/ask", { text }))) return;
-    $("question").value = ""; grow(); busy = true;
+    if (!await result(await post("/api/ai/ask", { text, web: $("ai-web").getAttribute("aria-pressed") === "true" }))) return;
+    $("question").value = ""; grow(); setWeb(false); busy = true;
     await refresh();
     $("talk").scrollTop = $("talk").scrollHeight;
   } catch { note("no connection"); }
 }
 
+const setWeb = (on) => $("ai-web").setAttribute("aria-pressed", on);
+$("ai-web").onclick = () => setWeb($("ai-web").getAttribute("aria-pressed") !== "true");
 const grow = () => { const q = $("question"); q.style.height = "auto"; q.style.height = q.scrollHeight + "px"; };
 $("question").addEventListener("input", grow);
 $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover)").matches) { e.preventDefault(); $("ask").requestSubmit(); } });
@@ -269,6 +256,6 @@ export function closeAssistant() { page = null; clearTimeout(timer); }
 export function clearAssistant() {
   closeAssistant(); nodes.clear(); typed.clear(); typing = []; feedDrawn = cardsDrawn = ""; busy = false; open.clear(); note("");
   for (const id of ["talk", "feed", "cards", "said"]) $(id).replaceChildren();
-  $("question").value = "";
+  $("question").value = ""; setWeb(false);
 }
-export function askAbout(text) { $("question").value = "What does this mean?\n\n" + text.slice(-6000); grow(); $("question").focus(); }
+export function askAbout(text) { $("question").value = text; grow(); $("question").focus(); }

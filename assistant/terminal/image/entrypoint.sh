@@ -6,7 +6,10 @@ SA=/var/run/secrets/kubernetes.io/serviceaccount
 TS_SOCKET="${TS_SOCKET:-/run/tailscale/tailscaled.sock}"
 mkdir -p "$HOME/.kube" "$HOME/.ssh" "$HOME/.terminal" "$HOME/repos"
 chmod 700 "$HOME/.ssh" "$HOME/.terminal" "$HOME/.kube"
-[[ -f "$HOME/.zshrc" ]] || cp /etc/terminal/zshrc "$HOME/.zshrc"
+# Also when it is still the first version, which held all settings itself; a file the owner changed is left alone.
+if [[ ! -f "$HOME/.zshrc" ]] || echo "82de2a9bb284ace473b3de0b2655d36e9bd4347038f638dd2f936b335e7dd1c1  $HOME/.zshrc" | sha256sum -c --status; then
+  cp /etc/terminal/zshrc "$HOME/.zshrc"
+fi
 
 # kubectl, flux, helm and k9s use the pod's own account; the token file is renewed by Kubernetes.
 if [[ -f "$SA/token" && ! -f "$HOME/.kube/config" ]]; then

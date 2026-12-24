@@ -1,0 +1,27 @@
+kubectl get pods -A
+kubectl get pods -A -w
+kubectl get nodes
+kubectl get events -A --sort-by=.lastTimestamp
+kubectl describe pod -n 
+kubectl logs -f -n 
+kubectl top nodes
+kubectl top pods -A --sort-by=memory
+flux get kustomizations
+flux get helmreleases -A
+flux reconcile kustomization flux-system --with-source
+helm list -A
+k9s
+git status
+git pull --rebase --autostash
+git log --oneline -10
+gh auth login
+gh pr list
+repo-status
+terminal-passkey list
+ssh k3s-cp-01
+ssh k3s-worker-01
+ssh pc
+df -h
+free -h
+htop
+cd ~/repos/homelab

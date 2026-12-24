@@ -4,10 +4,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 import build_docs
-from reader.app import Call, build_web, run
+from reader.app import Call, build_web, create_app, run
 from reader.docs import Docs
+from reader.files import Files
+from reader.registry import ToolError
+from reader.repos import Repos
 from reader.web import Web, is_public, passage
 
 
@@ -91,3 +95,26 @@ def test_is_public(ip, public):
 def test_passage():
     assert passage("short", "x", 100) == "short"
     assert "needle" in passage("\n".join(["hay " * 10] * 200 + ["the needle is here"] + ["hay " * 10] * 50), "needle", 500)
+
+
+def test_files_tab(docs, tmp_path):
+    repo = tmp_path / "homelab"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs/a.md").write_text("# A\npassword: hunter22")
+    (repo / ".env").write_text("X=1")
+    for a in (["init", "-q"], ["add", "-A", "-f"]):
+        subprocess.run(["git", "-C", str(repo), *a], check=True)
+    files = Files(Repos(str(tmp_path)), docs)
+    names = lambda path: [e["name"] for e in files.browse(path)["entries"]]  # noqa: E731
+    assert names("") == ["repos", "documentation"] and names("repos") == ["homelab"] and names("repos/homelab") == ["docs"]
+    assert files.browse("repos/homelab/docs/a.md")["text"] == "# A\npassword: [hidden]"
+    assert names("documentation") == ["k3s", "kubernetes", "linux"] and names("documentation/linux") == ["examples", "manuals"]
+    page = files.browse("documentation/kubernetes/tasks/drain")
+    assert page["title"] == "Safely Drain a Node" and page["url"].startswith("https://kubernetes.io/") and "evict all" in page["text"]
+    assert "report file system" in files.browse("documentation/linux/manuals/df.1")["text"]
+    for bad in ("repos/homelab/.env", "repos/homelab/nope", "repos/../x", "repos/nope", "etc", "documentation/nope", "repos/homelab/docs/../../x"):
+        with pytest.raises(ToolError):
+            files.browse(bad)
+    web = TestClient(create_app({}, files))
+    assert web.get("/browse").json()["path"] == "" and web.get("/browse", params={"path": "etc"}).status_code == 404
+    assert TestClient(create_app({})).get("/browse").status_code == 404            # not in the part with internet

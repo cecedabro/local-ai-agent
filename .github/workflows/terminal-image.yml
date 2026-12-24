@@ -57,6 +57,12 @@ jobs:
           for _ in $(seq 1 20); do docker exec terminal tmux capture-pane -p -t main | grep -qx 42x && break; sleep 1; done
           docker exec terminal tmux capture-pane -p -t main | tee screen.txt
           grep -qx 42x screen.txt
+          # the grey suggestion: typed "kubectl get po", shown to the end, and taken with ctrl-e
+          docker exec terminal tmux send-keys -t main 'kubectl get po'
+          for _ in $(seq 1 20); do docker exec terminal tmux capture-pane -p -t main | grep -q 'kubectl get pods -A' && break; sleep 1; done
+          docker exec terminal tmux capture-pane -p -t main | grep -q 'kubectl get pods -A'
+          docker exec terminal tmux send-keys -t main C-e C-a 'echo ' Enter
+          sleep 2; docker exec terminal tmux capture-pane -p -t main | grep -qx 'kubectl get pods -A'
           docker exec terminal pkill uvicorn; sleep 5
           docker exec terminal curl -fsS http://127.0.0.2:8080/healthz
           docker exec terminal tmux has-session -t main

@@ -4,15 +4,16 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .loop import Agent, Hands, Model, Reader
+from .loop import Agent, Hands, Model, ModelError, Reader
 from .store import Store
 
 
 class Question(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
+    web: bool = False
 
 
 def create_app(agent: Agent) -> FastAPI:
@@ -30,9 +31,19 @@ def create_app(agent: Agent) -> FastAPI:
     def ask(question: Question) -> dict:
         if not question.text.strip():
             raise HTTPException(422, "ask something")
-        if not agent.start(question.text.strip()):
+        if not agent.start(question.text.strip(), question.web):
             raise HTTPException(409, "still working on the previous question")
         return {"ok": True}
+
+    @app.get("/files")
+    def files(path: str = Query("", max_length=500)) -> dict:
+        try:
+            got = agent.files(path)
+        except ModelError as e:
+            raise HTTPException(502, str(e)) from e
+        if got is None:
+            raise HTTPException(404, "no such file or folder, or it is closed to the assistant")
+        return got
 
     @app.post("/stop")
     def stop() -> dict:

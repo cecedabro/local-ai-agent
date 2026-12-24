@@ -60,6 +60,11 @@ class Repos:
             seen[head + slash] = seen.get(head + slash, 0) + 1
         return "\n".join(f"{n} ({c} files)" if n.endswith("/") else n for n, c in sorted(seen.items())[:200])
 
+    def whole(self, repo: str, path: str) -> str:
+        if path not in self._files(repo):
+            raise ToolError("no such file")
+        return self._open(repo, path)
+
     def read_file(self, repo: str, path: str, start_line: int = 1) -> str:
         path = path.strip().removeprefix("./").removeprefix(repo + "/")
         if path not in self._files(repo):

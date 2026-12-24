@@ -32,13 +32,14 @@
   <div id="tabs" role="tablist">
     <button id="tab-terminal" role="tab" aria-selected="true" aria-controls="terminal">terminal</button>
     <button id="tab-ai" role="tab" aria-selected="false" aria-controls="ai">assistant</button>
+    <button id="tab-files" role="tab" aria-selected="false" aria-controls="files">files</button>
     <button id="tab-live" role="tab" aria-selected="false" aria-controls="live">live</button>
   </div>
   <section id="terminal" role="tabpanel" aria-labelledby="tab-terminal">
   <div id="screen"></div>
   <div id="notice" role="status" hidden></div>
   <div id="keys" role="toolbar" aria-label="Extra keys">
-    <button data-key="esc">esc</button><button data-key="tab">tab</button>
+    <button data-key="esc">esc</button><button data-key="tab">tab</button><button data-key="take" aria-label="take the grey suggestion">take</button>
     <button id="ctrl" aria-pressed="false">ctrl</button>
     <button data-key="left" data-repeat aria-label="left">&larr;</button><button data-key="down" data-repeat aria-label="down">&darr;</button>
     <button data-key="up" data-repeat aria-label="up">&uarr;</button><button data-key="right" data-repeat aria-label="right">&rarr;</button>
@@ -57,9 +58,15 @@
     <p id="ai-note" role="status" hidden></p>
     <form id="ask">
       <button id="ai-new" type="button" aria-label="new conversation">new</button>
-      <textarea id="question" rows="1" maxlength="8000" placeholder="Ask about your homelab" aria-label="Your question"></textarea>
+      <button id="ai-web" type="button" aria-pressed="false" aria-label="search the web for this question">web</button>
+      <textarea id="question" rows="1" maxlength="8000" placeholder="Ask anything" aria-label="Your question"></textarea>
       <button id="ai-send" class="hot">ask</button>
     </form>
+  </section>
+  <section id="files" role="tabpanel" aria-labelledby="tab-files" hidden>
+    <nav id="crumbs" aria-label="Where you are"></nav>
+    <p id="files-note" role="status" hidden></p>
+    <div id="file"></div>
   </section>
   <section id="live" role="tabpanel" aria-labelledby="tab-live" hidden>
     <div id="feed" role="log"></div>

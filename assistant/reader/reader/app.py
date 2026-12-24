@@ -5,12 +5,13 @@ import logging
 import os
 from collections.abc import Callable
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from .cluster import APPS, Cluster, Kube, Prometheus
 from .media import Arr, Media, Qbit
 from .docs import Docs
+from .files import Files
 from .registry import Found, Tool, ToolError, check, clean
 from .repos import Repos
 from .web import Web
@@ -53,6 +54,7 @@ def build(cluster: Cluster, media: Media, repos: Repos, docs: Docs) -> dict[str,
         tool(cluster.why_is_down, "Find out why one app is broken, slow or restarting: state, warnings, problems in its log.", {"app": app}),
         tool(cluster.app_logs, "The last log lines of one app.",
              {"app": app, "lines": number("How many lines.", 1, 100), "words": text("Only lines with these words.")}, ("app",)),
+        tool(cluster.app_commands, "The exact terminal commands for one app: watch it, follow its log, details, restart.", {"app": app}),
         tool(cluster.recent_changes, "What was updated or changed in the cluster in the last hours.", {"hours": number("Hours back.", 1, 336)}),
         tool(cluster.storage_status, "How full the disks and volumes are, and disk health."),
         tool(cluster.backup_status, "Age and result of the backups."),
@@ -95,7 +97,7 @@ def run(tools: dict[str, Tool], call: Call) -> dict:
         return {"ok": False, "text": "this tool failed; the reason is in the reader's own log"}
 
 
-def create_app(tools: dict[str, Tool]) -> FastAPI:
+def create_app(tools: dict[str, Tool], files: Files | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/healthz")
@@ -110,6 +112,14 @@ def create_app(tools: dict[str, Tool]) -> FastAPI:
     def call(body: Call) -> dict:
         return run(tools, body)
 
+    if files:
+        @app.get("/browse")
+        def browse(path: str = "") -> dict:
+            try:
+                return files.browse(path)
+            except ToolError as e:
+                raise HTTPException(404, str(e)) from e
+
     return app
 
 
@@ -123,4 +133,5 @@ def from_env() -> FastAPI:
                   Arr("Sonarr", env("SONARR_URL", "http://sonarr.media:8989"), env("SONARR_API_KEY", "")),
                   Qbit(env("QBITTORRENT_URL", "http://qbittorrent.media:8080"), env("QBITTORRENT_USER", ""), env("QBITTORRENT_PASSWORD", "")),
                   cluster.tunnel)
-    return create_app(build(cluster, media, Repos(env("REPOS", "/repos")), Docs(env("DOCS", "/docs/docs.db"))))
+    repos, docs = Repos(env("REPOS", "/repos")), Docs(env("DOCS", "/docs/docs.db"))
+    return create_app(build(cluster, media, repos, docs), Files(repos, docs))

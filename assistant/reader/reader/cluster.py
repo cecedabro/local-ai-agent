@@ -185,6 +185,25 @@ class Cluster:
                 out += [f"  {age(t) + ' ago: ' if t is not None else ''}{x[:250]}" for t, x in show]
         return "\n".join(out)
 
+    def app_commands(self, app: str) -> str:
+        """Exact commands for the owner's terminal, made here from what runs now, so the model does not have to guess names."""
+        namespace, _, _ = APPS[app]
+        pods = self._pods(app)
+        if not pods:
+            return f"{app} has no running copies\nsee what is there:\nkubectl -n {namespace} get all"
+        out = []
+        for p in pods[:3]:
+            name, labels, many = p["metadata"]["name"], p["metadata"].get("labels", {}), len(p["spec"]["containers"]) > 1
+            key = next((k for k in ("app.kubernetes.io/instance", "app.kubernetes.io/name", "app") if k in labels), "")
+            which = f" -l {key}={labels[key]}" if key else ""
+            first = p["spec"]["containers"][0]["name"]
+            out += [f"watch it:\nkubectl -n {namespace} get pods{which} -w", f"all details:\nkubectl -n {namespace} describe pod {name}",
+                    f"follow its log:\nkubectl -n {namespace} logs -f {name}{' -c ' + first if many else ''}"]
+            if app != "ruilingen":                              # other people use it
+                out += [f"a shell inside it:\nkubectl -n {namespace} exec -it {name}{' -c ' + first if many else ''} -- sh",
+                        f"restart it:\nkubectl -n {namespace} delete pod {name}"]
+        return "\n".join(dict.fromkeys(out))
+
     def app_logs(self, app: str, lines: int = 40, words: str = "") -> str:
         namespace, _, allowed = APPS[app]
         if not allowed:
