@@ -44,8 +44,8 @@ tmux has-session -t main 2>/dev/null || tmux new-session -d -s main -c "$HOME/re
 cd /opt/terminal
 trap 'kill "${APP:-}" 2>/dev/null; exit 0' TERM INT
 while true; do
-  # 127.0.0.1 only: the Tailscale container in this pod is the one way in
-  /opt/terminal/venv/bin/uvicorn --factory terminal.app:create_app --host 127.0.0.1 --port 8080 \
+  # its own local address; the serve settings in the homelab repo must name the same one
+  /opt/terminal/venv/bin/uvicorn --factory terminal.app:create_app --host 127.0.0.2 --port 8080 \
     --no-proxy-headers --no-access-log --ws-max-size 1048576 --log-level info &
   APP=$!
   wait "$APP" || true

@@ -4,15 +4,15 @@ A web page with a real shell that has full rights on the homelab, made for a pho
 plan. The assistant is a tab next to it and cannot reach the shell.
 
 ```
-phone --Tailscale--> tailscale serve (HTTPS) --127.0.0.1--> web app --> tmux --> zsh
+phone --Tailscale--> tailscale serve (HTTPS) --127.0.0.2--> web app --> tmux --> zsh
                      sidecar in the same pod                passkey      keeps running
 ```
 
 ## Who gets in
 All of these, for every request; the code is `terminal/app.py`, the tests are `tests/`:
 
-1. **Tailscale.** The app listens on `127.0.0.1` in its pod, so the Tailscale container is the only door. `tailscale serve`
-   adds who is calling; a request without that (tagged devices such as the devbox, or anything else) gets 403.
+1. **Tailscale.** The app listens on `127.0.0.2` in its pod, the address that the serve settings name, so the Tailscale container is the only door. `tailscale serve`
+   adds who is calling; a request without that (devices with a Tailscale tag have no user) gets 403.
 2. **A passkey** (Face ID), which also belongs to that one Tailscale login. It can only be added with a code from
    `terminal-passkey add`, which works once, for 10 minutes. There is no password.
 3. **A session** that ends after 30 minutes without typing and always after 12 hours. The shell itself keeps running.

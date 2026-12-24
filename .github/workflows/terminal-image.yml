@@ -44,10 +44,11 @@ jobs:
           set -euo pipefail
           trap 'docker logs terminal; docker exec terminal tmux capture-pane -p -t main || true' ERR
           docker run -d --name terminal -e ORIGIN=https://terminal.example.ts.net terminal:test
-          for _ in $(seq 1 30); do docker exec terminal curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
+          for _ in $(seq 1 30); do docker exec terminal curl -fsS http://127.0.0.2:8080/healthz && break; sleep 1; done
           docker exec terminal sh -ec '
-            test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/)" = 403
-            curl -fsS -H "Host: terminal.example.ts.net" -H "Tailscale-User-Login: x" http://127.0.0.1:8080/ | grep -q Unlock
+            test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.2:8080/)" = 403
+            curl -fsS -H "Host: terminal.example.ts.net" -H "Tailscale-User-Login: x" http://127.0.0.2:8080/ | grep -q Unlock
+            if curl -s http://127.0.0.1:8080/healthz; then exit 1; fi      # only on its own address
             terminal-passkey add | grep -q "Setup code"
             sudo -n true; tmux has-session -t main
             kubectl version --client; flux --version; helm version --short; k9s version -s; gh --version'
@@ -57,7 +58,7 @@ jobs:
           docker exec terminal tmux capture-pane -p -t main | tee screen.txt
           grep -qx 42x screen.txt
           docker exec terminal pkill uvicorn; sleep 5
-          docker exec terminal curl -fsS http://127.0.0.1:8080/healthz
+          docker exec terminal curl -fsS http://127.0.0.2:8080/healthz
           docker exec terminal tmux has-session -t main
           docker logs terminal
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
