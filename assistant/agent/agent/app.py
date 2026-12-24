@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -60,8 +62,29 @@ def create_app(agent: Agent) -> FastAPI:
     return app
 
 
+def busy_door(agent: Agent, port: int) -> ThreadingHTTPServer:
+    """A port of its own that says only yes or no. The film helper in Scopeo looks here and lets the owner go first."""
+    class Door(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = b'{"busy": true}' if agent.busy.locked() else b'{"busy": false}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+    server = ThreadingHTTPServer(("", port), Door)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def from_env() -> FastAPI:
     env = os.environ.get
-    return create_app(Agent(Store(Path(env("AGENT_DB", "/data/agent.db"))), Model(env("MODEL_URL", "http://model:8080")),
+    agent = Agent(Store(Path(env("AGENT_DB", "/data/agent.db"))), Model(env("MODEL_URL", "http://model:8080")),
                             [Reader(url) for url in (env("READER_URL", "http://reader:8080"), env("WEB_URL", "")) if url],
-                            Hands(env("HANDS_URL", "")) if env("HANDS_URL") else None))
+                            Hands(env("HANDS_URL", "")) if env("HANDS_URL") else None)
+    if env("BUSY_PORT"):
+        busy_door(agent, int(env("BUSY_PORT", "")))
+    return create_app(agent)

@@ -307,3 +307,20 @@ def test_fit():
     assert got[0]["role"] == "user" and len(got) > 5
     assert len(turn[1]["content"]) == 6000                    # the original is left alone
     assert sum(len(m["content"]) for m in fit([], turn, 3000)) <= 3100
+
+
+def test_the_busy_door_says_only_yes_or_no():
+    import threading
+    import types
+
+    import httpx
+
+    from agent.app import busy_door
+    agent = types.SimpleNamespace(busy=threading.Lock())
+    server = busy_door(agent, 0)
+    url = f"http://127.0.0.1:{server.server_port}"
+    assert httpx.get(url).json() == {"busy": False}
+    with agent.busy:
+        assert httpx.get(url + "/chat").json() == {"busy": True}
+    assert httpx.post(url + "/new").status_code == 501
+    server.shutdown()

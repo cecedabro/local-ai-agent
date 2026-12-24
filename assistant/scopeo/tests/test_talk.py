@@ -1,0 +1,250 @@
+import json
+import threading
+import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from agent.loop import ModelError, TooLong
+from helper.app import talk_app
+from helper.talk import WANT, Line, Talk, tools
+from helper.words import ERROR, WHY, WORDS
+
+from .pretend import SLOW, downloads, scopeo
+
+KEY = "t" * 40
+CHAT = "c" * 20
+PAGE = {k: SLOW[k] for k in ("media_type", "tmdb_id", "title", "year", "state")}
+
+
+class Pretend:
+    """Plays a script: a tuple is a step, a text the answer, an exception is raised. After the last step it says "answer"."""
+
+    def __init__(self, *script):
+        self.script, self.seen, self.forms = list(script), [], []
+
+    def ask(self, messages, tools, write, think, stopped, thinking=True, response_format=None, max_tokens=0, **more):
+        self.seen.append(json.loads(json.dumps(messages)))
+        assert tools == [] and not thinking and 0 < max_tokens < 300
+        if response_format:
+            self.forms.append(response_format["json_schema"]["schema"]["anyOf"])
+        if response_format and self.script and not isinstance(self.script[0], (tuple, Exception)):
+            return '{"step": "answer"}', []
+        step = self.script.pop(0) if self.script else "klaar"
+        if isinstance(step, Exception):
+            raise step
+        if callable(step):
+            step = step()
+        if isinstance(step, tuple):
+            return step[1] if isinstance(step[1], str) else json.dumps({"step": step[0], **step[1]}), []
+        for n in range(1, len(step) + 1):                      # letter by letter, the hardest case for the marks
+            write(step[:n])
+        return step, []
+
+
+def run(*script, page=PAGE, text="Vraag dit aan of probeer een andere", line=None, wait=1.0, seen=None, language="nl", **kw):
+    model, seen = Pretend(*script), seen if seen is not None else []
+    talk = Talk(model, scopeo(seen), downloads(seen), line or Line(""), wait=wait, pause=0.01, **kw)
+    events = list(talk.ask(CHAT, language, [{"role": "user", "content": text}], page))
+    return events, model, seen
+
+
+def only(events, kind):
+    return [e for e in events if e["type"] == kind]
+
+
+def said(events):
+    return "".join(e["delta"] for e in only(events, "text"))
+
+
+def told(model):
+    return [m["content"] for m in model.seen[-1] if m["content"].startswith("RESULT")]
+
+
+def test_facts_come_from_the_code(): 
+    events, model, _ = run(("why_slow", {"film": "F1"}), "Het gaat goed.")
+    fact = only(events, "facts")[0]
+    assert fact["kind"] == "download" and fact["tmdb_id"] == 5 and fact["items"][0]["sharers"] == 3
+    assert "CONCLUSION: De download is traag, want er is maar met 3 van de 27 delers verbinding." in told(model)[0]
+    assert [e["type"] for e in events][-1] == "done" and only(events, "status")[0]["text"] == WORDS["why_slow"]["nl"]
+
+
+def test_marks_become_titles_and_are_never_shown():
+    events, _, _ = run(("find_films", {"kind": "new", "genre": "thriller"}), "Kijk The Quiet Harbour [F2] of North Line [F3, F9]. Niet [F8] of [x].", page=PAGE)
+    assert said(events).strip() == "Kijk The Quiet Harbour of North Line. Niet of [x]."
+    assert [(t["tmdb_id"], t["media_type"]) for t in only(events, "titles")[0]["items"]] == [(101, "movie"), (103, "tv")]
+
+
+def test_a_title_without_its_mark_still_gets_a_poster():
+    events, _, _ = run(("find_films", {"kind": "new"}), "Kijk eens naar *North Line*, of naar Glass Winters.", page=None)
+    assert [t["title"] for t in only(events, "titles")[0]["items"]] == ["North Line"]
+
+
+@pytest.mark.parametrize("text,cards", [("Heb je een goede thriller?", set()), ("Waarom duurt dit zo lang?", set()), ("Is er een betere versie?", set()), ("How are my films?", set()),
+                                        ("Vraag Dune aan", {"request_film"}), ("Kun je Dune aanvragen?", {"request_film"}), ("Please request Dune", {"request_film"}),
+                                        ("Probeer de snelste andere versie", {"use_other_copy"}), ("Switch to a faster one", {"use_other_copy"}), ("ja, doe maar", {"request_film", "use_other_copy"})])
+def test_a_card_only_when_asked(text, cards):
+    assert {n for n, want in WANT.items() if want.search(text)} == cards
+    if not cards:
+        events, _, _ = run(("find_films", {"kind": "new"}), ("request_film", {"film": "F2"}), ("other_copies", {"film": "F1"}), ("use_other_copy", {"film": "F1", "copy": "C1"}), "Nee.", text=text)
+        assert not only(events, "proposal")
+
+
+def test_the_form_only_has_what_was_found():
+    _, model, _ = run(("other_copies", {"film": "F1"}), ("use_other_copy", {"film": "F1", "copy": "C1"}), "Klaar.")
+    steps = [{o["properties"]["step"]["const"]: o["properties"] for o in f} for f in model.forms]
+    assert steps[0]["why_slow"]["film"] == {"enum": ["F1"]} and "use_other_copy" not in steps[0]
+    assert steps[1]["use_other_copy"]["copy"] == {"enum": ["C1", "C2"]} and "use_other_copy" not in steps[2] and "answer" in steps[2]
+    _, model, _ = run("Hoi.", page=None, text="Hoi")
+    assert {o["properties"]["step"]["const"] for o in model.forms[0]} == {"answer", "my_requests", "find_films"}
+
+
+def test_a_title_the_model_made_up_gets_no_poster():
+    events, _, _ = run("Kijk Inception [F7].", page=None)
+    assert not only(events, "titles") and "[F7]" not in said(events)
+
+
+def test_request_is_only_a_card():
+    events, model, seen = run(("find_films", {"kind": "new"}), ("request_film", {"film": "F4", "season": 2}), ("request_film", {"film": "F2"}), "Druk op de knop.")
+    cards = only(events, "proposal")
+    assert cards == [{"type": "proposal", "action": "request", "media_type": "tv", "tmdb_id": 103, "title": "North Line", "seasons": [2]}]
+    assert ERROR["one_card"]["nl"] in told(model)[-1] and {s[0] for s in seen} == {"films"}      # nothing else was called
+
+
+@pytest.mark.parametrize("mark,code", [("F3", "already_here"), ("F5", "already_requested"), ("F40", "unknown_film"), ("103", "unknown_film")])
+def test_no_card_for_what_is_there_or_unknown(mark, code):
+    events, model, _ = run(("find_films", {"kind": "new"}), ("request_film", {"film": mark}), "Nee.")
+    assert not only(events, "proposal") and ERROR[code]["nl"] in told(model)[-1]
+
+
+def test_other_copy():
+    events, model, _ = run(("other_copies", {"film": "F1"}), ("use_other_copy", {"film": "F1", "copy": "C2"}), "Druk maar.")
+    assert only(events, "proposal")[0]["copy_id"] == "secret-id-2" and "secret-id" not in json.dumps(model.seen) and "secret-id" not in json.dumps(only(events, "facts"))
+    for bad in ({"film": "F1", "copy": "secret-id-1"}, {"film": "F1", "copy": "C1"}):       # not looked up in this question
+        events, model, _ = run(("use_other_copy", bad), "Nee.")
+        assert not only(events, "proposal") and ERROR["unknown_copy"]["nl"] in told(model)[-1]
+
+
+def test_a_copy_of_another_film_is_refused():
+    events, _, _ = run(("my_requests", {}), ("other_copies", {"film": "F1"}), ("use_other_copy", {"film": "F2", "copy": "C1"}), "Nee.")
+    assert not only(events, "proposal")
+
+
+def test_not_your_request():
+    events, model, seen = run(("find_films", {"kind": "search", "words": "quiet"}), ("why_slow", {"film": "F1"}), ("other_copies", {"film": "F1"}), "Nee.", page=None)
+    assert not only(events, "facts") and all(ERROR["not_yours"]["nl"] in t for t in told(model)[1:]) and not [s for s in seen if s[0] in ("status", "copies")]
+    assert ("mine", {"conversation": CHAT, "media_type": "movie", "tmdb_id": 101}, "Bearer k") in seen
+
+
+def test_the_page_does_not_say_whose_it_is():
+    _, _, seen = run(("why_slow", {"film": "F1"}), "Traag.", page=PAGE | {"mine": True, "tmdb_id": 101})
+    assert [s[0] for s in seen] == ["mine"]
+
+
+def test_bad_calls_do_not_break_it():
+    events, model, _ = run(("rm_everything", {}), ("why_slow", {"film": "F1", "x": 1}), ("find_films", {"kind": "secret"}), ("x", "{bad"), "Klaar.")
+    assert said(events).strip() == "Klaar." and all("NOT DONE" in t for t in told(model))
+
+
+def test_steps_have_an_end():
+    events, model, _ = run(*[("find_films", {"kind": "search", "words": f"w{n}"}) for n in range(5)], "Genoeg.")
+    assert len(model.seen) == 6 and said(events).strip() == "Genoeg."
+    _, model, _ = run(*[("find_films", {"kind": "new"})] * 2, "Genoeg.")                    # the same step twice: answer
+    assert len(model.seen) == 3
+
+
+def test_the_owner_goes_first():
+    answers = [True, True, False]
+    line = Line("http://agent", httpx.MockTransport(lambda r: httpx.Response(200, json={"busy": answers.pop(0) if answers else False})))
+    events, _, _ = run("Hoi.", line=line)
+    assert [e["type"] for e in events][:2] == ["status", "text"] and events[0]["code"] == "waiting" and len(only(events, "status")) == 1
+    always = Line("http://agent", httpx.MockTransport(lambda r: httpx.Response(200, json={"busy": True})))
+    events, model, _ = run("Hoi.", line=always, wait=0.05)
+    assert events[-1]["code"] == "busy" and model.seen == []
+    assert Line("http://agent", httpx.MockTransport(lambda r: httpx.Response(500))).free()
+
+
+@pytest.mark.parametrize("problem,code", [(ModelError("http://model:8080 secret"), "off"), (TooLong(), "too_long"), (ValueError("secret"), "other")])
+def test_errors_are_plain_words(problem, code):
+    events, _, _ = run(problem, language="en")
+    assert events == [{"type": "error", "code": code, "text": ERROR[code]["en"]}]
+
+
+def test_every_sentence_is_there():
+    for table in (WHY, WORDS, ERROR):
+        assert all(set(v) == {"nl", "en"} and all(v.values()) for v in table.values())
+    assert set(tools()) <= set(WORDS)
+
+
+# ---- the door
+def ask(client, **change):
+    return client.post("/ask", json={"conversation": CHAT, "language": "nl", "messages": [{"role": "user", "text": "Hoi"}], "page": PAGE} | change)
+
+
+def client(*script, **kw):
+    return TestClient(talk_app(Talk(Pretend(*script), scopeo(), downloads(), Line(""), **kw), KEY), headers={"Authorization": f"Bearer {KEY}"})
+
+
+def test_door():
+    c = client("Hallo.")
+    lines = [json.loads(x) for x in ask(c).text.splitlines()]
+    assert lines[-1] == {"type": "done"} and "Hallo." in "".join(x.get("delta", "") for x in lines)
+    for head in ("", "Bearer x", KEY):
+        assert c.post("/ask", json={}, headers={"Authorization": head}).status_code in (403, 422) and ask(TestClient(c.app, headers={"Authorization": head})).status_code == 403
+    msg = {"role": "user", "text": "x"}
+    for bad in ({"conversation": "../x"}, {"language": "fr"}, {"messages": []}, {"messages": [msg] * 7}, {"messages": [msg | {"text": "x" * 1501}]}, {"messages": [msg | {"role": "system"}]},
+                {"messages": [msg | {"role": "assistant"}]}, {"page": PAGE | {"tmdb_id": 0}}, {"page": PAGE | {"media_type": "x"}}):
+        assert ask(c, **bad).status_code == 422, bad
+
+
+def test_one_at_a_time_and_a_short_line():
+    gate, running, most = threading.Event(), [0], [0]
+
+    def slow():
+        running[0] += 1
+        most[0] = max(most[0], running[0])
+        gate.wait(5)
+        running[0] -= 1
+        return "Hoi."
+    c = client(*[slow] * 5, wait=5)
+    got = []
+    people = [threading.Thread(target=lambda: got.append(ask(c).text)) for _ in range(5)]
+    for p in people:
+        p.start()
+    time.sleep(0.4)
+    assert len(got) == 2 and all('"busy"' in g for g in got)                                # three places, the rest hears it at once
+    gate.set()
+    for p in people:
+        p.join(10)
+    assert most[0] == 1 and sum('"done"' in g for g in got) == 3
+
+
+def test_closing_the_page_frees_the_model():
+    import uvicorn
+    stopped_at = []
+
+    class Endless(Pretend):
+        def ask(self, messages, tools, write, think, stopped, thinking=True, response_format=None, **more):
+            if response_format:
+                return '{"step": "answer"}', []
+            for n in range(1, 400):
+                if stopped():
+                    stopped_at.append(n)
+                    break
+                write("la " * n)
+                time.sleep(0.02)
+            return "la", []
+    app = talk_app(Talk(Endless(), scopeo(), downloads(), Line(""), wait=3), KEY)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.02)
+    url = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/ask"
+    body = {"conversation": CHAT, "messages": [{"role": "user", "text": "Hoi"}]}
+    for _ in range(4):                                          # more often than there are places in the line
+        with httpx.stream("POST", url, json=body, headers={"Authorization": f"Bearer {KEY}"}, timeout=5) as res:
+            assert next(x for x in res.iter_lines() if '"text", ' in x)                 # the first may be "one moment"
+    time.sleep(0.5)
+    server.should_exit = True
+    assert len(stopped_at) == 4 and max(stopped_at) < 100

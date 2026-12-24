@@ -1,0 +1,68 @@
+name: scopeo-helper-image
+on:
+  push:
+    branches: [main]
+    paths: [assistant/scopeo/**, assistant/reader/reader/**, assistant/agent/agent/**, .github/workflows/scopeo-helper-image.yml]
+  pull_request:
+    paths: [assistant/scopeo/**, assistant/reader/reader/**, assistant/agent/agent/**, Makefile, .github/workflows/scopeo-helper-image.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: make scopeo-test
+  # published by commit sha on main only; the homelab repo pins the digest by hand
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: assistant/scopeo/Dockerfile
+          load: true
+          tags: helper:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Try the image
+        run: |
+          set -euo pipefail
+          KEY=only-for-this-test-0123456789abcdef
+          docker run -d --name talk --read-only -p 8080:8080 -e ASK_KEY=$KEY -e MODEL_URL=http://127.0.0.1:9 helper:test
+          docker run -d --name copies --read-only -p 8082:8080 -p 8081:8081 -e ROLE=copies -e SWITCH_KEY=$KEY helper:test
+          trap 'docker logs talk; docker logs copies' ERR
+          for port in 8080 8081 8082; do for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:$port/healthz && break; sleep 1; done; done
+          code() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' "$@"; }
+          Q='{"conversation":"0123456789abcdef","messages":[{"role":"user","text":"hoi"}]}'
+          S='{"copy_id":"x","media_type":"movie","tmdb_id":1}'
+          test "$(code -d "$Q" http://127.0.0.1:8080/ask)" = 403                          # no key, no answer
+          curl -fsS -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d "$Q" http://127.0.0.1:8080/ask | grep '"code": "off"'
+          test "$(code -d "$S" http://127.0.0.1:8081/switch)" = 403
+          test "$(code -d "$S" http://127.0.0.1:8082/switch)" = 404                       # the looking door cannot switch
+          curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d "$S" http://127.0.0.1:8081/switch | grep copy_unknown
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: assistant/scopeo/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/homelab-scopeo-helper:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha

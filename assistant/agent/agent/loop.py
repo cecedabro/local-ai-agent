@@ -49,10 +49,10 @@ class Model:
         except httpx.HTTPError:
             return False
 
-    def ask(self, messages: list[dict], tools: list[dict], on_text, on_thought, stopped, thinking: bool = True) -> tuple[str, list[dict]]:
-        """Streams one answer. Returns the text and the tool calls: [{"id", "name", "arguments" (text)}]."""
+    def ask(self, messages: list[dict], tools: list[dict], on_text, on_thought, stopped, thinking: bool = True, **more: object) -> tuple[str, list[dict]]:
+        """Streams one answer. more: other settings for the model, such as max_tokens. Returns the text and the tool calls: [{"id", "name", "arguments" (text)}]."""
         body = {"messages": messages, "tools": tools, "stream": True, "temperature": 0.2, "max_tokens": 1900, "cache_prompt": True,
-                "thinking_budget_tokens": THINK, "chat_template_kwargs": {"enable_thinking": thinking}}
+                "thinking_budget_tokens": THINK, "chat_template_kwargs": {"enable_thinking": thinking}, **more}
         text, thought, calls = "", "", {}
         try:
             with self.http.stream("POST", "/v1/chat/completions", json=body) as res:
