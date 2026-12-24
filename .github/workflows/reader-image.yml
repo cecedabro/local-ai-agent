@@ -50,7 +50,7 @@ jobs:
           ask '{"name": "read_file", "arguments": {"repo": "homelab", "path": ".git/config"}}' | jq -e '.ok | not'
           ask '{"name": "cluster_status"}' | jq -e '.ok | not'      # no cluster here: a short answer, not a crash
           ask '{"name": "search_docs", "arguments": {"words": "drain a node"}}' | tee /dev/stderr | jq -e '.ok and (.sources | length > 1)'
-          ask '{"name": "search_docs", "arguments": {"words": "journalctl since"}}' | tee /dev/stderr | jq -e '.ok and (.text | contains("journalctl"))'
+          ask '{"name": "search_docs", "arguments": {"words": "journalctl since"}}' | tee /dev/stderr | jq -e '.ok and (.sources | map(.text) | join(" ") | contains("journalctl"))'
           docker run -d --name web --read-only -e ROLE=web -p 8082:8080 reader:test
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8082/healthz && break; sleep 1; done
           test "$(curl -fsS http://127.0.0.1:8082/tools | jq length)" = 2      # the part with internet has no other tools
