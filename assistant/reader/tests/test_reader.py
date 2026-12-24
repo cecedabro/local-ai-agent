@@ -117,6 +117,9 @@ def test_every_tool_works_and_only_reads(repos):
 
 def test_torrent_answers(repos):
     tools = make(repos)
+
+    def asked():
+        return dict([r for r in seen if r.url.path.endswith("/release")][-1].url.params)
     text = ask(tools, "download_status")["text"]
     assert "not finished: 1; finished: 1" in text and "ANOTHER RELEASE WOULD HELP" in text and "stalled" in text
     tools2 = make(repos, {"/api/v2/transfer/info": {"connection_status": "firewalled"}})
@@ -126,12 +129,12 @@ def test_torrent_answers(repos):
     text = ask(tools, "find_episode_releases", title="severance", season=1)["text"]
     assert "PACK" in text and "R1" not in text
     ask(tools, "find_episode_releases", title="severance", season=1, episode=2)
-    assert dict(seen[-1].url.params) == {"episodeId": "71"}
+    assert asked() == {"episodeId": "71"}
     assert "must be added first" in ask(tools, "find_movie_releases", title="Alien")["text"]
     ask(tools, "find_movie_releases", title="Dune (2021)")             # the model likes to add the year
-    assert dict(seen[-1].url.params) == {"movieId": "1"}
+    assert asked() == {"movieId": "1"}
     ask(tools, "find_movie_releases", title="Dune Part Two (2024)")
-    assert dict(seen[-1].url.params) == {"movieId": "2"}
+    assert asked() == {"movieId": "2"}
 
 
 def test_stuck_vpn_is_not_blamed_on_the_torrent(repos):
@@ -252,3 +255,15 @@ def test_app_commands():
     assert "kubectl -n media get pods -l app=radarr -w" in got and "kubectl -n media logs -f radarr-1" in got
     assert "kubectl -n media get pods -w" in c.app_commands("jellyfin").splitlines()
     assert "delete" not in c.app_commands("ruilingen") and "no running copies" in c.app_commands("sonarr")
+
+
+def test_releases_say_which_one_is_downloading_now():
+    """24 December: the AI did not know this and "switched" to the torrent that was already running."""
+    from reader.media import Media
+    rel = {"protocol": "torrent", "seeders": 30, "size": 2e9, "rejected": True, "rejections": ["Release in queue already meets cutoff"]}
+    found = [rel | {"title": "Control [A]"}, rel | {"title": "Control -B", "infoHash": "AB12"}, rel | {"title": "Control [C]"}]
+    text = Media._releases("Control (2007)", found, "", 0, [{"title": "Control [A]", "downloadId": "ab12"}])
+    a, b, c = (text.split(f"\n{n}. ")[1].split(f"\n{n + 1}. ")[0] for n in (1, 2, 3))
+    assert "downloading now: Control [A]\n" in text
+    assert "DOWNLOADING NOW" in a and "DOWNLOADING NOW" in b and "DOWNLOADING NOW" not in c and "would be refused" in c
+    assert "downloading now" not in Media._releases("Control (2007)", found, "", 0, []).lower()

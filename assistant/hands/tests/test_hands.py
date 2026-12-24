@@ -245,3 +245,22 @@ def test_add(w):
     w.answer(card)
     assert w.end(card)["status"] == "done"
     assert link in w.changed()[0][3] and "radarr" in w.changed()[0][3]
+
+
+def test_the_torrent_that_already_runs_is_not_downloaded_again(w):
+    """24 December: Radarr gave "failed to add torrent" because qBittorrent had it already; the AI wanted to restart Radarr."""
+    w.releases[0] |= {"title": "Dune.2021.STUCK"}                                        # the same name, no code
+    w.releases[1] |= {"infoHash": OLD.upper()}                                          # another name, the same code
+    for name in ("Dune.2021.STUCK", "Dune.R1"):
+        got = w.ask("download_release", title="dune", release=name)
+        assert not got["ok"] and "already has exactly this torrent" in got["text"] and "replace_stuck_download" in got["text"]
+    assert w.owner.get("/cards").json() == [] and w.changed() == []
+
+
+def test_a_duplicate_that_only_qbittorrent_sees_is_explained(w):
+    card = w.ask("download_release", title="dune", release="Dune.R2")["id"]
+    w.hands.radarr.http = httpx.Client(base_url="http://radarr", transport=httpx.MockTransport(
+        lambda r: httpx.Response(500, json={"message": "Download client failed to add torrent by url http://secret"})))
+    w.answer(card)
+    end = w.end(card)
+    assert end["status"] == "failed" and "already has this one" in end["note"] and "secret" not in end["note"]
