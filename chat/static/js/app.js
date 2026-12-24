@@ -3,6 +3,7 @@
 // Never set inline styles except the CSS variables named in the SPEC (style.setProperty("--x", v)).
 import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Follow, codeBlocks, codeActions, sourcesHtml, citeLinks, sourceActions,
   orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail } from "./stream.js";
+import { matrix } from "./matrix.js";
 import { pickModel, watchModel } from "./model.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -70,16 +71,16 @@ export function esc(s) {
 
 /**
  * TODO (task R10). One sidebar item: <div class="conv[ on]" data-id="ID" draggable="true"><span>TITLE</span>
- * [<em class="tag">EH</em> when profile is "evidence"]<button class="more" data-chat-menu="ID" title="More"
+ * [<em class="tag">Clear Source</em> or <em class="tag un">Uncensored</em> in those profiles]<button class="more" data-chat-menu="ID" title="More"
  * aria-label="More">⋯</button></div>  ("on" when c.id === state.chatId; TITLE escaped with esc()).
  */
 function convHtml(c) {
   const on = c.id === state.chatId ? " on" : "";
   let tag = "";
   if (c.profile === "evidence") {
-    tag = '<em class="tag">EH</em>';
+    tag = '<em class="tag">Clear Source</em>';
   } else if (c.profile === "uncensored") {
-    tag = '<em class="tag un" title="Uncensored">UN</em>';
+    tag = '<em class="tag un">Uncensored</em>';
   }
   return `<div class="conv${on}" data-id="${c.id}" draggable="true"><span>${esc(c.title)}</span>${tag}<button class="more" data-chat-menu="${c.id}" title="More" aria-label="More">⋯</button></div>`;
 }
@@ -139,7 +140,12 @@ function setProfile(p) {
   $("#profile-name").textContent = PROFILE_NAMES[p] || p;
   $("#profile").dataset.profile = p;
   document.documentElement.dataset.profile = p;
+  document.querySelectorAll("#pmenu .opt[data-profile]").forEach((opt) => {
+    opt.classList.toggle("on", opt.dataset.profile === p);
+    opt.setAttribute("aria-current", String(opt.dataset.profile === p));
+  });
   $("#input").placeholder = p === "evidence" ? "Ask Clear Source…" : p === "uncensored" ? "Message the uncensored model…" : "Message Dewdrop…";
+  matrix(p === "uncensored");
   watchModel(p === "uncensored");
 }
 
@@ -167,9 +173,10 @@ let welcomeOrb = null;
 function drawWelcome() {
   const $messages = $("#messages");
   const username = document.body.dataset.username;
+  const hello = state.profile === "uncensored" ? `Wake up, ${esc(username)}…` : `Hi ${esc(username)}, what's up?`;
   const chips = EXAMPLES[state.profile].map((ex) => `<button data-example="${esc(ex)}">${esc(ex)}</button>`).join("");
   $messages.innerHTML =
-    `<div class="welcome">${orbHtml("marble", "welcome")}<h2>Hi ${esc(username)}, what's up?</h2><div class="chips">${chips}</div></div>`;
+    `<div class="welcome">${orbHtml("marble", "welcome")}<h2>${hello}</h2><div class="chips">${chips}</div></div>`;
   welcomeOrb?.stop();
   welcomeOrb = startOrb($messages.querySelector(".welcome .orb"), { range: 30, min: 3500, max: 6000 });
   $messages.querySelectorAll("button[data-example]").forEach((btn) => {
@@ -683,9 +690,13 @@ function fmt(n) {
   return s.endsWith(".0") ? s.slice(0, -2) + "k" : s + "k";
 }
 
+/** The context bar appears from this share of the point where older messages are summarised (SPEC §9). */
+const CTX_SHOW = 0.75;
+
 function drawContext(ctx) {
   state.ctx = ctx;
   const { used, max, compress_at } = ctx;
+  $("#ctx").hidden = !(used >= CTX_SHOW * compress_at);         // only when the chat is getting full
   const barI = document.querySelector(".ctx .bar > i");
   const line = document.querySelector(".ctx .line");
   if (barI) barI.style.setProperty("--used", (used / max).toFixed(4));
@@ -1046,10 +1057,6 @@ async function start() {
   }
   document.querySelectorAll('input[name="mode"]').forEach((radio) => {
     radio.addEventListener("input", () => { try { localStorage.setItem("coder-mode", radio.value); } catch { /* ignore */ } });
-  });
-  $("#logout").addEventListener("click", async () => {
-    await api("/api/logout", { method: "POST" });
-    location.href = "/login";
   });
   $("#input").addEventListener("input", saveDraft);
   setupFiles();

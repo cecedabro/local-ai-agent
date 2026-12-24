@@ -141,7 +141,7 @@
       <p class="small muted">.pf-row puts a heading and a status on one line.</p></section>
   </div>
   <div class="sg-row">
-    <span class="badge ok">model ready</span><span class="badge">model asleep</span>
+    <span class="badge ok">on</span><span class="badge">off</span>
     <span class="sg-cap">.badge, .badge.ok</span>
   </div>
   <div class="ai"><span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span><div class="content">
@@ -185,10 +185,11 @@
         <details class="folder" open><summary><span>Studie</span><small>1</small><button class="more" title="More">⋯</button></summary>
           <div class="conv"><span>Samenvatting hoofdstuk 3</span><button class="more" title="More">⋯</button></div></details>
         <h4>Today</h4>
-        <div class="conv on"><span>Is ibuprofen veilig tijdens de zwangerschap?</span><em class="tag">EH</em><button class="more" title="More">⋯</button></div>
+        <div class="conv on"><span>Is ibuprofen veilig tijdens de zwangerschap?</span><em class="tag">Clear Source</em><button class="more" title="More">⋯</button></div>
+        <div class="conv"><span>Blunt feedback on my plan</span><em class="tag un">Uncensored</em><button class="more" title="More">⋯</button></div>
         <div class="conv"><span>Plan my week</span><button class="more" title="More">⋯</button></div>
       </nav>
-      <div class="me"><span class="avatar">C</span><div><b>cedric</b><br><small>admin · evidence</small></div></div>
+      <div class="me"><span class="avatar">C</span><div><b>cedric</b></div><a class="iconbtn" href="#sidebar" title="Settings and sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M20 7h0M4 17h2M12 17h8"/><circle cx="17" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></a></div>
     </aside>
   </div>
 </section>
@@ -204,13 +205,13 @@
     <section class="card pf-src">
       <div class="pf-row"><h2>Sources</h2></div>
       <div class="pf-add"><button type="button">+ Website</button><button type="button">↺ Restore Dutch defaults</button></div>
-      <section class="pf-group"><header><span class="title">Guidelines</span><small>2 of 2 on</small></header>
+      <details class="pf-group" open><summary><span class="title">Guidelines</span><small>1 of 2 on</small></summary>
         <div class="pf-list">
           <article class="src-card" data-kind="website"><header><span class="bubble">R</span><div class="who"><b>Richtlijnendatabase</b><small>richtlijnendatabase.nl</small></div>
             <label class="switch"><input type="checkbox" checked><span class="track"></span></label><button type="button" class="link danger">Remove</button></header></article>
           <article class="src-card off" data-kind="website"><header><span class="bubble">N</span><div class="who"><b>NICE</b><small>nice.org.uk</small></div>
             <label class="switch"><input type="checkbox"><span class="track"></span></label><button type="button" class="link danger">Remove</button></header></article>
-        </div></section>
+        </div></details></section>
     </div>
   </div>
 </section>
@@ -222,8 +223,9 @@
     <tbody>
       <tr><td><code>css/tokens.css</code></td><td>Colours per theme (Light, Dark, Blossom)</td><td>Only variables; components never hard-code a theme colour.</td></tr>
       <tr><td><code>css/base.css</code></td><td>Page basics: type, buttons, fields, cards, switches, page headers</td><td>Shared by every page.</td></tr>
-      <tr><td><code>css/chat.css</code></td><td>The chat and its pages, in rounds; later rules win. Round 14 is the newest block at the end.</td><td>Add new rules at the end, in a dated block.</td></tr>
+      <tr><td><code>css/chat.css</code></td><td>The chat and its pages, in rounds; later rules win. Round 15 is the newest block at the end.</td><td>Add new rules at the end, in a dated block.</td></tr>
       <tr><td><code>css/orb.css</code></td><td>The drop and its phase layers</td><td>Phases: idle, thinking, searching, reading, writing, welcome.</td></tr>
+      <tr><td><code>css/matrix.css</code></td><td>The Uncensored profile's terminal look (with <code>js/matrix.js</code>, the falling code)</td><td>Only under <code>html[data-profile=uncensored]</code>.</td></tr>
       <tr><td><code>js/stream.js</code></td><td>Markup builders used by the app and by this page</td><td>Change markup here, not in copies.</td></tr>
       <tr><td><code>styleguide.html</code></td><td>This page</td><td>When you add a component, add an example here.</td></tr>
     </tbody>

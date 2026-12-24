@@ -11,10 +11,9 @@
   <nav class="convs" id="convs" aria-label="Chats"></nav>
   <div class="me">
     <span class="avatar">{{ me.username[:1] | upper }}</span>
-    <div><b>{{ me.username }}</b><br><small>{{ me.rights | join(' · ') }}</small></div>
+    <div><b>{{ me.username }}</b></div>
     {% if settings.WEB_ADMIN and 'admin' in me.rights %}<a class="iconbtn" href="/admin" title="People">⚙</a>{% endif %}
-    <a class="iconbtn" href="/account" title="Settings: icon, passkeys, how Dewdrop works">🔑</a>
-    <button class="iconbtn" id="logout" title="Sign out">⎋</button>
+    <a class="iconbtn" href="/account" title="Settings and sign out" aria-label="Settings and sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M20 7h0M4 17h2M12 17h8"/><circle cx="17" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></a>
   </div>
 </aside>
 <div class="main">
@@ -22,7 +21,6 @@
     <button class="iconbtn menu" id="menu" title="Chats">☰</button>
     <div class="title" id="chat-title">New chat</div>
     <button class="profile gen" id="profile" data-profile="general"><span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span><span id="profile-name">General</span></button>
-    <span id="model" class="badge ok">model ready</span>
     <div class="seg four icons theme" role="radiogroup" aria-label="Theme">
       <input type="radio" name="theme" id="th-auto" value="auto"><label for="th-auto" title="Auto">◐</label>
       <input type="radio" name="theme" id="th-light" value="light"><label for="th-light" title="Light">☀</label>
@@ -61,7 +59,7 @@
         <button class="primary send" id="send" title="Send" aria-label="Send"><span class="arrow">↑</span><span class="sq"></span></button>
       </div>
     </form>
-    <div class="ctx"><span id="ctx-text">Context 0 / 0</span>
+    <div class="ctx" id="ctx" hidden><span id="ctx-text">Context 0 / 0</span>
       <div class="bar" title="At the line, older messages are summarised automatically"><i></i><span class="line"></span></div>
       <button type="button" id="compress">Compress now</button></div>
     <div class="hint">{{ settings.MODEL_LABEL }} {{ settings.HARDWARE_LABEL }} · <a href="{{ settings.REPO_URL }}" target="_blank" rel="noopener">how it works ↗</a></div>
