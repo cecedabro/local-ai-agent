@@ -44,7 +44,8 @@ jobs:
           docker run -d --name reader --read-only -p 8080:8080 -v "$PWD/repos:/repos:ro" \
             -v "$PWD/sa:/var/run/secrets/kubernetes.io/serviceaccount:ro" reader:test
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
-          test "$(curl -fsS http://127.0.0.1:8080/tools | jq length)" = 15
+          test "$(curl -fsS http://127.0.0.1:8080/tools | jq length)" = 16
+          curl -fsS 'http://127.0.0.1:8080/browse?path=documentation' | jq -e '.entries | length == 3'
           ask() { curl -fsS -H 'Content-Type: application/json' -d "$1" http://127.0.0.1:8080/call; }
           ask '{"name": "read_file", "arguments": {"repo": "homelab", "path": "Makefile"}}' | jq -e .ok
           ask '{"name": "read_file", "arguments": {"repo": "homelab", "path": ".git/config"}}' | jq -e '.ok | not'
