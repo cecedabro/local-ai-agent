@@ -1,4 +1,5 @@
 import { openAssistant, closeAssistant, clearAssistant, askAbout } from "./ai.js";
+import { openFiles, closeFiles, clearFiles } from "./files.js";
 
 // The phone side of the terminal: passkey sign-in, xterm.js, the key row, and reconnecting.
 const $ = (id) => document.getElementById(id);
@@ -45,7 +46,7 @@ function showSignIn(text = "") {
   $("app").hidden = true; $("copybox").hidden = true; $("signin").hidden = false;
   $("copytext").textContent = ""; $("message").textContent = text;
   term.reset();                                  // nothing readable stays behind the sign-in page
-  clearAssistant();
+  clearAssistant(); clearFiles();
 }
 
 async function attempt(button, work) {
@@ -101,14 +102,17 @@ function showTerminal() {
   wanted = true; pick("terminal"); connect();
 }
 
-// ---------- the two tabs
+// ---------- the tabs
 function pick(name) {
-  for (const n of ["terminal", "ai", "live"]) { $(n).hidden = n !== name; $("tab-" + n).setAttribute("aria-selected", n === name); }
+  for (const n of ["terminal", "ai", "files", "live"]) { $(n).hidden = n !== name; $("tab-" + n).setAttribute("aria-selected", n === name); }
   layout();
-  if (name !== "terminal") { term.blur(); openAssistant({ locked, putInTerminal }); } else { closeAssistant(); term.focus(); }
+  if (name === "ai" || name === "live") openAssistant({ locked, putInTerminal }); else closeAssistant();
+  if (name === "files") openFiles({ locked, putInTerminal, askAbout: (text) => { pick("ai"); askAbout(text); } }); else closeFiles();
+  if (name === "terminal") term.focus(); else term.blur();
 }
 $("tab-terminal").onclick = () => pick("terminal");
 $("tab-ai").onclick = () => pick("ai");
+$("tab-files").onclick = () => pick("files");
 $("tab-live").onclick = () => pick("live");
 const locked = () => { wanted = false; if (ws) ws.close(); showSignIn("Locked."); };
 // One line, without Enter: the owner reads it and presses Enter. paste() keeps the shell from running it by itself.
@@ -143,7 +147,7 @@ term.onData((d) => {
 });
 term.onBinary((d) => { if (ws && ws.readyState === 1) ws.send(Uint8Array.from(d, (c) => c.charCodeAt(0))); });
 
-const KEYS = { esc: "\x1b", tab: "\t", ctrlc: "\x03", newwin: "\x02c", nextwin: "\x02n" };
+const KEYS = { esc: "\x1b", tab: "\t", take: "\x05", ctrlc: "\x03", newwin: "\x02c", nextwin: "\x02n" };
 const ARROWS = { up: "A", down: "B", right: "C", left: "D" };
 const press = (b) => {
   if (b.dataset.text) return send(b.dataset.text);
@@ -187,7 +191,7 @@ $("copy-all").onclick = async () => { try { await navigator.clipboard.writeText(
 $("copy-ask").onclick = () => {
   const chosen = String(getSelection()).trim() || $("copytext").textContent.split("\n").slice(-40).join("\n").trim();
   $("copybox").hidden = true; $("copytext").textContent = "";
-  pick("ai"); askAbout(chosen);
+  pick("ai"); askAbout("What does this mean?\n\n" + chosen.slice(-6000));
 };
 $("copy-close").onclick = () => { $("copybox").hidden = true; $("copytext").textContent = ""; term.focus(); };
 

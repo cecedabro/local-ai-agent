@@ -20,8 +20,11 @@ page (terminal app, passkey) --> agent --> model (llama.cpp)
 - The agent waits for the owner's answer to a card. It cannot approve: it has no key and no way to that address.
 - The model has room for 16k tokens: `fit()` in `loop.py` keeps the newest tool result whole and shortens older text.
 - Tool results are marked as data. That helps, but the real protection is that every change needs the owner's button.
-- A command in an answer stays only if a tool result has it word for word (`only_real_commands`): the model makes commands up.
-  One that looks like the documentation is kept with the label "not checked".
+- The model makes commands up, so a command that no tool gave word for word in this conversation is shown with a warning (`mark_commands`).
+- The system message is the same every time, and the time of day goes behind the question. The model keeps what it has read as long as
+  the start does not change; with the time in front, every question took 35 seconds more.
+- `POST /chat {"text", "web": true}` (the web button): the first step is always a web search.
+- `GET /files?path=` is for the owner's files tab: what the reader can read, plus this assistant's own instructions and tools.
 - No login of its own: only the terminal app may connect (NetworkPolicy), and that app checks the passkey.
 
 Settings: `MODEL_URL`, `READER_URL`, `WEB_URL`, `HANDS_URL` (the last two may be empty), `AGENT_DB` (default `/data/agent.db`, the last 30 conversations). `make agent-test` runs the tests.

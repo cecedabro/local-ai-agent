@@ -1,13 +1,15 @@
 # Reader: the assistant's looking tools
 
-A small service with 15 fixed tools that only read. The local model picks a tool; this service checks the choice, runs it and
+A small service with 16 fixed tools that only read. The local model picks a tool; this service checks the choice, runs it and
 returns short plain text. It changes nothing and has no tool that can.
 
 - `GET /tools`: the list for the model. `POST /call {"name": ..., "arguments": {...}}`: one answer, `{"ok": ..., "text": ...}`.
-- **Cluster:** `cluster_status`, `why_is_down`, `app_logs`, `recent_changes`, `storage_status`, `backup_status`
+- **Cluster:** `cluster_status`, `why_is_down`, `app_commands`, `app_logs`, `recent_changes`, `storage_status`, `backup_status`
 - **Downloads:** `download_status`, `torrent_details`, `find_movie_releases`, `find_episode_releases`
 - **Documentation:** `search_docs` (offline, see below)
 - **Repos:** `find_incident`, `list_files`, `search_files`, `read_file`
+
+- `GET /browse?path=`: one folder or file for the owner's files tab (`files.py`): the repos and the documentation, with the same locks.
 
 ## Rules
 - Radarr, Sonarr and qBittorrent have no read-only keys. `media.py` is the lock: a short list of addresses, GET only (plus

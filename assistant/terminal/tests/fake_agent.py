@@ -3,13 +3,23 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 EVIL = "<img src=x onerror=document.title='HACKED'><script>document.title='HACKED'</script>"
 TORRENT = """Dune.2021.1080p.BluRay
   12% of 8.1 GB; 0 kB/s; seeders: 0 connected, 0 listed; added 2 hours ago
   why: it has no seeders
   another release would help: yes"""
-ANSWER = """Dune is stuck because it has no seeders, so nobody can send you the file [1]. Another release would help.
+ANSWER = """Dune is stuck because it has **no seeders**, so nobody can send you the file [1]. Another release would help.
+
+## What you can do
+*   **Wait**: use `torrent_details` later [1].
+*   Try another release:
+    1. search
+
+| Release | Seeders |
+|---|---|
+| Dune 1080p | 44 |
 
 To see the pod yourself:
 ```bash
@@ -22,10 +32,19 @@ SOURCE = {"n": 1, "title": "Kubernetes: Safely Drain a Node", "url": "https://ku
 THOUGHT = "The owner asks why Dune is slow. I should look at the torrent first, and only then say something about seeders."
 
 
+FILES = {
+    "": {"path": "", "entries": [{"name": "repos", "folder": True, "about": "1 local clone"}, {"name": "documentation", "folder": True, "about": "Kubernetes"}]},
+    "repos": {"path": "repos", "entries": [{"name": "homelab", "folder": True, "about": ""}]},
+    "repos/homelab": {"path": "repos/homelab", "entries": [{"name": "it's here.md", "folder": False, "about": ""}, {"name": "evil.md", "folder": False, "about": EVIL}]},
+    "repos/homelab/it's here.md": {"path": "repos/homelab/it's here.md", "text": "# Title\n\nSome `code`.\n\n```bash\nls\n```\n\n[x](javascript:alert(1)) [y](https://example.org/)"},
+    "repos/homelab/evil.md": {"path": "repos/homelab/evil.md", "text": EVIL + "\n\n- " + EVIL + "\n\n```\n" + EVIL + "\n```"},
+}
+
+
 class Fake:
     """The agent, and the part with the cards (/cards and /decide), which asks for a key."""
     def __init__(self) -> None:
-        self.messages, self.asked, self.busy, self.cards, self.decided = [], [], False, [], []
+        self.messages, self.asked, self.busy, self.cards, self.decided, self.paths, self.web = [], [], False, [], [], [], []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -42,6 +61,9 @@ class Fake:
             def do_GET(self):
                 if self.path == "/cards":
                     return self.send(200, fake.cards) if self.headers.get("X-Approve-Key") == KEY else self.send(403, {})
+                if self.path.startswith("/files?path="):
+                    fake.paths.append(path := unquote(self.path.split("=", 1)[1]))
+                    return self.send(200, FILES[path]) if path in FILES else self.send(404, {})
                 self.send(200, {"messages": fake.messages, "busy": fake.busy, "model": True})
 
             def do_POST(self):
@@ -59,6 +81,7 @@ class Fake:
                     if fake.busy:
                         return self.send(409, {})
                     fake.asked.append(body["text"])
+                    fake.web.append(body["web"])
                     fake.busy = True
                     threading.Thread(target=fake.play, args=(body["text"],), daemon=True).start()
                 elif self.path == "/new":

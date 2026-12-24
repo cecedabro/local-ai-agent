@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -214,10 +215,20 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     async def ai_ask(request: Request) -> JSONResponse:
         need_session(request)
         try:
-            text = (await request.json())["text"]
-        except (ValueError, KeyError, TypeError) as exc:
+            body = await request.json()
+            text, web = body["text"], body.get("web") is True
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise HTTPException(422, "ask something") from exc
-        return await ask_agent(request, "POST", "/chat", {"text": str(text)})
+        return await ask_agent(request, "POST", "/chat", {"text": str(text), "web": web})
+
+    @app.get("/api/files")
+    async def files(request: Request, path: str = "") -> JSONResponse:
+        """What the assistant can read. It comes from the agent, so this tab shows its view and not everything in this pod."""
+        need_session(request)
+        if len(path) > 500:
+            raise HTTPException(422, "that path is too long")
+        db.touch(request.cookies[cookie])
+        return await ask_agent(request, "GET", "/files?path=" + quote(path, safe=""))
 
     @app.post("/api/ai/stop")
     async def ai_stop(request: Request) -> JSONResponse:

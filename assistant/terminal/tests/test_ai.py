@@ -81,3 +81,17 @@ def test_redirects_are_not_followed():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     assert ai.call(f"http://127.0.0.1:{server.server_port}", "GET", "/chat")[0] == 502 and seen == ["/chat"]
     server.shutdown()
+
+
+def test_files(site):
+    assert site.client().get("/api/files").status_code == 401
+    c = site.signed_in()
+    assert c.get("/api/files").json()["entries"][0]["name"] == "repos"
+    assert "Title" in c.get("/api/files", params={"path": "repos/homelab/it's here.md"}).json()["text"]
+    assert c.get("/api/files", params={"path": "../x?y=1&path=repos"}).status_code == 404 and site.agent.paths[-1] == "../x?y=1&path=repos"
+    assert c.get("/api/files", params={"path": "x" * 501}).status_code == 422
+
+
+def test_web_button(site):
+    c = site.signed_in()
+    assert c.post("/api/ai/ask", json={"text": "news?", "web": True}).status_code == 200 and site.agent.web == [True]

@@ -42,7 +42,7 @@ COPY assistant/terminal/terminal /opt/terminal/terminal
 COPY assistant/terminal/image/entrypoint.sh /usr/local/bin/terminal-entrypoint
 COPY assistant/terminal/image/repo-status assistant/terminal/image/terminal-passkey assistant/terminal/image/tailnet-nc /usr/local/bin/
 COPY assistant/terminal/image/tmux.conf /etc/tmux.conf
-COPY assistant/terminal/image/zshrc /etc/terminal/zshrc
+COPY assistant/terminal/image/zshrc assistant/terminal/image/shell.zsh assistant/terminal/image/common-commands /etc/terminal/
 RUN chmod 0755 /usr/local/bin/{terminal-entrypoint,repo-status,terminal-passkey,tailnet-nc} \
  && useradd --uid 1000 --create-home --shell /bin/zsh owner \
  && echo 'owner ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/owner && chmod 0440 /etc/sudoers.d/owner

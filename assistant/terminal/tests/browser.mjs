@@ -84,6 +84,8 @@ try {
   await click("tab-ai");
   await until("the answer", async () => (await text("talk")).includes("no seeders") && (await text("talk")).includes("Safely Drain"));
   if (!await ev(`document.querySelector("a.cite")?.href === "https://kubernetes.io/docs/tasks/drain/" && document.querySelector(".step summary").innerText === "thought for 1s"`)) throw new Error("no source or thought");
+  if (!await ev(`(() => { const t = [...document.querySelectorAll(".theirs")].at(-1); return t.querySelector("strong")?.innerText === "no seeders" && t.querySelector("h3")?.innerText === "What you can do"
+    && t.querySelectorAll(".item").length === 3 && t.querySelectorAll("td").length === 2 && !/[*#|]/.test(t.innerText); })()`)) throw new Error("markdown is not shown as text with form");
   await ev(`[...document.querySelectorAll(".command button")].at(-1).click()`);
   await until("the command in the terminal", async () => visible("terminal") && (await screen()).includes("kubectl -n media get pod"));
   if (/kubectl -n media get pod[^]*\n[^\n]*ready/.test(await screen())) throw new Error("the command ran by itself");
@@ -105,14 +107,34 @@ try {
   await click("approve");
   await until("the result", async () => (await text("cards")).includes("done: restart radarr") && (await text("talk")).includes("Radarr runs again."));
   console.log("ok   assistant: card, approve, result");
+  // files: into a folder, a file with a quote in its name, back into the terminal without Enter
+  const open = (name) => ev(`[...document.querySelectorAll("#file .entry")].find((b) => b.querySelector(".name").innerText.startsWith(${JSON.stringify(name)})).click()`);
+  await click("tab-files");
+  for (const name of ["repos", "homelab", "it's"]) { await until(name, () => ev(`[...document.querySelectorAll("#file .entry .name")].some((x) => x.innerText.startsWith(${JSON.stringify(name)}))`)); await open(name); }
+  await until("the file", async () => (await text("file")).includes("Title"));
+  if (!await ev(`document.querySelector("#file h2")?.innerText === "Title" && document.querySelector("#file pre.code")?.innerText === "ls" && [...document.querySelectorAll("#file .file-text a")].map((a) => a.href).join() === ",https://example.org/"`)) throw new Error("the file is not shown right");
+  await ev(`[...document.querySelectorAll(".file-bar button")].find((b) => b.innerText === "edit in terminal").click()`);
+  await until("the editor command", async () => visible("terminal") && (await screen()).includes("nano ~/repos/'homelab/it'\\''s here.md'"));
+  await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", windowsVirtualKeyCode: 67, modifiers: 2 });
+  await cmd("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67, modifiers: 2 });
+  await click("tab-files");
+  await ev(`document.querySelectorAll("#crumbs button")[2].click()`);
+  await until("the folder again", () => ev(`document.querySelectorAll("#file .entry").length === 2`));
+  await open("evil");
+  await until("the hostile file", async () => (await text("file")).split("onerror").length > 3);
+  if (await ev(`document.title === "HACKED" || !!document.querySelector("#file img, #file script")`)) throw new Error("HTML from a file was used");
+  console.log("ok   files: folders, a file, edit in terminal, hostile text stays text");
+  await click("tab-ai");
+  await click("ai-web");
   await ask("evil");
+  if (await ev(`document.getElementById("ai-web").getAttribute("aria-pressed")`) !== "true") throw new Error("the web button does not stay on until the question is sent");
   await until("the hostile answer", async () => (await text("talk")).split("onerror").length > 3);
   await click("tab-live");
   if (await ev(`document.title === "HACKED" || !!document.querySelector("#ai img, #ai script, #live img, #live script, a[href^=javascript]")`)) throw new Error("HTML from the agent was used");
   console.log("ok   assistant: hostile text stays text");
   await click("tab-terminal");
   await ev(`document.getElementById("lock").click()`);
-  await until("an empty talk after lock", () => ev(`!document.getElementById("app").checkVisibility() && document.getElementById("talk").childNodes.length + document.getElementById("feed").childNodes.length === 0`));
+  await until("an empty talk after lock", () => ev(`!document.getElementById("app").checkVisibility() && document.getElementById("talk").childNodes.length + document.getElementById("feed").childNodes.length + document.getElementById("file").childNodes.length === 0`));
   await until("the lock", () => visible("signin"));
   if ((await ev("fetch('/api/screen').then((r) => r.status)")) !== 401) throw new Error("still open after lock");
   const expected = errors.splice(0).filter((e) => !e.includes("401"));

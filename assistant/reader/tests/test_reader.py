@@ -238,7 +238,17 @@ def test_web(repos):
     from fastapi.testclient import TestClient
     web = TestClient(create_app(make(repos)))
     listed = web.get("/tools").json()
-    assert len(listed) == 15 and all(t["function"]["description"] for t in listed)
+    assert len(listed) == 16 and all(t["function"]["description"] for t in listed)
     assert len(json.dumps(listed)) < 9000                # it has to fit in the model's 8k context, with room to spare
     assert web.post("/call", json={"name": "cluster_status"}).json()["ok"]
     assert web.get("/docs").status_code == 404 and set(APPS)
+
+
+def test_app_commands():
+    p = {**pod("radarr-1"), "metadata": {"name": "radarr-1", "namespace": "media", "labels": {"app": "radarr"}}}
+    table = {"/api/v1/namespaces/media/pods": {"items": [p, pod("jellyfin-1")]}, "/api/v1/namespaces/ruilingen/pods": {"items": [pod("backend-1", "ruilingen")]}}
+    c = Cluster(Kube("http://k", transport=answer(table)), Prometheus("http://p"), lambda: NOW)
+    got = c.app_commands("radarr").splitlines()
+    assert "kubectl -n media get pods -l app=radarr -w" in got and "kubectl -n media logs -f radarr-1" in got
+    assert "kubectl -n media get pods -w" in c.app_commands("jellyfin").splitlines()
+    assert "delete" not in c.app_commands("ruilingen") and "no running copies" in c.app_commands("sonarr")
