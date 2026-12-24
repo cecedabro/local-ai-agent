@@ -89,7 +89,8 @@ def main() -> None:
     gw.start()
     app = create_app({"DATA_DIR": data, "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url,
                       "ADMIN_USER": "cedric", "ADMIN_PASSWORD": "browser-test-password", "SECURE_COOKIES": "0",
-                      "RP_ID": "localhost", "ORIGIN": f"http://localhost:{port}", "SEARXNG_URL": gw.url})
+                      "RP_ID": "localhost", "ORIGIN": f"http://localhost:{port}", "SEARXNG_URL": gw.url,
+                      "DEVICE_GATE": "0", "WEB_ADMIN": "1"})      # the gate has its own tests (test_gate.py)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

@@ -43,8 +43,10 @@ JS stream tests: `node --test chat/tests/js/stream.test.mjs`.
      --app-dir chat --factory --reload --port 8080
    ```
 
-4. Open `http://localhost:8080` in a browser. Without a session you are redirected to `/login`.
-   Create the first account via the admin env vars above, or create an invite and accept it.
+4. Open `http://localhost:8080` in a browser. The gate (SPEC §18) shows "this page is private" until the browser
+   has a device: make one with `DATA_DIR=... ORIGIN=http://localhost:8080 python -m coder.cli device-link admin`
+   (from `chat/`) and open the printed link, then sign in with the admin env vars above. Or run with
+   `DEVICE_GATE=0` (and `WEB_ADMIN=1` for the old `/admin` page) to skip the gate locally.
 
 5. The chat app runs behind Cloudflare Tunnel in production (public-facing) and behind Tailscale
     for the status page. Locally both are on `localhost`.

@@ -183,11 +183,12 @@ ends a running answer. Judge:
 
 ## 8. Pages
 
-- `GET /healthz` → **200** `{"ok": true}` (no session needed).
+- With the gate on (§18) every page below needs a device first; without one, the locked page.
+- `GET /healthz` → **200** `{"ok": true}` (no session needed; with the gate on, only from inside the cluster).
 - `GET /login`: the sign-in page. `GET /invite`: the page that reads the token from the URL
   fragment and asks for username and password. Both work without a session.
 - `GET /`: the chat. Without a session → **303** to `/login`.
-- `GET /admin`: invites and users, admin only (others **403**, no session → **303** `/login`).
+- `GET /admin`: invites and users, admin only (others **403**, no session → **303** `/login`) Only with `WEB_ADMIN` on (§18.4).
 - All pages: `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src
   'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`
   (so: no inline scripts or styles; the theme is applied by a small external script that runs
@@ -702,3 +703,77 @@ Passwords are stored only as argon2id hashes (§2), so nobody can read one back,
   Safari/iCloud Keychain offers to save the new password and fill it in later. Forgot it? Sign in with a passkey
   and set a new one here.
 - Code: `chat/static/js/password.js`; markup and styles are human-owned.
+
+## 18. The gate: invite links only
+
+Dewdrop is public on the internet, but only browsers that hold a **device** see it. Everyone else (scanners, people
+who guess the address, a browser whose device was revoked) gets one locked page that says it is private and how to
+get in. The rules borrow from Scopeo (`cecedabro/scopeo`, `app/web/gate.py`). Code: `coder/gate.py`,
+`coder/cli.py`, `templates/locked.html`, `static/js/locked.js` (all human-owned).
+
+### 18.1 Settings
+
+| Name | Default | Meaning |
+|---|---|---|
+| `DEVICE_GATE` | `1` | `0` switches the gate off (tests, local development); the app logs a warning at start |
+| `WEB_ADMIN` | `0` | `1` serves `/admin`, `/api/invites` (not `accept`) and `/api/users`; off they are **404** |
+
+### 18.2 Devices and links
+
+- A device is a random token (`secrets.token_urlsafe(32)`) in cookie `dewdrop_device`: `HttpOnly`, `SameSite=Lax`,
+  `Path=/`, one year, `Secure` unless `SECURE_COOKIES` is off. Only `sha256(token)` is stored (table `devices`:
+  user, label from the User-Agent, how it was made: `invite` / `link` / `session`, created, last seen, revoked).
+  It is refreshed (last seen + cookie) at most every 6 hours, so a device in use never runs out; one not seen for a
+  year stops working.
+- A device lets a browser past the gate; it does not sign anyone in. Sessions (§2) work as before, and record the
+  device they were made on (`sessions.device_id`).
+- **Invite links** stay `ORIGIN/invite#<token>` (§3, 7 days, single use). The locked page's script takes the token out
+  of the address bar and sends `POST /api/enter {"token"}`. An open invite answers **200** `{"kind": "invite"}` and
+  sets cookie `dewdrop_invite` (the token; `HttpOnly`, `SameSite=Strict`, 1 hour). While that invite is open, the
+  cookie opens only `GET /invite` and `POST /api/invites/accept`. Accepting burns the invite and creates the
+  account in one transaction (two browsers with the same link: one account), then creates the account's first
+  device and sets its cookie.
+- **Device links** (`ORIGIN/#<token>`, `python -m coder.cli device-link <user>`, 48 hours, single use) are for an
+  existing user's new phone or computer. `POST /api/enter` burns the link atomically, answers **200**
+  `{"kind": "device"}` and sets a device cookie; the person then signs in with their password or passkey.
+- `POST /api/enter` needs `X-Coder: 1`. Every failure (bad, used, expired or revoked token, missing header) is the
+  locked page. 20 failures from one client address (§2) within 15 minutes → the locked page for every token.
+
+### 18.3 What gets through
+
+With the gate on, the middleware decides before any route (and before the CSRF check):
+
+1. `/static/*`, `/manifest.json`, `/apple-touch-icon.png`, `/favicon.ico`: always (the locked page needs them, and
+   the code is public anyway).
+2. `GET /healthz`: only without forwarding headers (`Cf-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`, `Forwarded`,
+   `Cf-Ray`), so the kubelet's probe works and the tunnel sees the locked page.
+3. `POST /api/enter` with `X-Coder: 1`.
+4. A request with a valid device cookie.
+5. **Rollout:** a request with an unexpired session from before the gate (`device_id` NULL) gets a device on the
+   spot (`how = session`), and the session is tied to it. Nobody signed in is locked out, and this works once per
+   session: a copy of that session cookie in another browser gets nothing afterwards.
+6. `GET /invite` and `POST /api/invites/accept` with an open invite cookie.
+7. Anything else: the locked page, **404**, the same bytes and headers for every path and reason:
+   `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src
+   'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `Cache-Control:
+   no-store`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, no cookie. English, or Dutch for a
+   Dutch browser (switched by its script).
+
+Revoking a device ends the sessions made on it, so it cannot get back in through rule 5. Deleting a user deletes
+their devices and links too. Sessions past their `expires` no longer count (they did before: only the cookie's
+Max-Age ended them).
+
+### 18.4 Admin in the pod
+
+Invites, users and devices are managed with `python -m coder.cli` in the pod, not on the public site:
+
+| Command | Does |
+|---|---|
+| `invite-create [--rights chat,evidence,admin] [--note TEXT]` | Prints a new invite link (default right: `chat`) |
+| `invite-list`, `invite-revoke ID` | Invites with their state (open / used (who) / expired) |
+| `user-list`, `user-delete NAME --yes` | Users with rights, last login and device count; delete is for good |
+| `device-list [NAME]`, `device-revoke ID` | Active devices; revoke locks that browser out and ends its sessions |
+| `device-link NAME [--hours 48]`, `link-list`, `link-revoke ID` | A one-time link for an existing user's new device |
+
+Links use `ORIGIN`. The judge is `chat/tests/test_gate.py`; the older suites run with the gate off and the web admin
+on (`chat/tests/conftest.py`).

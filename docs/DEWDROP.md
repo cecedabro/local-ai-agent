@@ -11,6 +11,7 @@ research profile, has its own page: `docs/CLEAR-SOURCE.md`.
 |---|---|
 | `chat/coder/app.py` | FastAPI app: pages, the JSON API, sessions, the security headers (CSP, `X-Coder` CSRF header) |
 | `chat/coder/auth.py`, `passkeys.py` | Passwords (argon2, rate-limited login), invites, passkeys (WebAuthn) |
+| `chat/coder/gate.py`, `cli.py` | The gate (device cookies, invite and device links, the locked page) and the admin commands |
 | `chat/coder/db.py` | SQLite on the pod's volume: users, sessions, chats, folders, messages, files, profile settings, sources |
 | `chat/coder/answer.py` | One answer: builds the messages, streams from the gateway, runs tools, stores the result |
 | `chat/coder/gateway.py` | Talks to `<status>/v1/chat/completions`: streaming, tool calls (also when Qwen writes them as text), busy/retry |
@@ -53,7 +54,13 @@ running. So:
 
 ## Accounts and safety
 
-- Invite-only: an admin makes an invite link; the person sets their own password, and can add a passkey.
+- Invite links only (SPEC §18): without a device cookie every address shows the same "this page is private" page,
+  so the sign-in page is not even visible. An invite link (made in the pod, see below) lets one person create an
+  account, sets their own password, and makes that browser a device; they can add a passkey. An existing user's new
+  phone gets a one-time device link, then signs in as usual. Revoking a device locks that browser out.
+- Admin, in the pod (not on the public site):
+  `kubectl --context homelab -n dewdrop exec deploy/dewdrop -- python -m coder.cli invite-create --rights chat --note "who"`
+  prints the link to send. Also `invite-list`, `user-list`, `device-list`, `device-revoke ID`, `device-link NAME`.
 - Rights per user: `chat`, `evidence` (Clear Source), `admin`.
 - Every write needs the `X-Coder` header (CSRF); the CSP allows only the app's own scripts and styles.
 - Fetching web pages for the model goes through `tools.fetch_page`: public addresses only (no LAN, no cluster),
