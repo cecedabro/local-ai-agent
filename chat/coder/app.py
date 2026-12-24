@@ -22,10 +22,12 @@ from fastapi.templating import Jinja2Templates
 import hashlib
 
 from . import answer, context, files, gateway, passkeys, profiles
+from . import gate as gatemod
 from .config import Settings
 from .db import DB
 
 ICONS = ("aero", "blossom")
+_ADMIN_PATH = re.compile(r"/admin|/api/invites(/\d+)?|/api/users(/.*)?")   # not /api/invites/accept
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
@@ -35,6 +37,8 @@ async def _lifespan(app: FastAPI):
     s = app.state.settings
     if s.ADMIN_USER and s.ADMIN_PASSWORD:
         db.seed_admin(s.ADMIN_USER, s.ADMIN_PASSWORD)
+    if not s.DEVICE_GATE:
+        log.warning("DEVICE_GATE is off: anyone who can reach Dewdrop sees the sign-in page (SPEC §18)")
     yield
     db.close()
 
@@ -130,6 +134,77 @@ def create_app(settings: dict | None = None) -> FastAPI:
                     return JSONResponse({"error": "missing X-Coder header"}, status_code=403)
         return await call_next(request)
 
+    @app.middleware("http")
+    async def web_admin_middleware(request: Request, call_next):
+        """SPEC §18.4: invites and users are managed with `python -m coder.cli` in the pod; their web page and API
+        exist only with WEB_ADMIN on (tests, local development)."""
+        if not app.state.settings.WEB_ADMIN and _ADMIN_PATH.fullmatch(request.url.path):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def gate_middleware(request: Request, call_next):
+        """SPEC §18: without a device (or an open invite for the invite page) every request gets the locked page."""
+        request.state.device = None
+        settings = app.state.settings
+        if not settings.DEVICE_GATE:
+            return await call_next(request)
+        path, method = request.url.path, request.method
+        if path.startswith(gatemod.PUBLIC_PREFIXES) or path in gatemod.PUBLIC_PATHS:
+            return await call_next(request)
+        if path == "/healthz":
+            return await call_next(request) if gatemod.from_inside_cluster(request) else gatemod.locked()
+        if path == gatemod.ENTER_PATH:
+            ok = method == "POST" and request.headers.get("X-Coder") == "1"
+            return await call_next(request) if ok else gatemod.locked()
+        g = gatemod.Gate(app.state.db, settings.SECURE_COOKIES)
+        device, new_raw = g.device(request), None
+        if device is None:
+            enrolled = g.enrol_legacy(request)
+            if enrolled:
+                device, new_raw = enrolled
+        if device is None:
+            if (method, path) in gatemod.INVITE_PATHS and g.invite_open(request):
+                return await call_next(request)
+            return gatemod.locked()
+        request.state.device = device
+        response = await call_next(request)
+        if new_raw:
+            gatemod.set_device_cookie(response, new_raw, settings.SECURE_COOKIES)
+        elif "last_seen" in device and _age_seconds(device["last_seen"]) > gatemod.TOUCH_EVERY:
+            app.state.db.touch_device(device["id"])      # rolling: a device in use never runs out
+            gatemod.set_device_cookie(response, request.cookies[gatemod.COOKIE], settings.SECURE_COOKIES)
+        return response
+
+    @app.post(gatemod.ENTER_PATH)
+    async def api_enter(request: Request) -> Response:
+        """SPEC §18.2: a link token from the locked page. A device link gives a device; an open invite gives the
+        invite cookie. Every failure is the locked page, like any other request without a device."""
+        db, settings = app.state.db, app.state.settings
+        key = f"enter:{client_ip(request)}"
+        if db.has_recent_failures(key, limit=20):
+            return gatemod.locked()
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        raw = body.get("token") if isinstance(body, dict) else None
+        if gatemod.plausible(raw):
+            h = gatemod.token_hash(raw)
+            username = db.use_device_link(h)
+            if username:
+                dev_raw = gatemod.new_token()
+                db.add_device(username, gatemod.token_hash(dev_raw), "link", gatemod.device_label(request))
+                resp = JSONResponse({"kind": "device"})
+                gatemod.set_device_cookie(resp, dev_raw, settings.SECURE_COOKIES)
+                return resp
+            if db.open_invite(h):
+                resp = JSONResponse({"kind": "invite"})
+                gatemod.set_invite_cookie(resp, raw, settings.SECURE_COOKIES)
+                return resp
+        db.record_login_failure(key)
+        return gatemod.locked()
+
     # ------------------------------------------------------------------ #
     #  Health check                                                       #
     # ------------------------------------------------------------------ #
@@ -203,7 +278,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         app.state.db.clear_failures(username)
         app.state.db.set_last_login(username)
         session_id = secrets.token_urlsafe(32)
-        app.state.db.create_session(username, session_id)
+        app.state.db.create_session(username, session_id, _device_id(request))
 
         return session_id, username, user
 
@@ -962,12 +1037,22 @@ def create_app(settings: dict | None = None) -> FastAPI:
             return JSONResponse({"error": "username taken"}, status_code=409)
         from .auth import hash_password
         pw_hash = hash_password(new_password)
-        app.state.db.create_user(new_username, pw_hash, invite["rights"])
-        app.state.db.use_invite(invite["token_hash"], new_username)
-        app.state.db.set_last_login(new_username)
+        rights = app.state.db.accept_invite(invite["token_hash"], new_username, pw_hash)   # one atomic burn
+        if rights == "taken":
+            return JSONResponse({"error": "username taken"}, status_code=409)
+        if not isinstance(rights, list):
+            return JSONResponse({"error": "invite already used"}, status_code=400)
+        dev_raw, device_id = None, _device_id(request)
+        if app.state.settings.DEVICE_GATE and device_id is None:      # SPEC §18.2: the new account's first device
+            dev_raw = gatemod.new_token()
+            device_id = app.state.db.add_device(new_username, gatemod.token_hash(dev_raw), "invite",
+                                                gatemod.device_label(request))
         session_id = secrets.token_urlsafe(32)
-        app.state.db.create_session(new_username, session_id)
-        resp = JSONResponse({"username": new_username, "rights": invite["rights"]}, status_code=201)
+        app.state.db.create_session(new_username, session_id, device_id)
+        resp = JSONResponse({"username": new_username, "rights": rights}, status_code=201)
+        if dev_raw:
+            gatemod.set_device_cookie(resp, dev_raw, app.state.settings.SECURE_COOKIES)
+        resp.delete_cookie(gatemod.INVITE_COOKIE, path="/")
         resp.set_cookie(
             "coder_session", session_id,
             httponly=True, samesite="lax", path="/",
@@ -1134,7 +1219,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         db.touch_passkey(pk["id"], count)
         db.set_last_login(pk["username"])
         session_id = secrets.token_urlsafe(32)
-        db.create_session(pk["username"], session_id)
+        db.create_session(pk["username"], session_id, _device_id(request))
         resp = JSONResponse({"username": pk["username"], "rights": user["rights"]})
         resp.set_cookie(
             "coder_session", session_id,
@@ -1168,7 +1253,7 @@ def _session_from_cookie(request: Request, db: DB):
     import hashlib
     id_hash = hashlib.sha256(sid.encode()).hexdigest()
     session = db.get_session(id_hash)
-    if session is None:
+    if session is None or _age_seconds(session["expires"]) > 0:      # past its expiry (the cookie may outlive it)
         return None
     user = db.get_user(session["username"])
     if user is None:
@@ -1226,3 +1311,17 @@ def _validate_user(username: str, user: dict):
     if user.get("username") != username:
         return JSONResponse({"error": "forbidden"}, status_code=403)
     return True
+
+
+def _device_id(request: Request) -> int | None:
+    """The gate's device for this request (SPEC §18), or None when the gate is off or let an invite through."""
+    device = getattr(request.state, "device", None)
+    return int(device["id"]) if device else None
+
+
+def _age_seconds(iso: str) -> float:
+    from datetime import datetime, timezone
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+    except ValueError:
+        return float("inf")

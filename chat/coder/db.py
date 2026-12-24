@@ -123,6 +123,27 @@ CREATE TABLE IF NOT EXISTS profile_settings (
     PRIMARY KEY (username, profile)
 );
 
+CREATE TABLE IF NOT EXISTS devices (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    username   TEXT NOT NULL REFERENCES users(username),
+    token_hash TEXT NOT NULL UNIQUE,
+    label      TEXT NOT NULL DEFAULT '',
+    how        TEXT NOT NULL,
+    created    TEXT NOT NULL,
+    last_seen  TEXT NOT NULL,
+    revoked    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS device_links (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    username   TEXT NOT NULL REFERENCES users(username),
+    token_hash TEXT NOT NULL UNIQUE,
+    created    TEXT NOT NULL,
+    expires    TEXT NOT NULL,
+    used       TEXT,
+    revoked    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS sources (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL REFERENCES users(username),
@@ -208,6 +229,9 @@ class DB:
                 conn.execute("ALTER TABLE files ADD COLUMN text TEXT DEFAULT NULL")
             if "made" not in cols:
                 conn.execute("ALTER TABLE files ADD COLUMN made INTEGER NOT NULL DEFAULT 0")
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+            if "device_id" not in cols:      # SPEC §18: NULL = a session from before the gate
+                conn.execute("ALTER TABLE sessions ADD COLUMN device_id INTEGER DEFAULT NULL")
             conn.commit()
 
     def create_user(self, username: str, pw_hash: str, rights: list[str]) -> None:
@@ -280,7 +304,7 @@ class DB:
                          (f"user:{username}", f"ip:temp"))
             conn.commit()
 
-    def create_session(self, username: str, session_id: str) -> str:
+    def create_session(self, username: str, session_id: str, device_id: int | None = None) -> str:
         import hashlib
         id_hash = hashlib.sha256(session_id.encode()).hexdigest()
         exp_dt = datetime.now(timezone.utc) + timedelta(days=30)
@@ -288,8 +312,8 @@ class DB:
         with self._lock:
             conn = self._connect()
             conn.execute(
-                "INSERT INTO sessions (id_hash, username, created, expires) VALUES (?, ?, ?, ?)",
-                (id_hash, username, _now_iso(), expires),
+                "INSERT INTO sessions (id_hash, username, created, expires, device_id) VALUES (?, ?, ?, ?, ?)",
+                (id_hash, username, _now_iso(), expires, device_id),
             )
             conn.commit()
         return id_hash
@@ -562,6 +586,31 @@ class DB:
             )
             conn.commit()
 
+    def accept_invite(self, token_hash: str, username: str, pw_hash: str) -> list[str] | str:
+        """Burn the invite and create the account in ONE transaction (SPEC §3): two people opening the same link at
+        once cannot both get an account. Returns the rights, or "invalid" / "taken"."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                cur = conn.execute(
+                    "UPDATE invites SET used_by = ? WHERE token_hash = ? AND used_by IS NULL AND deleted = 0 AND expires > ?",
+                    (username, token_hash, _now_iso()))
+                if cur.rowcount != 1:
+                    conn.rollback()
+                    return "invalid"
+                if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                    conn.rollback()
+                    return "taken"
+                rights = conn.execute("SELECT rights FROM invites WHERE token_hash = ?", (token_hash,)).fetchone()["rights"]
+                conn.execute("INSERT INTO users (username, pw_hash, rights, created, last_login) VALUES (?, ?, ?, ?, ?)",
+                             (username, pw_hash, rights, _now_iso(), _now_iso()))
+                conn.commit()
+                return rights.split(",")
+            except Exception:
+                conn.rollback()
+                raise
+
     def delete_invite(self, invite_id: int) -> None:
         with self._lock:
             conn = self._connect()
@@ -593,6 +642,8 @@ class DB:
         with self._lock:
             conn = self._connect()
             conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+            conn.execute("DELETE FROM devices WHERE username = ?", (username,))
+            conn.execute("DELETE FROM device_links WHERE username = ?", (username,))
             conn.execute("DELETE FROM chats WHERE username = ?", (username,))
             conn.execute("DELETE FROM files WHERE username = ?", (username,))
             conn.execute("DELETE FROM passkeys WHERE username = ?", (username,))
@@ -953,3 +1004,108 @@ class DB:
                 (prompt_tokens, completion_tokens, now, chat_id),
             )
             conn.commit()
+
+    # ── Devices and device links (SPEC §18) ──────────────────────────────
+
+    def add_device(self, username: str, token_hash: str, how: str, label: str = "") -> int:
+        now = _now_iso()
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute(
+                "INSERT INTO devices (username, token_hash, label, how, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)",
+                (username, token_hash, label[:120], how, now, now))
+            conn.commit()
+            return int(cur.lastrowid)
+
+    def find_device(self, token_hash: str, max_idle_days: int) -> dict[str, Any] | None:
+        """The active device for this cookie: not revoked, used within `max_idle_days`, its user still there."""
+        since = (datetime.now(timezone.utc) - timedelta(days=max_idle_days)).isoformat()
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute(
+                "SELECT d.* FROM devices d JOIN users u ON u.username = d.username "
+                "WHERE d.token_hash = ? AND d.revoked IS NULL AND d.last_seen >= ?", (token_hash, since)).fetchone()
+            return dict(row) if row else None
+
+    def touch_device(self, device_id: int) -> None:
+        with self._lock:
+            conn = self._connect()
+            conn.execute("UPDATE devices SET last_seen = ? WHERE id = ?", (_now_iso(), device_id))
+            conn.commit()
+
+    def list_devices(self, username: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            q = "SELECT id, username, label, how, created, last_seen FROM devices WHERE revoked IS NULL"
+            rows = conn.execute(q + (" AND username = ?" if username else "") + " ORDER BY last_seen DESC",
+                                (username,) if username else ()).fetchall()
+            return [dict(r) for r in rows]
+
+    def revoke_device(self, device_id: int) -> bool:
+        """Revoke a device and end the sessions that were signed in on it (else the next visit would enrol it again)."""
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute("UPDATE devices SET revoked = ? WHERE id = ? AND revoked IS NULL", (_now_iso(), device_id))
+            conn.execute("DELETE FROM sessions WHERE device_id = ?", (device_id,))
+            conn.commit()
+            return cur.rowcount == 1
+
+    def legacy_session(self, id_hash: str) -> dict[str, Any] | None:
+        """A session from before the gate (no device yet) that has not expired: the one way a browser is enrolled
+        without a link (SPEC §18.3)."""
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute(
+                "SELECT s.* FROM sessions s JOIN users u ON u.username = s.username "
+                "WHERE s.id_hash = ? AND s.device_id IS NULL AND s.expires > ?", (id_hash, _now_iso())).fetchone()
+            return dict(row) if row else None
+
+    def bind_session(self, id_hash: str, device_id: int) -> None:
+        with self._lock:
+            conn = self._connect()
+            conn.execute("UPDATE sessions SET device_id = ? WHERE id_hash = ?", (device_id, id_hash))
+            conn.commit()
+
+    def create_device_link(self, username: str, token_hash: str, hours: int) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(hours=hours)).isoformat()
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute("INSERT INTO device_links (username, token_hash, created, expires) VALUES (?, ?, ?, ?)",
+                               (username, token_hash, now.isoformat(), expires))
+            conn.commit()
+            return {"id": cur.lastrowid, "username": username, "expires": expires}
+
+    def use_device_link(self, token_hash: str) -> str | None:
+        """Burn a device link (one atomic UPDATE); returns its username, or None if unknown, used, revoked or expired."""
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute(
+                "UPDATE device_links SET used = ? WHERE token_hash = ? AND used IS NULL AND revoked IS NULL AND expires > ? "
+                "RETURNING username", (_now_iso(), token_hash, _now_iso())).fetchone()
+            conn.commit()
+            if row is None or self.get_user(row["username"]) is None:
+                return None
+            return str(row["username"])
+
+    def list_device_links(self) -> list[dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute("SELECT id, username, created, expires, used FROM device_links WHERE revoked IS NULL "
+                                "ORDER BY id DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    def revoke_device_link(self, link_id: int) -> bool:
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute("UPDATE device_links SET revoked = ? WHERE id = ? AND used IS NULL AND revoked IS NULL",
+                               (_now_iso(), link_id))
+            conn.commit()
+            return cur.rowcount == 1
+
+    def open_invite(self, token_hash: str) -> bool:
+        """True while an invite can still be accepted (not used, deleted or expired)."""
+        with self._lock:
+            conn = self._connect()
+            return conn.execute("SELECT 1 FROM invites WHERE token_hash = ? AND used_by IS NULL AND deleted = 0 "
+                                "AND expires > ?", (token_hash, _now_iso())).fetchone() is not None
