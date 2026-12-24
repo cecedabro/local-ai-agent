@@ -15,6 +15,9 @@ CHOICE=${AI_MODEL_CHOICE:-/run/ai-model/override.env}
 
 off() { [[ -e "${HOLD}" || -e "${FLAGS}/paused" || -e "${FLAGS}/gpu-gate" ]]; }
 
+# Agent jobs refresh the flag as the folder's owner, so it must not stay root's.
+busy() { touch "${FLAGS}/busy"; chown --reference="${FLAGS}" "${FLAGS}/busy" 2>/dev/null || true; }
+
 case "${1:-}" in
   uncensored)
     if off; then echo "AI is off or the GPU is lent out" >&2; exit 4; fi
@@ -24,7 +27,7 @@ case "${1:-}" in
     grep -qx 'ALIAS=uncensored' "${CONF}" || { echo "${CONF} needs ALIAS=uncensored" >&2; exit 3; }
     install -d -m 0755 "$(dirname "${CHOICE}")"
     install -m 0644 "${CONF}" "${CHOICE}"
-    touch "${FLAGS}/busy"
+    busy
     systemctl restart llama-server
     echo "loading uncensored" ;;
   coder)
@@ -33,7 +36,7 @@ case "${1:-}" in
     systemctl restart llama-server
     echo "loading coder" ;;
   beat)
-    touch "${FLAGS}/busy"; echo beat ;;
+    busy; echo beat ;;
   *)
     echo "usage: ai-model-swap uncensored|coder|beat" >&2; exit 2 ;;
 esac

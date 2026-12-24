@@ -22,9 +22,10 @@ install -d /opt/ai-model-switch && install -m 0644 pc/model-switch/agent.py /opt
 install -m 0755 pc/model-switch/ai-model-swap /usr/local/sbin/ai-model-swap
 install -m 0440 pc/model-switch/ai-model-switch.sudoers /etc/sudoers.d/ai-model-switch && visudo -cf /etc/sudoers.d/ai-model-switch
 sed "s/REPLACE_ME/<user>/g" pc/model-switch/uncensored.env.example > /etc/llama/uncensored.env
-# STATUS_URL and STATUS_TOKEN: the same two values as in /etc/cv-gate/gate.env
+# STATUS_URL and STATUS_TOKEN: the same two values as in /etc/cv-gate/gate.env; llama-server's own key, to ask which model runs
 install -m 0640 -g ai-model /dev/null /etc/llama/model-switch.env
 grep -E '^STATUS_(URL|TOKEN)=' /etc/cv-gate/gate.env > /etc/llama/model-switch.env
+echo "LLAMA_API_KEY=$(cat /etc/llama/api-key)" >> /etc/llama/model-switch.env
 # the new unit reads /run/ai-model/override.env
 sed "s/REPLACE_ME/<user>/g" pc/llama/llama-server.service > /etc/systemd/system/llama-server.service
 install -m 0644 pc/model-switch/ai-model-switch.service /etc/systemd/system/

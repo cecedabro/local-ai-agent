@@ -26,10 +26,12 @@ def log(msg: str) -> None:
 
 class Agent:
     def __init__(self, *, status_url: str, token: str, llama_url: str = "http://127.0.0.1:8080",
+                 llama_key: str = "",
                  swap_cmd: list[str] | None = None, choice: Path = Path("/run/ai-model/override.env"),
                  off_files: tuple[Path, ...] = (Path("/var/lib/ai/hold"), Path("/run/ai/paused"), Path("/run/ai/gpu-gate")),
                  load_timeout: float = 300, clock: Callable[[], float] = time.monotonic) -> None:
         self.status_url, self.token, self.llama_url = status_url.rstrip("/"), token, llama_url.rstrip("/")
+        self.llama_key = llama_key
         self.swap_cmd = swap_cmd or ["sudo", "-n", "/usr/local/sbin/ai-model-swap"]
         self.choice, self.off_files, self.load_timeout, self.clock = choice, off_files, load_timeout, clock
         self.failed = ""                       # why the last switch failed; sent until the service says "coder"
@@ -48,7 +50,9 @@ class Agent:
             with urllib.request.urlopen(self.llama_url + "/health", timeout=3) as r:
                 if r.status != 200:
                     return None
-            with urllib.request.urlopen(self.llama_url + "/v1/models", timeout=3) as r:
+            req = urllib.request.Request(self.llama_url + "/v1/models",      # this one needs the key, /health doesn't
+                                         headers={"Authorization": f"Bearer {self.llama_key}"})
+            with urllib.request.urlopen(req, timeout=3) as r:
                 name = json.loads(r.read())["data"][0]["id"]
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return None
@@ -113,7 +117,7 @@ def main() -> None:
     env = os.environ
     agent = Agent(status_url=env["STATUS_URL"], token=env["STATUS_TOKEN"],
                   llama_url=env.get("LLAMA_URL", "http://127.0.0.1:8080"),
-                  swap_cmd=shlex.split(env["SWAP_CMD"]) if env.get("SWAP_CMD") else None)
+                  llama_key=env.get("LLAMA_API_KEY", ""), swap_cmd=shlex.split(env["SWAP_CMD"]) if env.get("SWAP_CMD") else None)
     poll = float(env.get("POLL_S", "2"))
     log(f"model switch: asking {agent.status_url} every {poll:g} s")
     while True:
