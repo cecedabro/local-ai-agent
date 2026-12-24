@@ -15,7 +15,7 @@ from . import gate
 from .config import Settings
 from .db import DB
 
-RIGHTS = ("chat", "evidence", "admin")
+RIGHTS = ("chat", "evidence", "uncensored", "admin")
 
 
 def _db(settings: Settings) -> DB:
@@ -80,6 +80,27 @@ def cmd_user_list(a, s: Settings) -> int:
     return 0
 
 
+def cmd_user_rights(a, s: Settings) -> int:
+    db = _db(s)
+    user = db.get_user(a.username)
+    if user is None:
+        print(f"No user {a.username!r}.", file=sys.stderr)
+        return 1
+    split = lambda v: {r.strip() for r in v.split(",") if r.strip()}      # noqa: E731
+    add, remove = split(a.add), split(a.remove)
+    if (add | remove) - set(RIGHTS):
+        print(f"rights must be a comma-separated list of {', '.join(RIGHTS)}", file=sys.stderr)
+        return 2
+    rights = sorted((set(user["rights"]) | add) - remove)
+    if not rights:
+        print("A user needs at least one right.", file=sys.stderr)
+        return 2
+    if add or remove:
+        db.set_user_rights(a.username, rights)
+    print(f"{a.username}: {', '.join(rights)}")
+    return 0
+
+
 def cmd_user_delete(a, s: Settings) -> int:
     db = _db(s)
     if db.get_user(a.username) is None:
@@ -139,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m coder.cli", description="Dewdrop admin (SPEC §18.4)")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("invite-create", help="a single-use invite link for a new person (7 days)")
-    c.add_argument("--rights", default="chat", help="comma-separated: chat, evidence (Clear Source), admin")
+    c.add_argument("--rights", default="chat", help="comma-separated: chat, evidence (Clear Source), uncensored, admin")
     c.add_argument("--note", default="", help="who it is for (shown in invite-list)")
     c.set_defaults(fn=cmd_invite_create)
     sub.add_parser("invite-list").set_defaults(fn=cmd_invite_list)
@@ -147,6 +168,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("id", type=int)
     c.set_defaults(fn=cmd_invite_revoke)
     sub.add_parser("user-list").set_defaults(fn=cmd_user_list)
+    c = sub.add_parser("user-rights", help="show or change what a user may use")
+    c.add_argument("username")
+    c.add_argument("--add", default="", help="comma-separated rights")
+    c.add_argument("--remove", default="", help="comma-separated rights")
+    c.set_defaults(fn=cmd_user_rights)
     c = sub.add_parser("user-delete", help="delete a user and everything of theirs")
     c.add_argument("username")
     c.add_argument("--yes", action="store_true")

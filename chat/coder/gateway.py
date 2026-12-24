@@ -28,7 +28,7 @@ async def busy_from(resp: Any) -> Busy:
         err = json.loads(await resp.aread()).get("error") or {}
     except (ValueError, AttributeError, httpx.HTTPError):
         err = {}
-    return Busy(err.get("message", "") if isinstance(err, dict) and err.get("type") == "gpu_taken" else "")
+    return Busy(err.get("message", "") if isinstance(err, dict) and err.get("type") in ("gpu_taken", "model_unavailable") else "")
 
 
 class GatewayError(Exception):
@@ -39,7 +39,8 @@ class GatewayError(Exception):
         self.status = status
 
 
-def request_body(messages: list[dict], think: bool, stream: bool = True, tools: list[dict] | None = None) -> dict:
+def request_body(messages: list[dict], think: bool, stream: bool = True, tools: list[dict] | None = None,
+                 model: str = "coder") -> dict:
     """The JSON body for POST <GATEWAY_URL>/chat/completions.
 
     TODO (task S02). Return exactly:
@@ -48,7 +49,7 @@ def request_body(messages: list[dict], think: bool, stream: bool = True, tools: 
     and when stream is True also the key "stream_options": {"include_usage": True}.
     """
     body: dict[str, Any] = {
-        "model": "coder",
+        "model": model,
         "messages": messages,
         "stream": stream,
         "chat_template_kwargs": {"enable_thinking": think},
@@ -129,7 +130,8 @@ def merge_tool_calls(calls: dict[int, dict], fragments: list[dict]) -> None:
             c["arguments"] = f["arguments"]
 
 
-async def stream_chat(settings: Any, messages: list[dict], think: bool, tools: list[dict] | None = None) -> AsyncIterator[tuple[str, Any]]:
+async def stream_chat(settings: Any, messages: list[dict], think: bool, tools: list[dict] | None = None,
+                      model: str = "coder") -> AsyncIterator[tuple[str, Any]]:
     """Stream one answer: yields ("reasoning", str), ("content", str) and ("usage", dict) events.
 
     TODO (task S03). Steps:
@@ -151,7 +153,7 @@ async def stream_chat(settings: Any, messages: list[dict], think: bool, tools: l
 
     try:
         async with httpx.AsyncClient(timeout=600) as client:
-            async with client.stream("POST", url, json=request_body(messages, think, tools=tools), headers=headers) as resp:
+            async with client.stream("POST", url, json=request_body(messages, think, tools=tools, model=model), headers=headers) as resp:
                 if resp.status_code in (503, 429):
                     raise await busy_from(resp)
                 if resp.status_code != 200:
@@ -166,7 +168,7 @@ async def stream_chat(settings: Any, messages: list[dict], think: bool, tools: l
         raise GatewayError(502)
 
 
-async def complete(settings: Any, messages: list[dict]) -> str:
+async def complete(settings: Any, messages: list[dict], model: str = "coder") -> str:
     """One non-streaming answer (used to summarise). Returns choices[0].message.content.
 
     TODO (task S04). POST the same URL with request_body(messages, think=False, stream=False),
@@ -181,7 +183,7 @@ async def complete(settings: Any, messages: list[dict]) -> str:
 
     try:
         async with httpx.AsyncClient(timeout=600) as client:
-            async with client.stream("POST", url, json=request_body(messages, think=False, stream=False), headers=headers) as resp:
+            async with client.stream("POST", url, json=request_body(messages, think=False, stream=False, model=model), headers=headers) as resp:
                 if resp.status_code in (503, 429):
                     raise await busy_from(resp)
                 if resp.status_code != 200:
@@ -191,6 +193,29 @@ async def complete(settings: Any, messages: list[dict]) -> str:
                 return body["choices"][0]["message"]["content"]
     except (httpx.ConnectError, httpx.TimeoutException):
         raise GatewayError(502)
+
+
+MODEL_STATES = ("ready", "switching", "waiting", "blocked", "unavailable", "failed")
+MODEL_KEYS = ("model", "state", "stage", "elapsed_s", "expected_s", "detail")
+
+
+async def model_state(settings: Any, pick: bool = False) -> dict:
+    """Which model runs, or is being loaded (SPEC §19); pick=True asks for the uncensored one. Never raises."""
+    headers = {"Authorization": f"Bearer {settings.GATEWAY_KEY}"} if settings.GATEWAY_KEY else {}
+    url = settings.GATEWAY_URL.rstrip("/") + "/model"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await (client.post(url, json={"model": "uncensored"}, headers=headers) if pick
+                          else client.get(url, headers=headers))
+        out = resp.json()
+        if resp.status_code in (200, 202, 409) and isinstance(out, dict) and out.get("state") in MODEL_STATES:
+            return {k: out.get(k) for k in MODEL_KEYS}
+        if resp.status_code == 503 and (out.get("error") or {}).get("message"):
+            return {**dict.fromkeys(MODEL_KEYS, ""), "state": "unavailable", "detail": str(out["error"]["message"])}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        pass
+    return {"model": "coder", "state": "unavailable", "stage": "", "elapsed_s": 0, "expected_s": 0,
+            "detail": "The model can't be reached right now."}
 
 
 def _unused() -> None:  # keeps the json import for the code you will write

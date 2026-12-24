@@ -8,9 +8,17 @@ from urllib.parse import urlsplit
 
 from . import context
 
-PROFILES = ("general", "evidence")
-NAMES = {"general": "General", "evidence": "Clear Source"}
-RIGHT = {"general": "chat", "evidence": "evidence"}
+PROFILES = ("general", "evidence", "uncensored")
+NAMES = {"general": "General", "evidence": "Clear Source", "uncensored": "Uncensored"}
+RIGHT = {"general": "chat", "evidence": "evidence", "uncensored": "uncensored"}
+MODEL = {"uncensored": "uncensored"}          # profiles that need another model than `coder` (SPEC §19)
+
+
+def allowed(profile: str, rights: list[str]) -> bool:
+    """May someone with these rights use the profile? An admin may use all but Uncensored: that one is given by name."""
+    return RIGHT.get(profile) in rights or ("admin" in rights and profile not in MODEL)
+
+
 FILTER_TYPES = ("systematic_review", "meta_analysis", "rct", "guideline", "review")
 FILTER_LANGS = ("english", "dutch")
 # A new Clear Source profile starts with these cards (the user can change or delete them).

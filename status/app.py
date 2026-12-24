@@ -310,6 +310,11 @@ class App:
             self.holder = None
         self.waiters = [w for w in self.waiters if now - w["seen"] <= self.lease_ttl]
 
+    def lent(self) -> bool:
+        """The uncensored model is (still) on the PC (SPEC §17): agent runs, which go to the PC directly, must wait."""
+        sw = self.gateway.switch if self.gateway else None
+        return bool(sw and (sw.target != "coder" or sw.since is not None or (sw.fresh() and sw.loaded == "uncensored")))
+
     def lease(self, body: dict) -> dict:
         act, rid = body["action"], body["run_id"]
         with self.lock:
@@ -337,7 +342,7 @@ class App:
                 me = {"run_id": rid, "repo": body["repo"], "branch": body.get("branch") or "",
                       "since": iso(now), "seen": now}
             me["seen"] = now
-            if self.holder is None and (not self.waiters or self.waiters[0]["run_id"] == rid):
+            if self.holder is None and not self.lent() and (not self.waiters or self.waiters[0]["run_id"] == rid):
                 self.waiters = [w for w in self.waiters if w["run_id"] != rid]
                 self.holder = me
                 return {"granted": True, "position": 0, "holder": self.pub(me)}
@@ -458,6 +463,9 @@ class App:
             if self.devbox_pending():
                 self.db.commit()
                 return {"job": None, "hold": "devbox update pending"}
+            if self.lent():
+                self.db.commit()
+                return {"job": None, "hold": "uncensored model in use"}
             if self.db.execute("select 1 from jobs where state='running'").fetchone():
                 self.db.commit()
                 return {"job": None}                      # one GPU: one job at a time
@@ -839,6 +847,143 @@ def parse_clients(spec: str) -> dict[str, tuple[str, str]]:
     return out
 
 
+class ModelSwitch:
+    """Which model llama-server should run (SPEC §17): `coder`, or `uncensored` while someone chats with it.
+    The PC's switch service (pc/model-switch) polls agent(); until it has reported once, `coder` runs as if this
+    class did not exist. Attributes change under the gateway's `cond`; the lock order is cond, then app.lock."""
+    FRESH, FRESH_SWITCHING, IDLE, GRACE, TIMEOUT = 15, 120, 600, 60, 400
+
+    def __init__(self, app: App) -> None:
+        self.app = app
+        self.target, self.loaded = "coder", None
+        self.seen: float | None = None                     # last report of the PC
+        self.off = False
+        self.wanted: float | None = None                   # someone picked uncensored and waits for it
+        self.since: float | None = None                    # a switch runs since then
+        self.ready_at: float | None = None                 # uncensored is up since then
+        self.used: float | None = None                     # last uncensored request
+        self.error, self.error_at = "", None
+
+    def fresh(self) -> bool:
+        limit = self.FRESH if self.since is None else self.FRESH_SWITCHING     # a restart blocks its polls a while
+        return self.seen is not None and self.app.clock() - self.seen < limit
+
+    def busy_with(self) -> str:
+        """Why uncensored may not start now ("" when it may). Caller holds app.lock."""
+        self.app.expire_lease()
+        if self.app.holder or self.app.waiters:
+            return "An agent job is using the model; try again when it is done."
+        if self.app.db.execute("select 1 from jobs where state='running'").fetchone():
+            return "An agent job is using the model; try again when it is done."
+        return ""
+
+    def refusal(self) -> tuple[str, str] | None:
+        """(state, message) when uncensored can't be had now. Not while it is chosen already."""
+        if self.seen is None:
+            return "unavailable", "The uncensored model is not set up on the PC."
+        if not self.fresh():
+            return "unavailable", "The PC is asleep or not reachable."
+        if self.off:
+            return "unavailable", "The AI on the PC is switched off right now."
+        if self.target == "uncensored":
+            return None
+        with self.app.lock:
+            why = self.busy_with()
+        return ("blocked", why) if why else None
+
+    def can_run(self, model: str) -> bool:
+        if self.since is not None or self.target != model:
+            return False
+        return model == "coder" or (self.fresh() and self.loaded == "uncensored")
+
+    def aim(self, model: str) -> None:
+        """Change the target; the PC follows at its next poll. Only when nothing runs upstream."""
+        if model == "uncensored":
+            with self.app.lock:                            # claims and leases read `target` under this lock
+                if self.busy_with():
+                    self.wanted = None
+                    return
+                self.target = model
+        else:
+            self.target = model
+        self.ready_at = self.used = None
+        self.since = self.app.clock() if self.loaded != model else None
+
+    def tick(self, running: bool, next_req: dict | None) -> None:
+        """Decide what should be loaded. Caller holds the gateway's cond."""
+        now = self.app.clock()
+        if self.since is not None and (now - self.since > self.TIMEOUT or not self.fresh()):
+            self.fail("The PC stopped answering during the switch." if not self.fresh() else "The switch took too long.")
+        if self.target == "uncensored" and (self.off or not self.fresh()):
+            self.fail("The AI on the PC was switched off." if self.off else "The PC is asleep or not reachable.")
+        if running or self.since is not None:
+            return
+        if self.target == "coder":
+            if self.fresh() and self.loaded == "uncensored":
+                self.since = now                           # e.g. after a restart of this service
+            elif (next_req and next_req["model"] == "uncensored" and next_req["queued"] > (self.error_at or 0)) \
+                    or (not next_req and self.wanted is not None):
+                if self.refusal() is None:
+                    self.aim("uncensored")
+                else:
+                    self.wanted = None
+            return
+        if next_req and next_req["model"] == "coder":
+            if self.used is None and self.ready_at is not None and now - self.ready_at < self.GRACE:
+                return                                     # whoever waited for it gets a minute to send something
+            self.aim("coder")
+        elif not next_req and now - max(self.used or 0, self.ready_at or now) >= self.IDLE:
+            self.aim("coder")
+
+    def fail(self, why: str) -> None:
+        if self.target == "uncensored":
+            self.error, self.error_at = why, self.app.clock()
+        self.target, self.since, self.wanted, self.ready_at, self.used = "coder", None, None, None, None
+
+    def report(self, body: dict) -> None:
+        """What the PC says: {"loaded", "off", "failed"}. Caller holds cond."""
+        now = self.app.clock()
+        self.seen, self.off = now, bool(body.get("off"))
+        self.loaded = body.get("loaded") if body.get("loaded") in ("coder", "uncensored") else None
+        if body.get("failed") and self.target == "uncensored":
+            print(f"model switch failed: {str(body['failed'])[:200]}", file=sys.stderr)
+            self.fail("The uncensored model could not start on the PC.")
+        elif self.since is not None and self.loaded == self.target:
+            took = now - self.since
+            with self.app.lock:
+                past = (self.app.meta("switch_s") or {})
+                past[self.target] = [*past.get(self.target, []), round(took, 1)][-5:]
+                self.app.set_meta("switch_s", past)
+                self.app.db.commit()
+            self.since = None
+            if self.target == "uncensored":
+                self.ready_at, self.wanted, self.error = now, None, ""
+        elif self.since is not None and self.off:
+            self.since = None                              # `ai off` or the CV stack: nothing loads now
+
+    def expected(self, model: str) -> int:
+        with self.app.lock:
+            past = sorted((self.app.meta("switch_s") or {}).get(model) or [])
+        return round(past[len(past) // 2]) if past else 45
+
+    def public(self, running: bool) -> dict:
+        now = self.app.clock()
+        out = {"model": self.target, "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": ""}
+        refused = self.refusal()
+        if self.since is not None:
+            out.update(state="switching", stage="stopping" if self.loaded else "loading",
+                       elapsed_s=round(now - self.since), expected_s=self.expected(self.target))
+        elif self.wanted is not None and self.target == "coder" and not refused:
+            out.update(state="waiting", detail="Waiting for the current answer to finish.")
+        elif self.target == "coder" and refused:
+            out.update(state=refused[0], detail=refused[1])
+        if self.target == "coder" and self.error_at is not None and now - self.error_at < 120 and self.error:
+            out["detail"] = self.error
+            if out["state"] == "ready":
+                out["state"] = "failed"
+        return out
+
+
 class Gateway:
     """OpenAI-compatible front door for llama-server: per-client keys, a priority queue
     (interactive before batch, FIFO within a lane, `concurrency` requests upstream at a time)
@@ -850,6 +995,7 @@ class Gateway:
         self.waiting: list[dict] = []
         self.running: list[dict] = []
         self.seq = 0
+        self.switch = ModelSwitch(app)
 
     @property
     def enabled(self) -> bool:
@@ -868,15 +1014,26 @@ class Gateway:
     def _next(self) -> dict | None:
         return min(self.waiting, key=lambda r: (LANES[r["lane"]], r["seq"]), default=None)
 
-    def enter(self, client: tuple[str, str], path: str, stream: bool, gone: Callable[[], bool]) -> dict | None:
-        """Wait for a turn. None if the caller hung up while waiting."""
+    def enter(self, client: tuple[str, str], path: str, stream: bool, gone: Callable[[], bool],
+              model: str = "coder") -> dict | None:
+        """Wait for a turn (and for the right model, SPEC §17). None if the caller hung up while waiting; a dict
+        with "refused" when the uncensored model can't be had."""
         with self.cond:
             self.seq += 1
             req = {"seq": self.seq, "client": client[0], "lane": client[1], "path": path, "stream": stream,
-                   "queued": self.app.clock(), "started": None, "gen_live": 0}
+                   "queued": self.app.clock(), "started": None, "gen_live": 0, "model": model}
             self.waiting.append(req)
             while True:
-                if len(self.running) < self.concurrency and self._next() is req:
+                self.switch.tick(bool(self.running), self._next())
+                if model == "uncensored" and self.switch.target != model:
+                    refused = self.switch.refusal()
+                    failed = self.switch.error_at is not None and self.switch.error_at >= req["queued"]
+                    if refused or failed:
+                        self.waiting.remove(req)
+                        self.cond.notify_all()
+                        self.record(req, 503, error="uncensored model not available")
+                        return {"refused": self.switch.error if failed else refused[1]}
+                if len(self.running) < self.concurrency and self._next() is req and self.switch.can_run(model):
                     self.waiting.remove(req)
                     req["started"] = self.app.clock()
                     self.running.append(req)
@@ -892,6 +1049,8 @@ class Gateway:
         with self.cond:
             if req in self.running:
                 self.running.remove(req)
+            if req.get("model") == "uncensored":
+                self.switch.used = self.app.clock()
             self.cond.notify_all()
 
     def record(self, req: dict, status: int, timings: dict | None = None, error: str = "") -> None:
@@ -928,6 +1087,41 @@ class Gateway:
             self.app.expire_lease()
             return bool(self.app.holder and self.app.holder["repo"] == GPU_GATE_REPO)
 
+    def agent(self, body: dict) -> dict:
+        """The PC's switch service polls this (SPEC §17)."""
+        with self.cond:
+            self.switch.report(body)
+            self.switch.tick(bool(self.running), self._next())
+            self.cond.notify_all()
+            return {"want": self.switch.target}
+
+    def model_status(self) -> dict:
+        with self.cond:
+            return self.switch.public(bool(self.running))
+
+    def pick(self) -> tuple[int, dict]:
+        """Someone chose the uncensored model: start loading it before they type."""
+        with self.cond:
+            refused = self.switch.refusal()
+            if refused is None:
+                if self.switch.target != "uncensored":
+                    self.switch.wanted, self.switch.error = self.app.clock(), ""
+                    self.switch.tick(bool(self.running), self._next())
+                elif self.switch.since is None:
+                    self.switch.used = self.app.clock()    # picked again: the idle time starts over
+            return (409 if refused else 202), self.switch.public(bool(self.running))
+
+    def wrong_model(self, req: dict) -> bool:
+        """Ask llama-server itself which model it runs, right before a request goes there. Once the PC has a
+        switch service only; an unreachable server is left to forward()."""
+        if self.switch.seen is None:
+            return False
+        try:
+            with urllib.request.urlopen(self.upstream("GET", "/v1/models", None), timeout=5) as r:
+                return json.loads(r.read())["data"][0]["id"] != req["model"]
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return req["model"] != "coder"
+
     def upstream(self, method: str, path: str, data: bytes | None) -> urllib.request.Request:
         req = urllib.request.Request(self.app.root + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
@@ -937,6 +1131,11 @@ class Gateway:
 
     def forward(self, handler: BaseHTTPRequestHandler, req: dict, raw: bytes) -> None:
         """Send the request upstream and copy the answer back, streaming as it comes."""
+        if self.wrong_model(req):
+            handler.send(503, {"error": {"message": "the model is being switched", "type": "model_switch"}},
+                         headers={"Retry-After": "5"})
+            self.record(req, 503, error="another model was loaded")
+            return
         try:
             resp = urllib.request.urlopen(self.upstream("POST", req["path"], raw), timeout=900)
         except urllib.error.HTTPError as exc:
@@ -1769,6 +1968,8 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
             client = gw.client_for(self.headers.get("Authorization", ""))
             if client is None:
                 return self.send(401, {"error": {"message": "unknown key"}})
+            if path == "/v1/model" and method == "GET":        # SPEC §17
+                return self.send(200, gw.model_status())
             if gw.gpu_taken():
                 return self.send(503, {"error": {"message": GPU_TAKEN, "type": "gpu_taken"}}, headers={"Retry-After": "60"})
             if method == "GET":
@@ -1781,6 +1982,10 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                     return self.send(exc.code, exc.read())
                 except (OSError, ValueError):
                     return self.send(502, {"error": {"message": "model unreachable (PC asleep?)"}})
+            if path == "/v1/model":
+                if client[1] != "interactive":
+                    return self.send(403, {"error": {"message": "not for this client"}})
+                return self.send(*gw.pick())
             if path not in GATEWAY_PATHS:
                 return self.send(404, {"error": {"message": "not found"}})
             try:
@@ -1796,9 +2001,14 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 return self.send(400, {"error": {"message": "bad json"}})
             if not isinstance(body, dict):
                 return self.send(400, {"error": {"message": "not an object"}})
-            req = gw.enter(client, path, bool(body.get("stream")), self.client_gone)
+            model = "uncensored" if body.get("model") == "uncensored" else "coder"
+            if model == "uncensored" and client[1] != "interactive":
+                return self.send(403, {"error": {"message": "not for this client"}})
+            req = gw.enter(client, path, bool(body.get("stream")), self.client_gone, model)
             if req is None:
                 return
+            if "refused" in req:
+                return self.send(503, {"error": {"message": req["refused"], "type": "model_unavailable"}})
             try:
                 gw.forward(self, req, raw)
             finally:
@@ -1859,6 +2069,8 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                         or not isinstance(body.get("run_id"), str) or not isinstance(body.get("repo"), str):
                     return self.send(400, {"error": "need action, run_id and repo"})
                 return self.send(200, app.lease(body))
+            if path == "/api/model/agent":
+                return self.send(200, gw.agent(body))
             if path == "/api/jobs":
                 return self.send(*app.add_job(body))
             if path == "/api/jobs/claim":

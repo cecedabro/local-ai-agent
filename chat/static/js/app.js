@@ -3,6 +3,7 @@
 // Never set inline styles except the CSS variables named in the SPEC (style.setProperty("--x", v)).
 import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Follow, codeBlocks, codeActions, sourcesHtml, citeLinks, sourceActions,
   orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail } from "./stream.js";
+import { pickModel, watchModel } from "./model.js";
 
 const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
@@ -47,6 +48,7 @@ const ORB = '<span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></s
 const MARBLE = '<span class="orb marble" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
 const TINY = '<span class="orb tiny" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
 const EXAMPLES = {
+  uncensored: ["Write a dark short story", "Argue the unpopular side", "Give me blunt feedback on my plan"],
   general: ["Explain a bug in my code", "Plan my week", "Summarise a file"],
   evidence: ["Helpt vitamine D tegen winterdepressie?", "Is ibuprofen veilig tijdens de zwangerschap?",
              "Wat zegt het RIVM over griepprik bij 60-plussers?"],
@@ -76,6 +78,8 @@ function convHtml(c) {
   let tag = "";
   if (c.profile === "evidence") {
     tag = '<em class="tag">EH</em>';
+  } else if (c.profile === "uncensored") {
+    tag = '<em class="tag un" title="Uncensored">UN</em>';
   }
   return `<div class="conv${on}" data-id="${c.id}" draggable="true"><span>${esc(c.title)}</span>${tag}<button class="more" data-chat-menu="${c.id}" title="More" aria-label="More">⋯</button></div>`;
 }
@@ -127,7 +131,7 @@ async function loadChats() {
   convs.innerHTML = html;
 }
 
-const PROFILE_NAMES = { general: "General", evidence: "Clear Source" };
+const PROFILE_NAMES = { general: "General", evidence: "Clear Source", uncensored: "Uncensored" };
 
 /** Show which profile the chat is in: the profile button, html[data-profile] (strip, colours) and the placeholder. */
 function setProfile(p) {
@@ -135,7 +139,8 @@ function setProfile(p) {
   $("#profile-name").textContent = PROFILE_NAMES[p] || p;
   $("#profile").dataset.profile = p;
   document.documentElement.dataset.profile = p;
-  $("#input").placeholder = p === "evidence" ? "Ask Clear Source…" : "Message Dewdrop…";
+  $("#input").placeholder = p === "evidence" ? "Ask Clear Source…" : p === "uncensored" ? "Message the uncensored model…" : "Message Dewdrop…";
+  watchModel(p === "uncensored");
 }
 
 async function openChat(id) {
@@ -379,6 +384,7 @@ async function send() {
 
   // 1. setBusy(true); everything below in try { ... } finally { setBusy(false) }.
   setBusy(true);
+  if (state.profile === "uncensored") pickModel();      // the bar follows the model while the message waits (§19)
   try {
     // 2. No open chat -> POST /api/chats {profile: state.profile}, state.chatId = its id.
     let mode = document.querySelector('input[name="mode"]:checked')?.value || "quick";
@@ -1018,7 +1024,9 @@ async function start() {
   $("#profile").addEventListener("click", () => $("#pmenu").classList.toggle("hidden"));
   $("#pmenu").querySelectorAll(".opt").forEach((opt) => {
     opt.addEventListener("click", () => {
+      if (!opt.dataset.profile) return;           // the settings link
       setProfile(opt.dataset.profile);
+      if (opt.dataset.profile === "uncensored") pickModel();
       $("#pmenu").classList.add("hidden");
       state.chatId = null;
       $("#chat-title").textContent = "New chat";

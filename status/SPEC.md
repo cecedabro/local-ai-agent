@@ -517,3 +517,28 @@ by picking a plan instead of typing a branch.
   out of `jobs.repos`, `jobs.plans` and the page's repo list; `jobs.hidden` lists them, and the card's
   Options show them with a "show" button. The card has a "hide" button next to the repo list.
 
+## 17. Two models, one GPU: `coder` and `uncensored`
+
+The PC holds one model at a time. `coder` is the normal one; Dewdrop's Uncensored profile asks for `uncensored`. The
+PC's switch service (`pc/model-switch`) polls this service, so nothing connects to the PC for it. Until it has
+polled once since the start, everything works as if this section did not exist, except that `uncensored` is refused.
+
+- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|null, "off": bool, "failed": str}` →
+  `{"want": "coder"|"uncensored"}`. Every 2 s. No poll for 15 s (120 s during a switch) = the PC is away.
+- `GET /v1/model` (any gateway key) → `{"model", "state", "stage", "elapsed_s", "expected_s", "detail"}`. `model` is the
+  chosen one; `state`: `ready`, `switching` (`stage` `stopping` or `loading`), `waiting` (an answer runs first),
+  `blocked` (an agent job), `unavailable`, `failed` (for 2 minutes). `expected_s`: the median of the last 5
+  switches to that model, 45 before the first.
+- `POST /v1/model` (interactive keys, else **403**): start loading `uncensored` → **202**, or **409** when refused.
+- A `/v1` request with `"model": "uncensored"` waits for that model; any other `model` means `coder`. The queue order
+  of §11 stays: when the next request needs the other model, the PC switches once nothing runs.
+  Refused or failed → **503**, type `model_unavailable`. Batch keys → **403**.
+- **Never the wrong model:** right before a request goes upstream, llama-server is asked for its alias
+  (`GET /v1/models`); another one → **503**, type `model_switch`, nothing sent.
+- **Back to `coder`:** when a `coder` request is next (after at most 60 s for whoever waited for the load to send
+  something), or after 10 minutes without an `uncensored` request. A restart of this service goes back too.
+- **Agent runs** go to the PC directly, so they are kept apart by the lease and the queue: `uncensored` is refused while
+  a lease is held or waited for, or a job runs. While it is chosen or loaded, leases are not granted and claims
+  answer `{"job": null, "hold": "uncensored model in use"}`.
+
+Judge: `status/tests/test_unit_switch.py`, `pc/model-switch/tests/`.

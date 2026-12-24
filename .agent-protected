@@ -57,3 +57,6 @@ chat/coder/cli.py
 chat/static/js/locked.js
 chat/tests/test_gate.py
 chat/tests/conftest.py
+chat/static/js/model.js
+chat/tests/test_uncensored.py
+status/tests/test_unit_switch.py

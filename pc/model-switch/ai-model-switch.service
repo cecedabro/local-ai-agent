@@ -1,0 +1,16 @@
+[Unit]
+Description=Model switch (coder / uncensored) for llama-server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ai-model
+# STATUS_URL and STATUS_TOKEN (root 0640, group ai-model)
+EnvironmentFile=/etc/llama/model-switch.env
+ExecStart=/usr/bin/python3 /opt/ai-model-switch/agent.py
+Restart=always
+RestartSec=5
+# No NoNewPrivileges/ProtectSystem: the sudo helper (a child) must restart llama-server and write /run.
+
+[Install]
+WantedBy=multi-user.target

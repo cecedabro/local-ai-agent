@@ -9,6 +9,8 @@ ConditionPathExists=!/var/lib/ai/hold
 [Service]
 User=REPLACE_ME
 EnvironmentFile=/etc/llama/llama-server.env
+# The model switch (pc/model-switch): present only while the uncensored model is chosen; gone after a reboot.
+EnvironmentFile=-/run/ai-model/override.env
 # $EXTRA_ARGS unquoted on purpose: systemd splits it into words.
 ExecStart=/home/REPLACE_ME/src/llama.cpp/current/bin/llama-server \
   -m ${MODEL} --alias ${ALIAS} --jinja -ngl 99 --n-cpu-moe ${N_CPU_MOE} \
