@@ -1,6 +1,6 @@
 """Sentences that must be right, so the code writes them and not the model. Each in Dutch and English."""
 
-STATE = {"here": "already here to watch", "requested": "already requested", "downloading": "is being downloaded", "none": "not here yet"}
+STATE = {"here": "already here to watch", "requested": "already requested by someone", "downloading": "is being downloaded", "none": "not here yet"}
 
 WHY = {
     "normal": {"nl": "De download loopt goed.", "en": "The download is going well."},
