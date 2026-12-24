@@ -82,17 +82,33 @@ try {
   await until("the running tool", async () => (await text("feed")).includes('$ torrent_details title="Dune"'));
   await until("its output", async () => (await text("feed")).includes("done in 1.2 s"));
   await click("tab-ai");
-  await until("the answer", async () => (await text("talk")).includes("no seeders"));
+  await until("the answer", async () => (await text("talk")).includes("no seeders") && (await text("talk")).includes("Safely Drain"));
+  if (!await ev(`document.querySelector("a.cite")?.href === "https://kubernetes.io/docs/tasks/drain/" && document.querySelector(".step summary").innerText === "thought for 1s"`)) throw new Error("no source or thought");
   await ev(`[...document.querySelectorAll(".command button")].at(-1).click()`);
   await until("the command in the terminal", async () => visible("terminal") && (await screen()).includes("kubectl -n media get pod"));
   if (/kubectl -n media get pod[^]*\n[^\n]*ready/.test(await screen())) throw new Error("the command ran by itself");
   await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", windowsVirtualKeyCode: 67, modifiers: 2 });
   await cmd("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67, modifiers: 2 });
   console.log("ok   assistant: question, live view, command in the terminal");
-  await click("tab-ai"); await ask("evil");
+  // letters come one by one, with something moving while it thinks
+  await click("tab-ai"); await click("ai-new"); await sleep(300); await ask("why is Dune slow?");
+  await until("thinking", async () => (await text("talk")).includes("thinking") && ev(`!!document.querySelector("#talk .spin")`));
+  const spins = new Set(), sizes = new Set();
+  for (let n = 0; n < 40; n++) { spins.add(await ev(`document.querySelector("#talk .spin")?.textContent`)); sizes.add(await ev(`document.querySelector(".theirs > div:last-child")?.innerText.length`)); await sleep(100); }
+  if (spins.size < 5 || sizes.size < 12) throw new Error(`nothing moves: ${spins.size} ${sizes.size}`);
+  console.log("ok   assistant: thinks, types letter by letter, names its source");
+  // a change: the card, and no approval by a tap that came too early
+  await ask("restart evil radarr");
+  await until("the card", () => ev(`document.querySelector("#cards h2")?.innerText === "restart radarr"`));
+  if (await ev(`(() => { const b = document.getElementById("approve"); b.click(); return !b.disabled; })()`)) throw new Error("approve worked at once");
+  await until("the button", () => ev(`!document.getElementById("approve").disabled`));
+  await click("approve");
+  await until("the result", async () => (await text("cards")).includes("done: restart radarr") && (await text("talk")).includes("Radarr runs again."));
+  console.log("ok   assistant: card, approve, result");
+  await ask("evil");
   await until("the hostile answer", async () => (await text("talk")).split("onerror").length > 3);
   await click("tab-live");
-  if (await ev(`document.title === "HACKED" || !!document.querySelector("#ai img, #ai script, #live img, #live script")`)) throw new Error("HTML from the agent was used");
+  if (await ev(`document.title === "HACKED" || !!document.querySelector("#ai img, #ai script, #live img, #live script, a[href^=javascript]")`)) throw new Error("HTML from the agent was used");
   console.log("ok   assistant: hostile text stays text");
   await click("tab-terminal");
   await ev(`document.getElementById("lock").click()`);

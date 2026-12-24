@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 from .registry import ToolError
-from .torrents import ago, ago_seconds
+from .torrents import age, ago, ago_seconds
 
 # app name -> (namespace, start of the pod names, may its logs be read). Ruilingen: status only, its logs hold other people's data.
 APPS = {
@@ -30,10 +30,12 @@ class Kube:
         self.token_file = token_file
         self.http = httpx.Client(base_url=url, verify=ca, timeout=15, transport=transport)
 
+    def head(self) -> dict:
+        return {"Authorization": "Bearer " + Path(self.token_file).read_text().strip()} if self.token_file else {}
+
     def _get(self, path: str, **params: object) -> httpx.Response:
-        head = {"Authorization": "Bearer " + Path(self.token_file).read_text().strip()} if self.token_file else {}
         try:
-            res = self.http.get(path, params=params, headers=head)
+            res = self.http.get(path, params=params, headers=self.head())
         except httpx.HTTPError as e:
             raise ToolError("the cluster did not answer") from e
         if res.status_code != 200:
@@ -45,7 +47,16 @@ class Kube:
 
     def log(self, namespace: str, pod: str, container: str, lines: int, previous: bool = False) -> str:
         return self._get(f"/api/v1/namespaces/{namespace}/pods/{pod}/log", container=container, tailLines=lines,
-                         previous=str(previous).lower()).text
+                         previous=str(previous).lower(), timestamps="true").text
+
+
+def split_log(line: str, now: float) -> tuple[float | None, str]:
+    """(how many seconds ago, the text) of a log line that starts with Kubernetes' own time."""
+    stamp, _, text = line.partition(" ")
+    try:
+        return ago_seconds(stamp[:19] + "Z", now), text
+    except ValueError:
+        return None, line
 
 
 class Prometheus:
@@ -160,10 +171,18 @@ class Cluster:
                     lines = self.kube.log(namespace, p["metadata"]["name"], c["name"], 300, crashed).splitlines()
                 except ToolError:
                     continue
-                wrong = [x for x in lines if any(b in x.lower() for b in BAD)]
-                out.append(f"log of {c['name']}: " + (f"{len(wrong)} of the last {len(lines)} lines look like a problem" if wrong
-                                                      else f"no problem in the last {len(lines)} lines"))
-                out += ["  " + x[:250] for x in (wrong[-8:] or (lines[-5:] if crashed else []))]
+                timed = [split_log(x, self.now()) for x in lines]
+                wrong = [(t, x) for t, x in timed if any(b in x.lower() for b in BAD)]
+                new = [(t, x) for t, x in wrong if t is None or t < 3600]        # an error of yesterday is not what is wrong now
+                if new:
+                    said = f"{len(new)} lines of the last hour look like a problem"
+                elif wrong:
+                    said = f"no problem in the last hour; the newest older one is from {age(wrong[-1][0] or 0)} ago, so probably solved"
+                else:
+                    said = f"no problem in the last {len(lines)} lines"
+                out.append(f"log of {c['name']}: {said}")
+                show = new[-8:] or (timed[-5:] if crashed else wrong[-2:])
+                out += [f"  {age(t) + ' ago: ' if t is not None else ''}{x[:250]}" for t, x in show]
         return "\n".join(out)
 
     def app_logs(self, app: str, lines: int = 40, words: str = "") -> str:
@@ -174,8 +193,9 @@ class Cluster:
         for p in self._pods(app)[:2]:
             for c in p["spec"]["containers"]:
                 text = self.kube.log(namespace, p["metadata"]["name"], c["name"], 2000 if words else lines).splitlines()
-                part = [x for x in text if all(w in x.lower() for w in words.lower().split())][-lines:]
-                out += [f"{p['metadata']['name']}, {c['name']}, {len(part)} lines"] + [x[:300] for x in part]
+                part = [split_log(x, self.now()) for x in text if all(w in x.lower() for w in words.lower().split())][-lines:]
+                out += [f"{p['metadata']['name']}, {c['name']}, {len(part)} lines"]
+                out += [f"{age(t) + ' ago: ' if t is not None else ''}{x[:300]}" for t, x in part]
         return "\n".join(out) or f"{app} has no running copies"
 
     def recent_changes(self, hours: int = 24) -> str:

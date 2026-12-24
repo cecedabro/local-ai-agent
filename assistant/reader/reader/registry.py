@@ -12,12 +12,19 @@ class ToolError(Exception):
 
 
 @dataclass(frozen=True)
+class Found:
+    """A result with sources the assistant can name: [{"title", "url", "text"}]."""
+    text: str
+    sources: list[dict]
+
+
+@dataclass(frozen=True)
 class Tool:
     name: str
     description: str
     params: dict[str, dict]
     required: tuple[str, ...]
-    run: Callable[..., str]
+    run: Callable[..., "str | Found"]
 
     def schema(self) -> dict:
         return {"type": "function", "function": {

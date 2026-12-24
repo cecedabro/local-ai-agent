@@ -6,6 +6,7 @@ import pytest
 
 from reader.app import Call, build, create_app, run
 from reader.cluster import APPS, Cluster, Kube, Prometheus, problems
+from reader.docs import Docs
 from reader.media import Arr, Media, Qbit
 from reader.registry import ToolError, clean
 from reader.repos import Repos
@@ -43,7 +44,8 @@ KUBE = {
     "/api/v1/namespaces/ruilingen/events": {"items": []},
     "/api/v1/namespaces/media/events": {"items": [{"type": "Warning", "reason": "BackOff", "message": "restarting", "involvedObject": {"name": "sonarr-1"},
                                                    "lastTimestamp": "2027-01-15T07:00:00Z"}]},
-    "/api/v1/namespaces/media/pods/sonarr-1/log": "all good\nERROR database is locked apikey=0123456789abcdef\n",
+    "/api/v1/namespaces/media/pods/sonarr-1/log": "2027-01-15T07:55:00.123Z all good\n2027-01-15T07:56:00.123Z ERROR database is locked apikey=0123456789abcdef\n",
+    "/api/v1/namespaces/media/pods/radarr-1/log": "2027-01-14T07:55:00.1Z ERROR connection refused\n2027-01-15T07:56:00.1Z all good\n",
     "/api/v1/namespaces/ruilingen/pods/backend-1/log": "someone's private data",
 }
 ARR = {
@@ -90,7 +92,7 @@ def make(repos, qbit=None, prom=None):
              "/api/v2/torrents/trackers": [{"url": "** [DHT] **", "status": 2}, {"url": "https://t.example/PERSONALKEY/announce", "status": 4, "msg": "unregistered"}]}
     media = Media(Arr("Radarr", "http://radarr", "RADARRKEY", answer(ARR)), Arr("Sonarr", "http://sonarr", "SONARRKEY", answer(ARR)),
                   Qbit("http://qbit", "u", "QBITPASS", answer(table | (qbit or {}))), cluster.tunnel, lambda: NOW)
-    return build(cluster, media, repos)
+    return build(cluster, media, repos, Docs("/nowhere/docs.db"))
 
 
 def ask(tools, name, **arguments):
@@ -171,6 +173,14 @@ def test_cluster_answers(repos):
     assert "alerts: 1\n  VolumeAlmostFull, media" in text
 
 
+def test_old_errors_are_called_old(repos):
+    tools = make(repos)
+    text = ask(tools, "why_is_down", app="radarr")["text"]
+    assert "no problem in the last hour" in text and "24 hours ago" in text and "probably solved" in text
+    assert "4 minutes ago: ERROR database" in ask(tools, "why_is_down", app="sonarr")["text"]
+    assert "5 minutes ago: all good" in ask(tools, "app_logs", app="sonarr")["text"]
+
+
 def test_ruilingen_logs_stay_closed(repos):
     tools = make(repos)
     text = ask(tools, "why_is_down", app="ruilingen")["text"]
@@ -228,7 +238,7 @@ def test_web(repos):
     from fastapi.testclient import TestClient
     web = TestClient(create_app(make(repos)))
     listed = web.get("/tools").json()
-    assert len(listed) == 14 and all(t["function"]["description"] for t in listed)
+    assert len(listed) == 15 and all(t["function"]["description"] for t in listed)
     assert len(json.dumps(listed)) < 9000                # it has to fit in the model's 8k context, with room to spare
     assert web.post("/call", json={"name": "cluster_status"}).json()["ok"]
     assert web.get("/docs").status_code == 404 and set(APPS)

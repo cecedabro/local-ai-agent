@@ -16,17 +16,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(NoRedirect, urllib.request.ProxyHandler({}))
 
 
-def call(base: str, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+def call(base: str, method: str, path: str, body: dict | None = None, key: str = "") -> tuple[int, dict]:
     """(status, answer). Only these fixed paths; never raises for a broken or absent agent."""
-    assert path in ("/chat", "/new", "/stop")
+    assert path in ("/chat", "/new", "/stop", "/cards", "/decide")
     request = urllib.request.Request(base + path, method=method, data=json.dumps(body or {}).encode() if method == "POST" else None,
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", **({"X-Approve-Key": key} if key else {})})
     try:
         with opener.open(request, timeout=10) as res:
             got = json.loads(res.read(MAX_ANSWER))
+            got = {"cards": got} if path == "/cards" and isinstance(got, list) else got
             return (200, got) if isinstance(got, dict) else (502, {"detail": "the assistant gave a strange answer"})
     except urllib.error.HTTPError as e:
-        return (409, {"detail": "still working on the previous question"}) if e.code == 409 else \
+        return (409, {"detail": "this request is not waiting any more" if path == "/decide" else "still working on the previous question"}) if e.code == 409 else \
             (422, {"detail": "that question is empty or too long"}) if e.code == 422 else (502, {"detail": "the assistant gave an error"})
     except (OSError, ValueError):
         return 502, {"detail": "the assistant does not answer"}

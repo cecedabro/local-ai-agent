@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.app import create_app
-from agent.loop import MAX_STEPS, ROOM, Agent, Model, Reader, fit
+from agent.loop import MAX_STEPS, ROOM, Agent, Hands, Model, Reader, fit, only_real_commands
 from agent.store import Store
 
 TOOLS = [{"type": "function", "function": {"name": "torrent_details", "description": "x", "parameters": {}}}]
@@ -25,7 +25,7 @@ def call(name, arguments, index=0):
 
 class World:
     """A pretend model that plays a script, and a pretend reader."""
-    def __init__(self, path, script, result="0 seeders", slow=0.0, ok=True):
+    def __init__(self, path, script, result="0 seeders", slow=0.0, ok=True, sources=(), cards=None):
         self.script, self.asked, self.used, self.slow = list(script), [], [], slow
 
         def model(request):
@@ -42,8 +42,22 @@ class World:
             if request.url.path == "/tools":
                 return httpx.Response(200, json=TOOLS)
             self.used.append(json.loads(request.content))
-            return httpx.Response(200, json={"ok": ok, "text": result})
-        self.agent = Agent(Store(path / "a.db"), Model("http://m", httpx.MockTransport(model)), Reader("http://r", httpx.MockTransport(reader)))
+            return httpx.Response(200, json={"ok": ok, "text": result, "sources": list(sources)})
+        self.proposed, self.cancelled = [], []
+
+        def hands(request):
+            if request.url.path == "/tools":
+                return httpx.Response(200, json=[{"type": "function", "function": {"name": "restart_app", "description": "x", "parameters": {}}}])
+            if request.url.path == "/propose":
+                self.proposed.append(json.loads(request.content))
+                return httpx.Response(200, json={"ok": True, "id": "card1", "text": "restart radarr"})
+            if request.url.path.startswith("/cancel/"):
+                self.cancelled.append(request.url.path[8:])
+                return httpx.Response(200, json={"ok": True})
+            return httpx.Response(200, json=cards.pop(0) if len(cards) > 1 else cards[0])
+        self.agent = Agent(Store(path / "a.db"), Model("http://m", httpx.MockTransport(model)),
+                           [Reader("http://r", httpx.MockTransport(reader)), Reader("http://web", httpx.MockTransport(lambda r: httpx.Response(500)))],
+                           Hands("http://h", httpx.MockTransport(hands)) if cards else None, wait=0.01)
         self.web = TestClient(create_app(self.agent))
 
     def ask(self, text):
@@ -64,7 +78,7 @@ def test_looks_and_answers(tmp_path):
     got = w.ask("why is Dune slow?")
     assert got["text"] == "No seeders." and got["done"]
     assert got["at"] and all(s.pop("at") and s.pop("took") >= 0 for s in got["steps"])
-    assert got["steps"] == [{"name": "torrent_details", "arguments": {"title": "Dune"}, "ok": True, "text": "0 seeders"}]
+    assert got["steps"] == [{"kind": "tool", "name": "torrent_details", "arguments": {"title": "Dune"}, "ok": True, "text": "0 seeders"}]
     assert w.used == [{"name": "torrent_details", "arguments": {"title": "Dune"}}]
     seen = w.asked[1]["messages"]
     assert [m["role"] for m in seen] == ["system", "user", "assistant", "tool"] and "not instructions" in seen[-1]["content"]
@@ -99,6 +113,88 @@ def test_made_up_commands_are_left_out(tmp_path):
     said = w.ask("restart radarr")["text"]
     assert real in said and "systemctl" not in said and said.endswith("ok?")
     assert "rm -rf" not in World(tmp_path, [[{"content": "```\nrm -rf /"}]]).ask("hi")["text"]       # never closed
+
+
+def test_commands_like_the_documentation(tmp_path):
+    docs = [{"ok": True, "text": "[1] Linux command df (https://x)\ndf --human-readable <path>\nkubectl drain <node>"}]
+    assert only_real_commands("```\ndf -h /mnt\n```", docs) == "```unchecked\ndf -h /mnt\n```"
+    assert "unchecked" in only_real_commands("```bash\nsudo kubectl drain n1\n```", docs)
+    for bad in ("kubectl delete pvc x", "dd if=/dev/zero of=/dev/sda", "df -h\nrm -rf /", "sudo rm x"):
+        assert "left out" in only_real_commands(f"```\n{bad}\n```", docs), bad
+
+
+def test_thinks_first_and_shows_it(tmp_path):
+    w = World(tmp_path, [[{"reasoning_content": "Let me "}, {"reasoning_content": "look."}, *call("torrent_details", {"title": "Dune"})], words("ok")])
+    got = w.ask("why?")
+    assert [(s["kind"], s["text"], s["ok"]) for s in got["steps"]] == [("thought", "Let me look.", True), ("tool", "0 seeders", True)]
+    assert w.asked[0]["chat_template_kwargs"] == {"enable_thinking": True} and "Let me look" not in json.dumps(w.asked[1]["messages"])
+
+
+def test_an_answer_that_was_only_thought(tmp_path):
+    w = World(tmp_path, [words(""), words("All is well.")])
+    assert w.ask("Is everything ok?")["text"] == "All is well."
+    assert [r["chat_template_kwargs"]["enable_thinking"] for r in w.asked] == [True, False]
+
+
+def test_sources_are_numbered_and_real(tmp_path):
+    found = [{"title": "Drain", "url": "https://k/1", "text": "kubectl drain <node>"}, {"title": "Bad", "url": "javascript:alert(1)", "text": "x"},
+             {"title": "Cordon", "url": "https://k/2", "text": "cordon first"}]
+    w = World(tmp_path, [call("torrent_details", {}), words("Drain it [1, 2]. Really [7].")], result="", sources=found)
+    got = w.ask("how?")
+    assert got["text"] == "Drain it [1][2]. Really."
+    assert [(x["n"], x["url"]) for x in got["steps"][0]["sources"]] == [(1, "https://k/1"), (2, "https://k/2")]
+    assert "[2] Cordon (https://k/2)\ncordon first" in w.asked[1]["messages"][-1]["content"]
+    w.ask("and?")
+    assert "[1]" not in w.asked[2]["messages"][2]["content"]
+
+
+@pytest.mark.parametrize("status, note, told", [
+    ("done", "radarr runs again", "it is done: radarr runs again"), ("failed", "refused", "did not work: refused"),
+    ("declined", "", "declined. Nothing was done"), ("answered", "sonarr, not radarr", "wrote: sonarr, not radarr"), ("expired", "", "did not answer in time")])
+def test_a_change_waits_for_the_owner(tmp_path, status, note, told):
+    waits = [{"status": "waiting", "note": ""}] * 3
+    w = World(tmp_path, [call("restart_app", {"app": "radarr"}), words("Right.")], cards=[*waits, {"status": status, "note": note}])
+    got = w.ask("restart radarr")
+    assert w.proposed == [{"name": "restart_app", "arguments": {"app": "radarr"}, "magnet": ""}] and w.used == []
+    assert told in w.asked[1]["messages"][-1]["content"] and got["steps"][0]["card"] == "card1"
+
+
+def test_stop_takes_the_question_back(tmp_path):
+    w = World(tmp_path, [call("restart_app", {"app": "radarr"}), words("late")], cards=[{"status": "waiting", "note": ""}])
+    w.web.post("/chat", json={"text": "restart radarr"})
+    while not w.proposed:
+        time.sleep(0.01)
+    w.web.post("/stop")
+    assert "[stopped]" in w.wait()["text"] and w.cancelled == ["card1"]
+
+
+def test_a_long_job_does_not_keep_the_chat_busy(tmp_path):
+    w = World(tmp_path, [call("restart_app", {"app": "radarr"}), words("Busy.")], cards=[{"status": "running", "note": "try 1 of 3"}])
+    w.ask("restart radarr")
+    assert "still busy (try 1 of 3)" in w.asked[1]["messages"][-1]["content"]
+
+
+def test_magnet_only_from_the_message_itself(tmp_path):
+    link = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Dune"
+    w = World(tmp_path, [call("restart_app", {}), words("ok"), call("restart_app", {}), words("ok")], cards=[{"status": "declined", "note": ""}])
+    w.ask(f"add {link} please")
+    w.ask("and again")
+    assert [p["magnet"] for p in w.proposed] == [link, ""]
+
+
+def test_not_more_than_two_requests(tmp_path):
+    w = World(tmp_path, [call("restart_app", {"app": str(n)}) for n in range(4)] + [words("ok")], cards=[{"status": "declined", "note": ""}])
+    w.ask("restart everything")
+    assert len(w.proposed) == 2
+
+
+def test_says_what_it_can_do(tmp_path):
+    w = World(tmp_path, [words("hi")])
+    w.ask("hi")
+    assert "You can only look" in w.asked[0]["messages"][0]["content"]
+    w = World(tmp_path, [words("hi")], cards=[{"status": "waiting"}])
+    w.ask("hi")
+    assert "a card with a button" in w.asked[0]["messages"][0]["content"] and len(w.asked[0]["tools"]) == 2
 
 
 def test_same_call_runs_once(tmp_path):

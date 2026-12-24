@@ -23,7 +23,9 @@ All of these, for every request; the code is `terminal/app.py`, the tests are `t
 `terminal/ai.py` passes questions to the agent's pod (`AGENT_URL`; empty: the tab says it is not switched on). The agent gets the
 question only, never the session. Its answers are put on the page as text, never as HTML, so they cannot press buttons or type.
 - **assistant:** ask, see what it looked at, "put in terminal" pastes one command without Enter.
-- **live:** every tool it runs with its exact input, output and time. It only shows; the assistant has no shell.
+- **card:** a change the assistant wants. The text comes straight from [hands](../hands/README.md) (`HANDS_URL`), not from the agent, and
+  only this app has the key to approve (`APPROVE_KEY`). Approve, decline, or say what to change.
+- **live:** every thought, every tool it runs with its exact input, output and time. It only shows; the assistant has no shell.
 - **copy, ask assistant:** sends selected terminal text along. The assistant never sees the terminal otherwise.
 
 ## Add a device
