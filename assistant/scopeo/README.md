@@ -14,6 +14,7 @@ the owner's assistant, but nothing else of it: no terminal, files, logs, servers
 - **It fills in a form.** Each step is a small form that only has the films and copies found during this question.
 - **Facts do not come from the model.** Numbers and lists go to the page straight from the look-ups. The reason why something is slow is a
   fixed sentence (`words.py`). The model only words the explanation, and that can still be clumsy or wrong.
+- **Guessing a title** from a description is allowed, but only titles that Scopeo's search returns are shown.
 - **Own requests only.** Before it looks at a download it asks Scopeo if the title is this person's request.
 - **Release names stay in `copies`.** Strangers write them. The model and Scopeo get quality, size, sharers, language and an id made here.
 - **Another copy** is never the running one, has the same quality, and is allowed by the profile. The new one is added first; only then the old
@@ -33,7 +34,7 @@ The answer is one JSON object per line:
 | `type` | Fields |
 |---|---|
 | `status` | `code`, `text`: what it is doing; also `waiting` |
-| `facts` | `kind`: `download` or `copies`; `media_type`, `tmdb_id`, `items` |
+| `facts` | `kind`: `download` or `copies`; `media_type`, `tmdb_id`, `items`. A copy has a `copy_id`, so the page can put its own button there |
 | `text` | `delta`: plain text |
 | `titles` | `items`: `tmdb_id`, `media_type`, `title`, `year` of the titles it named |
 | `proposal` | `action`: `request` (`seasons`: a list, or null: let the person choose) or `try_other_copy` (`copy_id`, `quality`, `size`, `sharers`); `media_type`, `tmdb_id`, `title` |
@@ -47,9 +48,11 @@ The answer is one JSON object per line:
 |---|---|---|
 | `requests` | | `{"rows": [title]}` |
 | `films` | `kind` (`new`, `popular`, `cinema`, `search`, `library`), `words`, `genre` (English) | `{"rows": [title]}`, at most 12 |
+| `films` | `kind`: `similar`, `media_type`, `tmdb_id` | the same, at most 8 |
 | `mine` | `media_type`, `tmdb_id` | `{"mine": true}` |
 
-A title: `media_type`, `tmdb_id`, `title`, `year`, `genres` (one text), `score`, `state`.
+A title: `media_type`, `tmdb_id`, `title`, `year`, `genres` (one text), `score`, `state`, and if known `runtime` (minutes) and `overview` (200 characters;
+the model only sees it for `search` and `similar`).
 
 ## `POST /switch`
 `Authorization: Bearer <SWITCH_KEY>`, `{"copy_id", "media_type", "tmdb_id"}`. **Scopeo checks first whose request it is.** `{"ok": true}`, or 409 with `code` and

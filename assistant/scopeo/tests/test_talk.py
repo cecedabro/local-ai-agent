@@ -97,7 +97,7 @@ def test_the_form_only_has_what_was_found():
     assert steps[0]["why_slow"]["film"] == {"enum": ["F1"]} and "use_other_copy" not in steps[0]
     assert steps[1]["use_other_copy"]["copy"] == {"enum": ["C1", "C2"]} and "use_other_copy" not in steps[2] and "answer" in steps[2]
     _, model, _ = run("Hoi.", page=None, text="Hoi")
-    assert {o["properties"]["step"]["const"] for o in model.forms[0]} == {"answer", "my_requests", "find_films"}
+    assert {o["properties"]["step"]["const"] for o in model.forms[0]} == {"answer", "my_requests", "find_films", "guess_titles"}
 
 
 def test_a_title_the_model_made_up_gets_no_poster():
@@ -120,7 +120,8 @@ def test_no_card_for_what_is_there_or_unknown(mark, code):
 
 def test_other_copy():
     events, model, _ = run(("other_copies", {"film": "F1"}), ("use_other_copy", {"film": "F1", "copy": "C2"}), "Druk maar.")
-    assert only(events, "proposal")[0]["copy_id"] == "secret-id-2" and "secret-id" not in json.dumps(model.seen) and "secret-id" not in json.dumps(only(events, "facts"))
+    assert only(events, "proposal")[0]["copy_id"] == "secret-id-2" and "secret-id" not in json.dumps(model.seen)
+    assert [c["copy_id"] for c in only(events, "facts")[0]["items"]] == ["secret-id-1", "secret-id-2"]       # for a button on the page; the model never sees it
     for bad in ({"film": "F1", "copy": "secret-id-1"}, {"film": "F1", "copy": "C1"}):       # not looked up in this question
         events, model, _ = run(("use_other_copy", bad), "Nee.")
         assert not only(events, "proposal") and ERROR["unknown_copy"]["nl"] in told(model)[-1]
@@ -218,6 +219,21 @@ def test_one_at_a_time_and_a_short_line():
     for p in people:
         p.join(10)
     assert most[0] == 1 and sum('"done"' in g for g in got) == 3
+
+
+def test_guessed_titles_are_only_shown_when_the_search_has_them():
+    events, model, seen = run(("guess_titles", {"title1": "Quiet Harbour", "title2": "Made Up", "title3": "Quiet Harbour"}), "Misschien The Quiet Harbour [F1].", page=None)
+    assert [s[1]["words"] for s in seen] == ["Quiet Harbour", "Made Up"] and "about: A lighthouse keeper" in told(model)[0] and "112 minutes" in told(model)[0]
+    assert [t["tmdb_id"] for t in only(events, "titles")[0]["items"]] == [101]
+    _, model, _ = run(("guess_titles", {"title1": "Made Up"}), "Geen idee.", page=None)
+    assert "nothing found" in told(model)[0]
+
+
+def test_similar_and_no_long_texts_in_plain_lists():
+    _, model, seen = run(("similar_films", {"film": "F1"}), "Klaar.")
+    assert seen[0][1] == {"conversation": CHAT, "kind": "similar", "media_type": "movie", "tmdb_id": 5} and "about:" in told(model)[0]
+    _, model, _ = run(("find_films", {"kind": "new"}), "Klaar.")
+    assert "about:" not in told(model)[0]
 
 
 def test_closing_the_page_frees_the_model():

@@ -5,7 +5,8 @@ import httpx
 
 from helper.talk import Downloads, Scopeo
 
-FILMS = [{"media_type": "movie", "tmdb_id": 101, "title": "The Quiet Harbour", "year": 2026, "genres": "thriller, drama", "score": 7.4, "state": "none"},
+FILMS = [{"media_type": "movie", "tmdb_id": 101, "title": "The Quiet Harbour", "year": 2026, "genres": "thriller, drama", "score": 7.4, "state": "none", "runtime": 112,
+          "overview": "A lighthouse keeper finds a boat without a crew and starts to doubt his own memory."},
          {"media_type": "movie", "tmdb_id": 102, "title": "Paper Moons", "year": 2026, "genres": "comedy", "score": 6.8, "state": "here"},
          {"media_type": "tv", "tmdb_id": 103, "title": "North Line", "year": 2025, "genres": "crime, thriller", "score": 8.1, "state": "none"},
          {"media_type": "movie", "tmdb_id": 104, "title": "Glass Winter", "year": 2026, "genres": "thriller", "score": 6.9, "state": "requested"}]
@@ -30,6 +31,8 @@ def scopeo(seen: list | None = None) -> Scopeo:
             return httpx.Response(200, json={"rows": MINE})
         if what == "mine":
             return httpx.Response(200, json={"mine": body["tmdb_id"] in (5, 6, 7)})
+        if body["kind"] == "similar":
+            return httpx.Response(200, json={"rows": [FILMS[0], FILMS[3]]})
         words, genre = body.get("words", "").lower(), body.get("genre", "").lower()
         return httpx.Response(200, json={"rows": [f for f in FILMS + MINE if words in f["title"].lower() and genre in f["genres"]][:10] if body["kind"] != "library" else [FILMS[1]]})
     return Scopeo("http://scopeo", "k", httpx.MockTransport(answer))

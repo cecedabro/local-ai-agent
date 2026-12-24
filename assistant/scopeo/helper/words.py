@@ -31,6 +31,8 @@ WORDS = {
     "working": {"nl": "Nog bezig.", "en": "Still working."},
     "my_requests": {"nl": "Kijkt naar je aanvragen", "en": "Looking at your requests"},
     "find_films": {"nl": "Zoekt films en series", "en": "Looking for films and series"},
+    "guess_titles": {"nl": "Zoekt welke film dit kan zijn", "en": "Looking which film this can be"},
+    "similar_films": {"nl": "Zoekt iets wat erop lijkt", "en": "Looking for something like it"},
     "why_slow": {"nl": "Kijkt hoe de download loopt", "en": "Checking the download"},
     "other_copies": {"nl": "Zoekt andere versies", "en": "Looking for other copies"},
     "request_film": {"nl": "Zet een aanvraag klaar", "en": "Preparing a request"},
