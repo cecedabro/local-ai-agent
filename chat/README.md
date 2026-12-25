@@ -59,7 +59,8 @@ websites, and uploaded documents (up to 5 MB). Each source can include a note th
 context. The context bar at the top keeps the active profile under half its budget. Answers with
 web or source lookups display numbered source cards below the response. Web search requires the
 `SEARXNG_URL` setting (points to the private SearXNG instance in the cluster); when empty the web
-tools return an error.
+tools return an error. The Uncensored profile searches and reads only through the VPN (`VPN_SEARXNG_URL`
+and `VPN_PROXY_URL`); when one is empty, that profile can't use the web.
 
 ## How it fits together
 

@@ -387,6 +387,11 @@ tools, so the model must answer. Each tool call shows a phase: `searching` ("Sea
 "x"…", "Searching rivm.nl for "x"…", "Searching the web for "x"…") or `reading` ("Reading
 www.rivm.nl…"); these may repeat, and `writing` may come again after them.
 - Web search goes to SearXNG (`SEARXNG_URL`, setting; empty → the tool answers an error).
+- **Two ways out** (`webroute.py`, chosen by the chat's profile on the server): Uncensored searches with `VPN_SEARXNG_URL` and
+  opens pages, redirects and PubMed through the HTTP proxy `VPN_PROXY_URL`; General and Clear Source go the normal way. Uncensored
+  never falls back: a missing setting or a dead proxy is a tool error. Site names are not looked up at home on that way; addresses
+  that aren't public and names inside the home network are still refused. The browser loads nothing from other sites (CSP) and looks
+  up no names early; a link the person clicks does open from their own connection. Judge: `test_webroute.py`.
 - `open_page` fetches only public http(s) pages on ports 80/443 (every address the host resolves
   to must be public: no private, loopback, link-local, CGNAT/Tailscale or reserved ranges, checked
   again on each of at most 3 redirects), HTML or text only, at most 2 MB read and 6000 characters
