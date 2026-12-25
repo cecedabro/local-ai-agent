@@ -15,6 +15,15 @@ test("the bar only grows and never claims to be done early", () => {
   assert.equal(percent({ ...sw(5), expected_s: 0 }), 0);
 });
 
+test("real progress goes before the estimate", () => {
+  assert.equal(percent(sw(39, { progress: 0.4 })), 40);
+  assert.equal(percent(sw(5, { progress: 1 })), 99);                 // only "ready" is 100
+  assert.equal(percent(sw(20, { progress: null })), 45);             // an older PC service: the estimate
+  assert.equal(label(sw(20, { progress: 0.4, mb: 6349 })), "Loading the uncensored model… 6.2 GB in memory, about 30 s left");
+  assert.match(label(sw(2, { progress: 0.02, mb: 50 })), /model… about 38 s left/);
+  assert.match(label(sw(38, { progress: 0.85, stage: "starting" })), /starting it up/);
+});
+
 test("labels", () => {
   assert.match(label(sw(10)), /about 30 s left/);
   assert.match(label(sw(50)), /almost there/);

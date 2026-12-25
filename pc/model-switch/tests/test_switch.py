@@ -136,6 +136,29 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.a.sent[-1], {"loaded": None, "off": True, "failed": ""})
 
 
+class LoadedMbTest(unittest.TestCase):
+    def test_reads_the_newest_llama_server(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        for pid, name, kb in ((7, "llama-server", 9000 * 1024), (12, "llama-server", 5 * 1024), (30, "bash", 1)):
+            (d / str(pid)).mkdir()
+            (d / str(pid) / "comm").write_text(name + "\n")
+            (d / str(pid) / "status").write_text(f"Name:\t{name}\nRssAnon:\t 1 kB\nRssFile:\t {kb} kB\n")
+        self.assertEqual(mod.Agent(status_url="http://x", token="t", proc=d).loaded_mb(), 5)
+        self.assertIsNone(mod.Agent(status_url="http://x", token="t", proc=d / "none").loaded_mb())
+
+    def test_only_sent_while_loading(self) -> None:
+        a = FakeAgent(Path(tempfile.mkdtemp()))
+        a.loaded_mb = lambda: 1234
+        a.step()
+        self.assertNotIn("mb", a.sent[-1])
+        a.want, a.alias = "uncensored", None
+        a.step()
+        self.assertEqual((a.sent[-1]["mb"], a.loading), (1234, True))
+        a.alias = "uncensored"
+        a.step()
+        self.assertFalse(a.loading)
+
+
 class LoadedTest(unittest.TestCase):
     def test_asks_llama_server_with_its_key(self) -> None:
         class Llama(BaseHTTPRequestHandler):                 # like the real one: /health is open, /v1/models is not

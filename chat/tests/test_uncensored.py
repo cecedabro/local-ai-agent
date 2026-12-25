@@ -13,7 +13,8 @@ from coder.app import create_app
 from fake_gateway import FakeGateway
 
 H = {"X-Coder": "1"}
-READY = {"model": "uncensored", "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": ""}
+READY = {"model": "uncensored", "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": "",
+         "progress": None, "mb": None}
 
 
 @pytest.fixture()

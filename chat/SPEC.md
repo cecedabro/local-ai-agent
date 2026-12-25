@@ -800,11 +800,12 @@ A third profile, `uncensored`, answers with another model: the gateway runs it o
   settings and `/api/model`. Taking the right away also closes the person's existing Uncensored chats for new messages.
 - Requests of this profile (answers and summaries) carry `"model": "uncensored"`; all other profiles send `"coder"`.
   The gateway holds a request until its model is loaded. 503 with type `model_unavailable` → its message is the error.
-- `GET /api/model` → `{model, state, stage, elapsed_s, expected_s, detail}` as in status/SPEC.md §17; `unavailable`
+- `GET /api/model` → `{model, state, stage, elapsed_s, expected_s, detail, progress, mb}` as in status/SPEC.md §17; `unavailable`
   when the gateway can't be reached. `POST /api/model` also asks for the uncensored model.
 - **Loading bar** (`#model-load`, `chat/static/js/model.js`): picking the profile, or sending a message in it, starts
-  loading. Opening an old Uncensored chat only looks. The bar is an estimate from earlier switches: 90 % at the
-  expected time, then ever slower until the model really answers. Polled every second while something moves, else 15 s.
+  loading. Opening an old Uncensored chat only looks. The bar shows `progress` and `mb`, the PC's real loading
+  progress. Without them it is an estimate from earlier switches: 90 % at the expected time, then ever slower.
+  It is only full when the model really answers. Polled every second while something moves, else 15 s.
 - **Look** (`css/matrix.css`, `js/matrix.js`): while the profile is open the chat is a black and green terminal over any
   theme: `canvas.rain` (12 frames/s, fainter once there are messages, none while hidden, a still picture with reduced
   motion), a block cursor, monospace around the answers, not in them. The page is in the dark theme meanwhile and the theme

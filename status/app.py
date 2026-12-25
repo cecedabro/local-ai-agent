@@ -847,6 +847,70 @@ def parse_clients(spec: str) -> dict[str, tuple[str, str]]:
     return out
 
 
+class LoadWatch:
+    """Real loading progress (SPEC §17) from how much of the model file is in the PC's memory. That amount rises
+    unevenly and peaks at a different height every time, so it is not a percentage by itself: it is compared with the
+    last load of the same model ("at 6 GB that one was at 55 % of its time"). When the file is in, the amount drops
+    and the server starts up; that last part has no signal and goes by the last load's time."""
+    DROP, MIN_MB, CAP = 0.6, 1000, 0.97
+
+    def __init__(self) -> None:
+        self.reset(None)
+
+    def reset(self, since: float | None) -> None:
+        self.since = since
+        self.points: list[tuple[float, int]] = []          # (seconds since the switch began, highest MB so far)
+        self.dropped: float | None = None                  # the file is in: seconds since the switch began
+        self.shown = 0.0
+
+    def add(self, since: float, now: float, mb: object) -> None:
+        if since != self.since:
+            self.reset(since)
+        if isinstance(mb, bool) or not isinstance(mb, int) or not 0 <= mb < 10_000_000 or self.dropped is not None:
+            return
+        top = self.points[-1][1] if self.points else 0
+        if top >= self.MIN_MB and mb < top * self.DROP:
+            self.dropped = now - since
+        elif len(self.points) < 600:
+            self.points.append((now - since, max(top, mb)))
+
+    def curve(self, since: float, now: float) -> dict | None:
+        """What to remember of a finished load: [share of the time, MB] pairs and when the file was in."""
+        took = now - since
+        if since != self.since or took <= 0 or len(self.points) < 5 or self.points[-1][1] < self.MIN_MB:
+            return None
+        step = len(self.points) // 60 + 1
+        kept = self.points[::step] + ([self.points[-1]] if (len(self.points) - 1) % step else [])
+        return {"took": round(took, 1), "in": round((self.dropped or self.points[-1][0]) / took, 3),
+                "points": [[round(t / took, 3), mb] for t, mb in kept]}
+
+    def public(self, since: float, now: float, curve: dict | None) -> dict:
+        if since != self.since or not self.points:
+            return {}
+        out: dict = {"mb": self.points[-1][1]}
+        if self.dropped is not None:
+            out["stage"] = "starting"
+        if curve:
+            if self.dropped is not None:
+                rest = max(1.0, (1 - curve["in"]) * curve["took"])
+                share = curve["in"] + (1 - curve["in"]) * min(1.0, (now - since - self.dropped) / rest)
+            else:
+                share = self.lookup(curve, self.points[-1][1])
+            self.shown = max(self.shown, min(share, self.CAP))
+            out["progress"] = round(self.shown, 3)
+        return out
+
+    @staticmethod
+    def lookup(curve: dict, mb: int) -> float:
+        """The share of its time at which the remembered load had this much in memory."""
+        t0, m0 = 0.0, 0
+        for t, m in curve["points"]:
+            if m >= mb:
+                return t0 + (t - t0) * ((mb - m0) / (m - m0) if m > m0 else 1)
+            t0, m0 = t, m
+        return t0
+
+
 class ModelSwitch:
     """Which model llama-server should run (SPEC §17): `coder`, or `uncensored` while someone chats with it.
     The PC's switch service (pc/model-switch) polls agent(); until it has reported once, `coder` runs as if this
@@ -863,6 +927,7 @@ class ModelSwitch:
         self.ready_at: float | None = None                 # uncensored is up since then
         self.used: float | None = None                     # last uncensored request
         self.error, self.error_at = "", None
+        self.watch = LoadWatch()
 
     def fresh(self) -> bool:
         limit = self.FRESH if self.since is None else self.FRESH_SWITCHING     # a restart blocks its polls a while
@@ -948,12 +1013,16 @@ class ModelSwitch:
         if body.get("failed") and self.target == "uncensored":
             print(f"model switch failed: {str(body['failed'])[:200]}", file=sys.stderr)
             self.fail("The uncensored model could not start on the PC.")
+        elif self.since is not None and self.loaded is None and not self.off:
+            self.watch.add(self.since, now, body.get("mb"))
         elif self.since is not None and self.loaded == self.target:
             took = now - self.since
             with self.app.lock:
                 past = (self.app.meta("switch_s") or {})
                 past[self.target] = [*past.get(self.target, []), round(took, 1)][-5:]
                 self.app.set_meta("switch_s", past)
+                if curve := self.watch.curve(self.since, now):
+                    self.app.set_meta("switch_curve", {**(self.app.meta("switch_curve") or {}), self.target: curve})
                 self.app.db.commit()
             self.since = None
             if self.target == "uncensored":
@@ -968,11 +1037,16 @@ class ModelSwitch:
 
     def public(self, running: bool) -> dict:
         now = self.app.clock()
-        out = {"model": self.target, "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": ""}
+        out = {"model": self.target, "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": "",
+               "progress": None, "mb": None}
         refused = self.refusal()
         if self.since is not None:
             out.update(state="switching", stage="stopping" if self.loaded else "loading",
                        elapsed_s=round(now - self.since), expected_s=self.expected(self.target))
+            if not self.loaded:
+                with self.app.lock:
+                    curve = (self.app.meta("switch_curve") or {}).get(self.target)
+                out.update(self.watch.public(self.since, now, curve))
         elif self.wanted is not None and self.target == "coder" and not refused:
             out.update(state="waiting", detail="Waiting for the current answer to finish.")
         elif self.target == "coder" and refused:

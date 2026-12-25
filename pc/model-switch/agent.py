@@ -29,11 +29,13 @@ class Agent:
                  llama_key: str = "",
                  swap_cmd: list[str] | None = None, choice: Path = Path("/run/ai-model/override.env"),
                  off_files: tuple[Path, ...] = (Path("/var/lib/ai/hold"), Path("/run/ai/paused"), Path("/run/ai/gpu-gate")),
-                 load_timeout: float = 300, clock: Callable[[], float] = time.monotonic) -> None:
+                 proc: Path = Path("/proc"), load_timeout: float = 300, clock: Callable[[], float] = time.monotonic) -> None:
         self.status_url, self.token, self.llama_url = status_url.rstrip("/"), token, llama_url.rstrip("/")
         self.llama_key = llama_key
         self.swap_cmd = swap_cmd or ["sudo", "-n", "/usr/local/sbin/ai-model-swap"]
         self.choice, self.off_files, self.load_timeout, self.clock = choice, off_files, load_timeout, clock
+        self.proc = proc
+        self.loading = False                   # a model is being loaded: poll faster, the loading bar follows it
         self.failed = ""                       # why the last switch failed; sent until the service says "coder"
         self.loading_since: float | None = None
         self.next_beat = 0.0
@@ -57,6 +59,23 @@ class Agent:
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return None
         return name if name in MODELS else None
+
+    def loaded_mb(self) -> int | None:
+        """How much of the model file llama-server has in memory (RssFile): readable without root, grows while it loads."""
+        pids = []
+        for comm in self.proc.glob("[0-9]*/comm"):
+            try:
+                if comm.read_text().strip() == "llama-server":
+                    pids.append(int(comm.parent.name))
+            except (OSError, ValueError):
+                continue
+        try:
+            for line in (self.proc / str(max(pids)) / "status").read_text().splitlines() if pids else []:
+                if line.startswith("RssFile:"):
+                    return int(line.split()[1]) // 1024
+        except (OSError, ValueError, IndexError):
+            pass
+        return None
 
     def swap(self, verb: str) -> str:
         """Run the helper; "" when it worked, else why not."""
@@ -88,7 +107,11 @@ class Agent:
             if self.clock() - self.loading_since > self.load_timeout:
                 self.fail(f"the model was not ready after {self.load_timeout:.0f} s")
                 loaded = None
-        out = self.report({"loaded": None if off else loaded, "off": off, "failed": self.failed})
+        body = {"loaded": None if off else loaded, "off": off, "failed": self.failed}
+        self.loading = loaded is None and not off
+        if self.loading:
+            body["mb"] = self.loaded_mb()
+        out = self.report(body)
         if out is None or out.get("want") not in MODELS:
             return                                   # service away: leave the PC as it is
         want = out["want"]
@@ -97,6 +120,7 @@ class Agent:
         if want != self.selected() and not (want == "uncensored" and self.failed):
             log(f"switching to {want}")
             err = self.swap(want)
+            self.loading = True
             self.loading_since = None
             if err and want == "uncensored":
                 self.fail(err)
@@ -122,7 +146,7 @@ def main() -> None:
     log(f"model switch: asking {agent.status_url} every {poll:g} s")
     while True:
         agent.step()
-        time.sleep(poll)
+        time.sleep(min(poll, 1) if agent.loading else poll)
 
 
 if __name__ == "__main__":
