@@ -4,8 +4,8 @@ Newest first. This file starts on 2026-12-25; for earlier changes see `git log -
 
 ## 2026-12-25
 - **A browser that Dewdrop can use** (SPEC §21): it opens sites, searches and clicks while you watch, and you take over to log in. New sites and
-  everything that could change something are asked first. For General and Uncensored, apart from each other. Needs the right `browser` and the
-  service in [`browser/`](../browser/README.md); until that runs nothing changes.
+  everything that could change something are asked first. For General and Uncensored, apart from each other. Needs the right `browser`. The
+  service is in [`browser/`](../browser/README.md).
 - **A web page can no longer trick the model into sending your chat away.** It opens only links you typed, search results and the
   profile's own sites (`coder/openable.py`, SPEC §12.3).
 - Opens more: PDFs, news feeds, CSV and JSON, and PubMed articles. When a page can't be read, the answer knows why.

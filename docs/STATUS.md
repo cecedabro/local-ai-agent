@@ -13,6 +13,7 @@ A snapshot of the project, updated by hand. Last update: 2026-12-25. For how the
 | Agent loop | `agent-queue` + `agent-loop` in `devbox-0`, OpenCode; one task per fresh session, judged by tests |
 | Dewdrop | Public at dewdrop.cedricschippers.dev, by invite link only. Profiles General, Clear Source and Uncensored (a separate right); web search, PubMed, files in and out |
 | Dewdrop's privacy | Everything people write is encrypted in the database, with a key per account. Optional passkey lock: stored chats then need the person's passkey and the server's key together ([ENCRYPTION.md](../chat/ENCRYPTION.md)). Uncensored uses the web through the VPN or not at all |
+| Dewdrop's browser | Chromium that the model uses and you take over to log in ([README](../browser/README.md)). For who has the right `browser`; General goes out from home, Uncensored through the VPN |
 | Clear Source | v3 research flow (plan → search → read one by one → second round → write → check), MeSH, study types, Dutch default sources |
 | Homelab assistant | Terminal, looking tools, changes after a button, and a film helper in Scopeo ([assistant/README.md](../assistant/README.md)) |
 
@@ -21,7 +22,6 @@ A snapshot of the project, updated by hand. Last update: 2026-12-25. For how the
 | What | Next step |
 |---|---|
 | Encrypted connection from the gateway to the PC, and no crash dumps, swap or prompt cache of the model on the PC | Install on the PC ([pc/tls-front](../pc/tls-front/README.md)); restarts the model server once |
-| Dewdrop's browser: the model uses sites, you take over to log in ([README](../browser/README.md)) | Two pods in the homelab repo, a key in OpenBao and the VPN's network rule; then the right `browser` per person |
 | The passkey lock | Each person switches it on in Settings. Not tried in Safari or on an iPhone yet |
 
 ## Known issues
