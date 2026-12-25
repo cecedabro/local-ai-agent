@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import vault
 from .auth import hash_password
 
 
@@ -157,7 +158,24 @@ CREATE TABLE IF NOT EXISTS sources (
     enabled  INTEGER NOT NULL DEFAULT 1,
     created  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS account_keys (
+    username TEXT PRIMARY KEY REFERENCES users(username),
+    holder   TEXT NOT NULL DEFAULT 'server',
+    wrapped  BLOB NOT NULL,
+    created  TEXT NOT NULL
+);
 """
+
+# What people write, per table: (table, id column, encrypted columns). Everything else stays readable (ENCRYPTION.md).
+SEALED = (
+    ("chats", "id", ("title",)),
+    ("messages", "id", ("content", "sources", "trail", "verify", "thinking")),
+    ("files", "id", ("name", "content", "text")),
+    ("folders", "id", ("name",)),
+    ("profile_settings", "profile", ("instructions",)),
+    ("sources", "id", ("title", "domain", "note", "filters", "content")),
+)
 
 
 def _now_iso() -> str:
@@ -165,7 +183,8 @@ def _now_iso() -> str:
 
 
 class DB:
-    def __init__(self, data_dir: str) -> None:
+    def __init__(self, data_dir: str, vault_key: str = "") -> None:
+        self._vault = vault.Vault(vault_key) if vault_key else None     # None: nothing is encrypted
         self._lock = threading.RLock()
         self._path = Path(data_dir)
         self._path.mkdir(parents=True, exist_ok=True)
@@ -184,6 +203,7 @@ class DB:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("PRAGMA secure_delete=ON")       # deleted text is overwritten, not only unlinked
             conn.row_factory = sqlite3.Row
             self._local.conn = conn
         return conn
@@ -232,7 +252,142 @@ class DB:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
             if "device_id" not in cols:      # SPEC §18: NULL = a session from before the gate
                 conn.execute("ALTER TABLE sessions ADD COLUMN device_id INTEGER DEFAULT NULL")
+            self._check_keys(conn)
             conn.commit()
+
+    # ── Encryption (chat/ENCRYPTION.md) ──────────────────────────────────
+    def _check_keys(self, conn: sqlite3.Connection) -> None:
+        """At start: every account has a key and VAULT_KEY opens it. Refuse to run otherwise, before anything is written."""
+        rows = conn.execute("SELECT username, wrapped FROM account_keys").fetchall()
+        if self._vault is None:
+            if rows:
+                raise vault.VaultError("this database is encrypted: set VAULT_KEY")
+            return
+        for r in rows:
+            try:
+                self._vault.unwrap(r["username"], r["wrapped"])
+            except vault.VaultError:
+                raise vault.VaultError("VAULT_KEY is not the key this database was encrypted with") from None
+        for r in conn.execute("SELECT username FROM users WHERE username NOT IN (SELECT username FROM account_keys)").fetchall():
+            self._make_key(conn, r["username"])
+
+    def _make_key(self, conn: sqlite3.Connection, username: str) -> None:
+        """A new account gets its own key, in the same transaction as the account itself."""
+        if self._vault is not None:
+            conn.execute("INSERT INTO account_keys (username, wrapped, created) VALUES (?, ?, ?)",
+                         (username, self._vault.new_wrapped_key(username), _now_iso()))
+
+    def _key(self, conn: sqlite3.Connection, username: str) -> bytes:
+        # read every time, never kept: another process may have deleted the account and made it again
+        row = conn.execute("SELECT wrapped FROM account_keys WHERE username = ?", (username,)).fetchone()
+        if row is None or self._vault is None:
+            raise vault.VaultError("this account has no key")
+        return self._vault.unwrap(username, row["wrapped"])
+
+    @staticmethod
+    def _scope(table: str, row: Any, chat_id: Any = None) -> str:
+        return {"chats": f"chat:{row}", "messages": f"chat:{chat_id}", "files": f"file:{row}"}.get(table, "account")
+
+    def _seal(self, conn: sqlite3.Connection, username: str, table: str, row: Any, values: dict[str, Any],
+              chat_id: Any = None) -> dict[str, Any]:
+        """`values` (column -> text) ready to store."""
+        if self._vault is None:
+            return values
+        key, scope = self._key(conn, username), self._scope(table, row, chat_id)
+        return {c: vault.seal(key, username, scope, f"{table}.{c}", row, v) for c, v in values.items()}
+
+    def _open(self, conn: sqlite3.Connection, username: str, table: str, row: dict[str, Any], id_col: str = "id",
+              key: bytes | None = None) -> dict[str, Any]:
+        """A row as a dict, with its encrypted columns readable."""
+        d = dict(row)
+        if self._vault is None:
+            return d
+        for c in next(cols for t, _, cols in SEALED if t == table):
+            if vault.is_sealed(d.get(c)):
+                key = key or self._key(conn, username)
+                d[c] = vault.unseal(key, username, self._scope(table, d[id_col], d.get("chat_id")), f"{table}.{c}", d[id_col], d[c])
+        return d
+
+    def _store(self, conn: sqlite3.Connection, username: str, table: str, row: Any, values: dict[str, Any],
+               chat_id: Any = None) -> None:
+        """Fill the text columns of a row just inserted without them: the encryption needs the row's id."""
+        try:
+            v = self._seal(conn, username, table, row, values, chat_id)
+            conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in v)} WHERE id = ?", (*v.values(), row))
+        except BaseException:
+            conn.rollback()                                # never leave the empty row behind
+            raise
+
+    @staticmethod
+    def _owner(conn: sqlite3.Connection, chat_id: int) -> str:
+        row = conn.execute("SELECT username FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if row is None:
+            raise sqlite3.IntegrityError("no such chat")
+        return row["username"]
+
+    def vault_status(self) -> dict[str, dict[str, int]]:
+        """Per table: how many text values are encrypted and how many are not. Counts only."""
+        out = {}
+        with self._lock:
+            conn = self._connect()
+            for table, _, cols in SEALED:
+                n = {"encrypted": 0, "readable": 0}
+                for c in cols:
+                    r = conn.execute(f"SELECT COUNT({c}) AS n, COALESCE(SUM(substr(CAST({c} AS BLOB), 1, 4) = X'6476313A'), 0) AS e "
+                                     f"FROM {table}").fetchone()
+                    n["encrypted"] += r["e"]
+                    n["readable"] += r["n"] - r["e"]
+                out[table] = n
+        return out
+
+    def vault_convert(self, encrypt: bool) -> int:
+        """Encrypt every readable value (or, to undo, decrypt every encrypted one). One transaction: all or nothing, and
+        each value is opened again and compared before it replaces the old one. Returns how many values changed."""
+        if self._vault is None:
+            raise vault.VaultError("set VAULT_KEY first")
+        changed = 0
+        with self._lock:
+            conn = self._connect()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for table, id_col, cols in SEALED:
+                    own = ("t.username, NULL AS chat_id FROM %s t" if table != "messages"
+                           else "c.username, t.chat_id FROM %s t JOIN chats c ON c.id = t.chat_id") % table
+                    ids = conn.execute(f"SELECT t.{id_col} AS row, {own}").fetchall()
+                    for i in ids:
+                        user, row, scope = i["username"], i["row"], self._scope(table, i["row"], i["chat_id"])
+                        key, where = self._key(conn, user), f"{id_col} = ? AND username = ?" if table != "messages" else f"{id_col} = ? AND chat_id = ?"
+                        args = (row, user if table != "messages" else i["chat_id"])
+                        old = conn.execute(f"SELECT {', '.join(cols)} FROM {table} WHERE {where}", args).fetchone()
+                        new = {}
+                        for c in cols:
+                            place, v = f"{table}.{c}", old[c]
+                            try:
+                                plain, sealed = vault.unseal(key, user, scope, place, row, v), vault.is_sealed(v)
+                            except vault.VaultError:
+                                if not encrypt:
+                                    raise
+                                plain, sealed = v, False          # someone typed "dv1:" themselves, before encryption
+                            if v is None or sealed == encrypt:
+                                continue
+                            new[c] = vault.seal(key, user, scope, place, row, plain) if encrypt else plain
+                            if encrypt and vault.unseal(key, user, scope, place, row, new[c]) != v:
+                                raise vault.VaultError("a value did not come back the same")
+                        if new:
+                            conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in new)} WHERE {where}", (*new.values(), *args))
+                            changed += len(new)
+                if not encrypt:
+                    conn.execute("DELETE FROM account_keys")
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            conn.execute("VACUUM")                                     # no old text left in free pages
+            for _ in range(20):                                        # nor in the write-ahead log (a reader can hold it)
+                if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0:
+                    return changed
+                time.sleep(0.25)
+        raise vault.VaultError("done, but the write-ahead log is still in use: restart Dewdrop to clear it")
 
     def create_user(self, username: str, pw_hash: str, rights: list[str]) -> None:
         with self._lock:
@@ -241,6 +396,7 @@ class DB:
                 "INSERT INTO users (username, pw_hash, rights, created) VALUES (?, ?, ?, ?)",
                 (username, pw_hash, ",".join(sorted(rights)), _now_iso()),
             )
+            self._make_key(conn, username)
             conn.commit()
 
     def user_count(self) -> int:
@@ -259,6 +415,7 @@ class DB:
                     "INSERT INTO users (username, pw_hash, rights, created) VALUES (?, ?, ?, ?)",
                     (username, hash_password(password), "admin", _now_iso()),
                 )
+                self._make_key(conn, username)
                 conn.commit()
 
     def get_user(self, username: str) -> dict[str, Any] | None:
@@ -360,8 +517,9 @@ class DB:
             conn = self._connect()
             cur = conn.execute(
                 "INSERT INTO chats (username, title, profile, created, updated) VALUES (?, ?, ?, ?, ?)",
-                (username, "New chat", profile, now, now),
+                (username, "", profile, now, now),
             )
+            self._store(conn, username, "chats", cur.lastrowid, {"title": "New chat"})
             conn.commit()
             return {"id": cur.lastrowid, "title": "New chat", "profile": profile, "updated": now}
 
@@ -373,7 +531,7 @@ class DB:
             ).fetchone()
             if row is None:
                 return None
-            return dict(row)
+            return self._open(conn, username, "chats", row)
 
     def list_chats(self, username: str) -> list[dict[str, Any]]:
         with self._lock:
@@ -382,7 +540,8 @@ class DB:
                 "SELECT id, title, profile, updated, folder_id FROM chats WHERE username = ? ORDER BY updated DESC",
                 (username,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            key = self._key(conn, username) if rows and self._vault else None
+            return [self._open(conn, username, "chats", r, key=key) for r in rows]
 
     def update_chat_title(self, chat_id: int, username: str, title: str) -> dict[str, Any] | None:
         now = _now_iso()
@@ -390,7 +549,7 @@ class DB:
             conn = self._connect()
             cur = conn.execute(
                 "UPDATE chats SET title = ?, updated = ? WHERE id = ? AND username = ?",
-                (title, now, chat_id, username),
+                (self._seal(conn, username, "chats", chat_id, {"title": title})["title"], now, chat_id, username),
             )
             if cur.rowcount == 0:
                 conn.rollback()
@@ -413,12 +572,12 @@ class DB:
         with self._lock:
             conn = self._connect()
             cur = conn.execute(
-                "INSERT INTO messages (chat_id, role, content, created, tokens, tps, stopped, sources, trail, verify, thinking, thought_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (chat_id, role, content, now, tokens, tps, 1 if stopped else 0,
-                 json.dumps(sources or []), json.dumps(trail or []),
-                 json.dumps(verify) if verify is not None else None,
-                 thinking or "", thought_s),
+                "INSERT INTO messages (chat_id, role, content, created, tokens, tps, stopped, thought_s) VALUES (?, ?, '', ?, ?, ?, ?, ?)",
+                (chat_id, role, now, tokens, tps, 1 if stopped else 0, thought_s),
             )
+            self._store(conn, self._owner(conn, chat_id), "messages", cur.lastrowid, {
+                "content": content, "sources": json.dumps(sources or []), "trail": json.dumps(trail or []),
+                "verify": json.dumps(verify) if verify is not None else None, "thinking": thinking or ""}, chat_id)
             conn.commit()
             return cur.lastrowid
 
@@ -442,9 +601,11 @@ class DB:
             ).fetchall()
             # Group by message id
             msgs: dict[int, dict[str, Any]] = {}
+            key = self._key(conn, username) if rows and self._vault else None
             for r in rows:
                 mid = r["id"]
                 if mid not in msgs:
+                    r = self._open(conn, username, "messages", r, key=key)
                     msgs[mid] = {
                         "id": mid,
                         "role": r["role"],
@@ -463,7 +624,7 @@ class DB:
                 if r["file_id"] is not None:
                     msgs[mid]["files"].append({
                         "id": r["file_id"],
-                        "name": r["file_name"],
+                        "name": self._open(conn, username, "files", {"id": r["file_id"], "name": r["file_name"]}, key=key)["name"],
                         "size": r["file_size"],
                         "kind": r["file_kind"],
                     })
@@ -473,12 +634,15 @@ class DB:
         with self._lock:
             conn = self._connect()
             rows = conn.execute(
-                """SELECT m.role, m.content
+                """SELECT m.id, m.chat_id, m.role, m.content
                    FROM messages m
                    WHERE m.chat_id = ?
                     ORDER BY m.created, m.id""",
                  (chat_id,),
             ).fetchall()
+            owner = self._owner(conn, chat_id) if rows else ""
+            key = self._key(conn, owner) if rows and self._vault else None
+            rows = [self._open(conn, owner, "messages", r, key=key) for r in rows]
             return [{"role": r["role"], "content": r["content"]} for r in rows]
 
     def add_file(self, username: str, name: str, size: int, content: bytes,
@@ -487,9 +651,10 @@ class DB:
         with self._lock:
             conn = self._connect()
             cur = conn.execute(
-                "INSERT INTO files (username, name, size, content, created, kind, text, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (username, name, size, content, now, kind, text, int(made)),
+                "INSERT INTO files (username, name, size, content, created, kind, text, made) VALUES (?, '', ?, X'', ?, ?, NULL, ?)",
+                (username, size, now, kind, int(made)),
             )
+            self._store(conn, username, "files", cur.lastrowid, {"name": name, "content": content, "text": text})
             conn.commit()
             return cur.lastrowid
 
@@ -504,23 +669,24 @@ class DB:
                 row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
             if row is None:
                 return None
-            return dict(row)
+            return self._open(conn, row["username"], "files", row)
 
     def get_file_content(self, file_id: int) -> bytes | None:
         with self._lock:
             conn = self._connect()
-            row = conn.execute("SELECT content FROM files WHERE id = ?", (file_id,)).fetchone()
+            row = conn.execute("SELECT id, username, content FROM files WHERE id = ?", (file_id,)).fetchone()
             if row is None:
                 return None
-            return row["content"]
+            return self._open(conn, row["username"], "files", row)["content"]
 
     def get_file_text(self, file_id: int) -> str | None:
         """The text read from a file (SPEC §16.1): its `text`, or for older rows its content decoded (UTF-8, replace)."""
         with self._lock:
             conn = self._connect()
-            row = conn.execute("SELECT text, content FROM files WHERE id = ?", (file_id,)).fetchone()
+            row = conn.execute("SELECT id, username, text, content FROM files WHERE id = ?", (file_id,)).fetchone()
             if row is None:
                 return None
+            row = self._open(conn, row["username"], "files", row)
             if row["text"] is not None:
                 return row["text"]
             return bytes(row["content"]).decode("utf-8", "replace")
@@ -534,7 +700,7 @@ class DB:
                 (message_id, username)).fetchone()
             if row is None:
                 return None
-            d = dict(row)
+            d = self._open(conn, username, "messages", row)
             d["sources"] = json.loads(d.get("sources") or "[]")
             return d
 
@@ -605,6 +771,7 @@ class DB:
                 rights = conn.execute("SELECT rights FROM invites WHERE token_hash = ?", (token_hash,)).fetchone()["rights"]
                 conn.execute("INSERT INTO users (username, pw_hash, rights, created, last_login) VALUES (?, ?, ?, ?, ?)",
                              (username, pw_hash, rights, _now_iso(), _now_iso()))
+                self._make_key(conn, username)
                 conn.commit()
                 return rights.split(",")
             except Exception:
@@ -650,6 +817,7 @@ class DB:
             conn.execute("DELETE FROM folders WHERE username = ?", (username,))
             conn.execute("DELETE FROM profile_settings WHERE username = ?", (username,))
             conn.execute("DELETE FROM sources WHERE username = ?", (username,))
+            conn.execute("DELETE FROM account_keys WHERE username = ?", (username,))
             conn.execute("DELETE FROM users WHERE username = ?", (username,))
             conn.commit()
 
@@ -675,9 +843,11 @@ class DB:
         with self._lock:
             conn = self._connect()
             cur = conn.execute(
-                "INSERT INTO messages (chat_id, role, content, created, tokens, tps) VALUES (?, ?, ?, ?, NULL, NULL)",
-                (chat_id, role, content, created),
+                "INSERT INTO messages (chat_id, role, content, created, tokens, tps) VALUES (?, ?, '', ?, NULL, NULL)",
+                (chat_id, role, created),
             )
+            self._store(conn, self._owner(conn, chat_id), "messages", cur.lastrowid,
+                        {"content": content, "sources": "[]", "trail": "[]", "thinking": ""}, chat_id)
             conn.commit()
             return cur.lastrowid
 
@@ -783,8 +953,9 @@ class DB:
             conn = self._connect()
             cur = conn.execute(
                 "INSERT INTO folders (username, name, created) VALUES (?, ?, ?)",
-                (username, name, now),
+                (username, "", now),
             )
+            self._store(conn, username, "folders", cur.lastrowid, {"name": name})
             conn.commit()
             return {"id": cur.lastrowid, "name": name, "created": now}
 
@@ -792,10 +963,10 @@ class DB:
         with self._lock:
             conn = self._connect()
             rows = conn.execute(
-                "SELECT id, name, created FROM folders WHERE username = ? ORDER BY name COLLATE NOCASE, id",
+                "SELECT id, name, created FROM folders WHERE username = ? ORDER BY id",
                 (username,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            return sorted((self._open(conn, username, "folders", r) for r in rows), key=lambda f: (f["name"].lower(), f["id"]))
 
     def get_folder(self, folder_id: int, username: str) -> dict[str, Any] | None:
         with self._lock:
@@ -806,14 +977,14 @@ class DB:
             ).fetchone()
             if row is None:
                 return None
-            return dict(row)
+            return self._open(conn, username, "folders", row)
 
     def rename_folder(self, folder_id: int, username: str, name: str) -> bool:
         with self._lock:
             conn = self._connect()
             cur = conn.execute(
                 "UPDATE folders SET name = ? WHERE id = ? AND username = ?",
-                (name, folder_id, username),
+                (self._seal(conn, username, "folders", folder_id, {"name": name})["name"], folder_id, username),
             )
             conn.commit()
             return cur.rowcount > 0
@@ -870,7 +1041,7 @@ class DB:
             ).fetchone()
             if row is None:
                 return {"instructions": "", "web": True, "seeded": False}
-            d = dict(row)
+            d = self._open(conn, username, "profile_settings", row, "profile")
             return {"instructions": d["instructions"], "web": bool(d["web"]), "seeded": bool(d["seeded"])}
 
     def set_profile_settings(self, username: str, profile: str, **fields: Any) -> None:
@@ -883,13 +1054,15 @@ class DB:
             if row is None:
                 current = {"instructions": "", "web": True, "seeded": False}
             else:
+                row = self._open(conn, username, "profile_settings", row, "profile")
                 current = {"instructions": row["instructions"], "web": bool(row["web"]), "seeded": int(row["seeded"])}
             for k in ("instructions", "web", "seeded"):
                 if k in fields:
                     current[k] = fields[k]
             conn.execute(
                 "INSERT OR REPLACE INTO profile_settings (username, profile, instructions, web, seeded) VALUES (?, ?, ?, ?, ?)",
-                (username, profile, current["instructions"], 1 if current["web"] else 0, int(current["seeded"])),
+                (username, profile, self._seal(conn, username, "profile_settings", profile,
+                                               {"instructions": current["instructions"]})["instructions"], 1 if current["web"] else 0, int(current["seeded"])),
             )
             conn.commit()
 
@@ -912,9 +1085,11 @@ class DB:
             conn = self._connect()
             cur = conn.execute(
                 "INSERT INTO sources (username, profile, kind, title, domain, note, filters, content, enabled, created) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
-                (username, profile, kind, title, domain, note, filters, content, now),
+                "VALUES (?, ?, ?, '', '', '', '{}', '', 1, ?)",
+                (username, profile, kind, now),
             )
+            self._store(conn, username, "sources", cur.lastrowid,
+                        {"title": title, "domain": domain, "note": note, "filters": filters, "content": content})
             conn.commit()
             return self.get_source(cur.lastrowid, username)  # type: ignore[return-value]
 
@@ -926,8 +1101,9 @@ class DB:
                 (username, profile),
             ).fetchall()
             out = []
+            key = self._key(conn, username) if rows and self._vault else None
             for r in rows:
-                d = dict(r)
+                d = self._open(conn, username, "sources", r, key=key)
                 d["filters"] = json.loads(d["filters"])
                 d["enabled"] = bool(d["enabled"])
                 out.append(d)
@@ -942,34 +1118,25 @@ class DB:
             ).fetchone()
             if row is None:
                 return None
-            d = dict(row)
+            d = self._open(conn, username, "sources", row)
             d["filters"] = json.loads(d["filters"])
             d["enabled"] = bool(d["enabled"])
             return d
 
     def update_source(self, source_id: int, username: str, **fields: Any) -> bool:
         known = {"title", "note", "enabled", "filters", "content"}
-        set_parts = []
-        vals = []
-        for k, v in fields.items():
-            if k == "enabled":
-                set_parts.append("enabled = ?")
-                vals.append(1 if v else 0)
-            elif k == "filters":
-                set_parts.append("filters = ?")
-                vals.append(json.dumps(v))
-            elif k in known:
-                set_parts.append(f"{k} = ?")
-                vals.append(v)
-        if not set_parts:
+        plain = {k: json.dumps(v) if k == "filters" else v for k, v in fields.items() if k in known - {"enabled"}}
+        rest = {"enabled": 1 if fields["enabled"] else 0} if "enabled" in fields else {}
+        if not plain and not rest:
             return False
-        vals.append(source_id)
-        vals.append(username)
         with self._lock:
             conn = self._connect()
+            if self._vault is not None and self.get_source(source_id, username) is None:
+                return False
+            vals = {**(self._seal(conn, username, "sources", source_id, plain) if plain else {}), **rest}
             cur = conn.execute(
-                f"UPDATE sources SET {', '.join(set_parts)} WHERE id = ? AND username = ?",
-                tuple(vals),
+                f"UPDATE sources SET {', '.join(f'{c} = ?' for c in vals)} WHERE id = ? AND username = ?",
+                (*vals.values(), source_id, username),
             )
             conn.commit()
             return cur.rowcount > 0
