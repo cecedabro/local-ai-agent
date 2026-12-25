@@ -35,7 +35,7 @@ factory; one process, async throughout.
 
 | Table | Holds |
 |---|---|
-| `users` | username, argon2 hash, rights (`chat`, `evidence`, `uncensored`, `admin`), theme, app icon, created, last login |
+| `users` | username, argon2 hash, rights (`chat`, `evidence`, `uncensored`, `browser`, `admin`), theme, app icon, created, last login |
 | `sessions` | hashed session id → user, expiry |
 | `invites` | hashed token, rights, note, expiry, used by |
 | `login_failures` | rate-limit window per user and per client address |
@@ -47,6 +47,7 @@ factory; one process, async throughout.
 | `profile_settings` | per user and profile: extra instructions, web on/off, defaults seeded |
 | `sources` | per user and profile: PubMed (with filters), websites (domain, note), documents (extracted text), enabled |
 | `account_keys`, `locks` | the account's key, encrypted with the master key; with the lock on also the boxes that a passkey or recovery code opens |
+| `browser_sites`, `browser_logins` | per user and way out (home, VPN): sites the model may use, and the browser's logins; encrypted |
 | `devices`, `device_links` | browsers that may see the site, and one-time links for a new one |
 
 Text that people write is stored encrypted (`db.SEALED` lists the columns). Names, dates, sizes and token counts are not.
@@ -66,6 +67,7 @@ Everything is per user: every query that reads a chat, message, file or source c
 | Profiles | `GET/PATCH /api/profiles/<p>`, `POST /api/profiles/<p>/sources`, `PATCH/DELETE …/sources/<id>`, `POST …/documents`, `POST …/defaults` |
 | Lock | `GET /api/lock`, `POST /api/lock/open`, `…/on`, `…/off`, `…/add` |
 | Model | `GET/POST /api/model` (which model is loaded; ask for `uncensored`) |
+| Browser | `GET /api/browser/now`, `…/frame`, `POST /api/browser/open`, `…/save`, `…/close`, `…/size`, `…/control`, `…/input`, `…/answer`, `…/forget` |
 | Admin | `GET/POST /api/invites`, `DELETE /api/invites/<id>`, `POST /api/invites/accept`, `GET /api/users`, `DELETE /api/users/<name>` |
 
 ### The answer stream
@@ -78,6 +80,8 @@ Everything is per user: every query that reads a chat, message, file or source c
 | `thinking` `{text}` | reasoning text (Think mode), shown folded |
 | `trail` `{step}` | a plan, search, opened page or read source (the research trail) |
 | `delta` `{text}` | answer text |
+| `ask` `{id, kind, …}`, `asked` `{id, yes}` | the browser needs your yes; answered (SPEC §21) |
+| `browser` `{open, way}` | the model uses the browser |
 | `verify` `{report}` | Clear Source's check |
 | `file` `{id, name, size, kind}` | a file the model made |
 | `done` | message id, tokens, speed, context use, title, sources, trail, verify, files |

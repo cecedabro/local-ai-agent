@@ -12,7 +12,7 @@ import json
 import time
 from typing import Any, AsyncIterator, Callable
 
-from . import context, files, gateway, openable, profiles, research, tools, webroute
+from . import browse, context, files, gateway, openable, profiles, research, tools, webroute
 
 MAX_ROUNDS = 4
 
@@ -98,7 +98,8 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                      clock: Callable[[], float] = time.monotonic,
                      stop: asyncio.Event | None = None,
                      run_tool: Callable = tools.run_tool,
-                     model_state: Callable = gateway.model_state) -> AsyncIterator[str]:
+                     model_state: Callable = gateway.model_state,
+                     browser: Callable | None = None) -> AsyncIterator[str]:
     """Yield the SSE text of one answer. The user's message is already stored.
 
     Implements tool rounds (up to MAX_ROUNDS=4) per SPEC §12.3, with:
@@ -141,6 +142,10 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     rounds = 0
     web = webroute.for_profile(chat["profile"], settings)          # Uncensored: through the VPN or not at all
     may_open = openable.for_chat(db, chat, cfg)                    # only addresses the user or a search gave
+    surf = browser(may_open, stop) if browser and cfg.get("web") else None      # SPEC §21, only for who has the right
+    if surf:
+        specs = specs + browse.SPECS
+    views: list[int] = []                                          # which messages are pages of the browser
     text = ""
     count = 0
     t0 = None
@@ -156,7 +161,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         while True:
             start = clock()
             waited = False
-            offer = specs if specs and rounds < MAX_ROUNDS else None
+            offer = specs if specs and rounds < (browse.ROUNDS if surf and surf.used else MAX_ROUNDS) else None
 
             # Busy retry loop
             while True:
@@ -271,6 +276,21 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                             yield sse("file", made_file)
                         messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
                         continue
+                    if surf and name in browse.NAMES:
+                        result = ""
+                        async for x in surf.run(name, arguments):
+                            if isinstance(x, str):
+                                yield x
+                            else:
+                                result = x[1]
+                        shown = "reading"
+                        if surf.step:
+                            trail.append(surf.step)
+                            yield sse("trail", {"step": surf.step})
+                        views.append(len(messages))
+                        messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
+                        browse.shorten(messages, views)
+                        continue
                     ph, label = tools.describe(name, arguments)
                     yield sse("phase", {"phase": ph, "label": label})
                     shown = ph
@@ -332,6 +352,8 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         except Exception:
             pass
         await web.client.aclose()
+        if surf:
+            await surf.end()
 
     # Step 5
     tokens = usage["completion_tokens"] if usage else count

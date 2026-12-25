@@ -21,6 +21,7 @@ A snapshot of the project, updated by hand. Last update: 2026-12-25. For how the
 | What | Next step |
 |---|---|
 | Encrypted connection from the gateway to the PC, and no crash dumps, swap or prompt cache of the model on the PC | Install on the PC ([pc/tls-front](../pc/tls-front/README.md)); restarts the model server once |
+| Dewdrop's browser: the model uses sites, you take over to log in ([README](../browser/README.md)) | Two pods in the homelab repo, a key in OpenBao and the VPN's network rule; then the right `browser` per person |
 | The passkey lock | Each person switches it on in Settings. Not tried in Safari or on an iPhone yet |
 
 ## Known issues
@@ -28,7 +29,8 @@ A snapshot of the project, updated by hand. Last update: 2026-12-25. For how the
 - **Wikipedia refuses Dewdrop's page reader** (403, "respect our robot policy"). The right way is Wikipedia's own API with an honest
   name and a contact address; which address is the owner's choice.
 - **Some sites stay closed**: sites that check for robots (Stack Overflow, NHG, GGZ), that need a real browser (Reddit) or that ask about cookies first
-  (Tweakers, de Volkskrant). Dewdrop says which of these it is and does not go around it.
+  (Tweakers, de Volkskrant). The browser helps with cookie questions, not with robot checks: Reddit showed one, and Marktplaats refuses for a
+  while after many visits shortly after each other (2026-12-25), so the browser takes its time and stops when a site says no. Dewdrop says which of these it is and does not go around it.
 - **The off-site backup keeps old versions for ever**, also of the time before encryption. They are encrypted by the backup
   itself. A rule in the bucket can delete them after some days; that is the owner's decision.
 - **Clear Source is slow while an agent loop runs.** Every one of its ~10 model calls queues behind the agent's
@@ -40,10 +42,9 @@ A snapshot of the project, updated by hand. Last update: 2026-12-25. For how the
 
 ## Next
 
-1. The two items above that wait for the owner.
-2. A read-only browser for sites with a login (asked for 2026-12-24, comes later).
-3. Language switch NL / EN for the whole app.
-4. Faster Clear Source under load (batched reading).
+1. The items above that wait for the owner.
+2. Language switch NL / EN for the whole app.
+3. Faster Clear Source under load (batched reading).
 
 ## How the work is split
 

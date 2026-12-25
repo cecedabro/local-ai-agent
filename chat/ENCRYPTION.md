@@ -71,6 +71,8 @@ Where this part and the section above differ, the section above is how it works 
 The model must read a message to answer it, so this is not end-to-end like a messenger. Say so in the app.
 
 Still readable by design: usernames, dates, the profile, the number and size of messages and files, token counts.
+The browser (SPEC §21): allowed sites and logins are encrypted like chats, and what you type while you have the browser is encrypted up to the server. The pictures
+of the page pass Cloudflare like the chats do. While a browser is open its logins are in the memory of its pod.
 Web searches go to outside search engines as plain words; that is the profile's web switch, not this design.
 
 ## Keys

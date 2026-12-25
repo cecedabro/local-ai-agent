@@ -76,3 +76,9 @@ chat/ENCRYPTION.md
 chat/static/js/keycheck.js
 chat/coder/vault.py
 chat/tests/test_vault.py
+# the browser: what the model may do on websites, and people's logins
+browser/
+chat/coder/browse.py
+chat/static/js/browser.js
+chat/tests/test_browse.py
+chat/tests/fake_browser.py

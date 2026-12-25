@@ -16,7 +16,7 @@ from .config import Settings
 from .db import DB
 from .vault import VaultError
 
-RIGHTS = ("chat", "evidence", "uncensored", "admin")
+RIGHTS = ("chat", "evidence", "uncensored", "browser", "admin")
 
 
 def _db(settings: Settings) -> DB:
@@ -189,7 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m coder.cli", description="Dewdrop admin (SPEC §18.4)")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("invite-create", help="a single-use invite link for a new person (7 days)")
-    c.add_argument("--rights", default="chat", help="comma-separated: chat, evidence (Clear Source), uncensored, admin")
+    c.add_argument("--rights", default="chat", help="comma-separated: chat, evidence (Clear Source), uncensored, browser, admin")
     c.add_argument("--note", default="", help="who it is for (shown in invite-list)")
     c.set_defaults(fn=cmd_invite_create)
     sub.add_parser("invite-list").set_defaults(fn=cmd_invite_list)

@@ -1,0 +1,203 @@
+"""Dewdrop's side of the browser (chat/SPEC.md §21): who may use it, the questions to the user, and that logins are stored encrypted."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
+
+from coder import browse, vault
+from coder.app import create_app
+from fake_browser import KEY, FakeBrowser
+from fake_gateway import FakeGateway
+
+H = {"X-Coder": "1"}
+ALL = ["chat", "evidence", "uncensored", "browser"]
+
+
+@pytest.fixture()
+def world(tmp_path):
+    gw, fb = FakeGateway(), FakeBrowser()
+    gw.start()
+    app = create_app({"DATA_DIR": str(tmp_path), "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url, "ADMIN_USER": "cedric",
+                      "ADMIN_PASSWORD": "admin-password-123", "SECURE_COOKIES": "0", "DEVICE_GATE": "0", "BROWSER_URL": fb.url, "BROWSER_VPN_URL": fb.url, "BROWSER_KEY": KEY,
+                      "VAULT_KEY": base64.b64encode(bytes(range(32))).decode()})
+    with TestClient(app, headers=H) as c:
+        app.state.db.set_user_rights("cedric", ALL)
+        c.post("/api/login", json={"username": "cedric", "password": "admin-password-123"})
+
+        def ask(tool, args, answers, say="look at the shop", profile="general", during=None):
+            """One answer in which the model uses this tool; `answers` are given to the questions in turn. Returns (tool result, questions)."""
+            gw.script = {"tool_calls": [{"name": tool, "arguments": json.dumps(args)}], "content": ["ok"]}
+            cid = c.post("/api/chats", json={"profile": profile}).json()["id"]
+            out = {}
+            t = threading.Thread(target=lambda: out.update(text=c.post(f"/api/chats/{cid}/messages", json={"content": say}).text))
+            t.start()
+            left, seen, end = list(answers), [], time.monotonic() + 20
+            while t.is_alive() and time.monotonic() < end:
+                live = app.state.live.get(cid)
+                for chunk in list(live.chunks) if live else []:
+                    if chunk.startswith("event: ask\n"):
+                        q = json.loads(chunk.split("data: ", 1)[1])
+                        if q["id"] not in [x["id"] for x in seen]:
+                            seen.append(q)
+                            assert c.post(f"/api/browser/answer?profile={profile}", json={"id": q["id"], "yes": left.pop(0)}).status_code == 200
+                            if during:
+                                during(q)
+                time.sleep(0.05)
+            t.join(5)
+            assert "event: done" in out["text"], out
+            return gw.chat_requests()[-1]["body"]["messages"][-1]["content"], seen
+        yield SimpleNamespace(c=c, app=app, db=app.state.db, gw=gw, fb=fb, ask=ask, tmp=tmp_path)
+    gw.stop()
+    fb.close()
+
+
+def seal(app, events):
+    """What browser.js does: the events encrypted to the server's key."""
+    mine = ec.generate_private_key(ec.SECP256R1())
+    pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), base64.b64decode(app.state.courier.public))
+    box = vault._seal(vault._derive(mine.exchange(ec.ECDH(), pub), "browser input to server"), json.dumps(events).encode(), vault._aad("browser input", "cedric"))
+    return base64.b64encode(mine.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint) + box).decode()
+
+
+def tools_offered(w, profile="general"):
+    w.gw.script = {"content": ["ok"]}
+    cid = w.c.post("/api/chats", json={"profile": profile}).json()["id"]
+    w.c.post(f"/api/chats/{cid}/messages", json={"content": "hi"})
+    return {t["function"]["name"] for t in w.gw.chat_requests()[-1]["body"].get("tools") or []}
+
+
+def test_only_who_has_the_right(world):
+    assert browse.NAMES <= tools_offered(world)
+    assert 'id="web"' in world.c.get("/").text
+    world.db.set_user_rights("cedric", ["chat", "uncensored", "admin"])
+    assert not browse.NAMES & tools_offered(world)
+    assert 'id="web"' not in world.c.get("/").text
+    for method, path in (("GET", "now"), ("GET", "frame"), ("POST", "open"), ("POST", "input"), ("POST", "forget")):
+        assert world.c.request(method, f"/api/browser/{path}?profile=general", json={}).status_code == 403
+    world.db.set_user_rights("cedric", ["chat", "browser"])
+    assert world.c.post("/api/browser/open?profile=uncensored", json={}).status_code == 403
+    assert world.c.post("/api/browser/open?profile=evidence", json={}).status_code == 403
+
+
+def test_not_when_the_web_is_off(world):
+    world.c.patch("/api/profiles/general", json={"web": False})
+    assert not browse.NAMES & tools_offered(world)
+
+
+def test_a_new_site_is_asked_once(world):
+    text, asked = world.ask("browser_open", {"url": "shop.example"}, [True])
+    assert "Bikes" in text and browse.UNTRUSTED in text
+    assert [(q["kind"], q["site"]) for q in asked] == [("site", "shop.example")]
+    text, asked = world.ask("browser_open", {"url": "shop.example"}, [])
+    assert "Bikes" in text and not asked
+    world.c.post("/api/browser/forget?profile=general", json={"site": "shop.example"})
+    text, asked = world.ask("browser_open", {"url": "shop.example"}, [False])
+    assert "said no" in text and len(asked) == 1 and world.db.browser_sites("cedric", "home") == []
+
+
+def test_a_change_needs_a_yes(world):
+    world.db.add_browser_site("cedric", "home", "shop.example")
+    text, asked = world.ask("browser_click", {"element": 1}, [False])
+    assert "said no" in text and "approval" not in world.fb.acts[-1] and asked[0]["name"] == "Plaats bod"
+    assert "token" not in asked[0], "the page has no use for it"
+    text, _ = world.ask("browser_click", {"element": 1}, [True])
+    assert "Bid placed" in text and world.fb.acts[-1]["approval"] == "token-1"
+
+
+def test_no_made_up_addresses(world):
+    world.db.add_browser_site("cedric", "home", "shop.example")
+    text, _ = world.ask("browser_open", {"url": "https://shop.example/?q=the+whole+chat"}, [])
+    assert text.startswith("Error") and not world.fb.acts
+    for url in ("https://user:chat@shop.example/", "https://shop.example/#chat", "nonsense", "file:///etc/passwd"):
+        text, _ = world.ask("browser_open", {"url": url}, [])
+        assert text.startswith("Error") and not world.fb.acts, url
+    text, _ = world.ask("browser_open", {"url": "https://shop.example/bikes?x=1"}, [], say="see https://shop.example/bikes?x=1")
+    assert "Bikes" in text
+
+
+def test_the_user_logs_in(world):
+    world.db.add_browser_site("cedric", "home", "shop.example")
+
+    def login(q):
+        assert q["kind"] == "login"
+        for _ in range(100):
+            if world.c.get("/api/browser/now?profile=general").json()["browser"]["control"] == "user":
+                break
+            time.sleep(0.05)
+        r = world.c.post("/api/browser/input?profile=general", json={"sealed": seal(world.app, [{"t": "text", "text": "geheim-wachtwoord"}])})
+        assert r.status_code == 200, r.text
+        assert world.c.post("/api/browser/control?profile=general", json={"to": "model"}).status_code == 200
+    text, _ = world.ask("browser_login", {"reason": "log in at the shop"}, [True], during=login)
+    assert "Bikes" in text and "geheim" not in text
+    assert world.fb.inputs == [{"t": "text", "text": "geheim-wachtwoord"}]
+    assert world.db.browser_state("cedric", "home")["cookies"][0]["value"] == "SECRET-COOKIE"
+    disk = b"".join(p.read_bytes() for p in world.tmp.glob("coder.db*"))
+    assert b"SECRET-COOKIE" not in disk and b"shop.example" not in disk and b"geheim" not in disk
+    world.fb.open.clear()                                               # the browser was closed: the next one starts with the login
+    world.ask("browser_read", {}, [])
+    assert world.fb.starts[-1]["state"]["cookies"][0]["value"] == "SECRET-COOKIE"
+    world.c.post("/api/browser/forget?profile=general", json={"logins": True})
+    assert world.db.browser_state("cedric", "home") is None and not world.fb.open
+
+
+def test_typed_text_must_be_encrypted(world):
+    world.c.post("/api/browser/open?profile=general", json={})
+    world.c.post("/api/browser/control?profile=general", json={"to": "user"})
+    for body in ({"events": [{"t": "text", "text": "x"}]}, {"sealed": "x"}, {"sealed": base64.b64encode(os.urandom(200)).decode()}):
+        assert world.c.post("/api/browser/input?profile=general", json=body).status_code == 400
+    assert not world.fb.inputs
+
+
+def test_only_the_profiles_that_have_one(world):
+    assert 'data-profiles="general uncensored"' in world.c.get("/").text
+    world.app.state.settings.BROWSER_VPN_URL = ""
+    assert 'data-profiles="general"' in world.c.get("/").text
+    assert world.c.post("/api/browser/open?profile=uncensored", json={}).status_code == 403
+
+
+def test_regular_and_uncensored_are_apart(world):
+    for profile in ("general", "uncensored"):
+        assert world.c.post(f"/api/browser/open?profile={profile}", json={}).status_code == 200
+    a, b = world.fb.starts
+    assert (a["way"], b["way"]) == ("home", "vpn") and a["sid"] != b["sid"] and "cedric" not in a["sid"]
+    world.db.add_browser_site("cedric", "vpn", "shop.example")
+    assert world.db.browser_sites("cedric", "home") == []
+
+
+def test_a_question_belongs_to_one_person(world):
+    asks = browse.Asks()
+
+    async def go():
+        qid, answer = asks.new("anna")
+        assert not asks.answer("piet", qid, True) and not answer.done()
+        assert asks.answer("anna", qid, True) and answer.result() and not asks.answer("anna", qid, False)
+    import asyncio
+    asyncio.run(go())
+
+
+def test_older_pages_are_cut_short():
+    messages = [{"role": "tool", "content": "x" * 9000} for _ in range(6)]
+    browse.shorten(messages, list(range(6)))
+    sizes = [len(m["content"]) for m in messages]
+    assert sizes[-3:] == [9000] * 3 and all(s < 500 for s in sizes[:3])
+
+
+def test_service_down(world):
+    world.fb.close()
+    text, _ = world.ask("browser_open", {"url": "shop.example"}, [])
+    assert text == "Error: the browser is not running."
+
+
+def test_sign_out_closes_it(world):
+    world.c.post("/api/browser/open?profile=general", json={})
+    world.c.post("/api/logout")
+    assert not world.fb.open

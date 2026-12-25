@@ -6,6 +6,7 @@ import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Fo
 import { matrix } from "./matrix.js";
 import { pickModel, watchModel } from "./model.js";
 import { watchLock } from "./lock.js";
+import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
 
 const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
@@ -149,6 +150,7 @@ function setProfile(p) {
   $("#input").placeholder = p === "evidence" ? "Ask Clear Source…" : p === "uncensored" ? "Message the uncensored model…" : "Message Dewdrop…";
   matrix(p === "uncensored");
   watchModel(p === "uncensored");
+  browserProfile(p);
 }
 
 async function openChat(id) {
@@ -535,6 +537,7 @@ async function streamAnswer(chatId, open, retryText) {
   const ticker = setInterval(() => { if (phaseLabel && meta.querySelector(".phase-label")) drawPhase(); }, 1000);
   try {
   await readEvents(res, (event, data) => {
+    browserEvent(event, data);
     if (event === "phase") {
       orb.dataset.phase = data.phase;
       drop.phase(data.phase);
@@ -1075,6 +1078,7 @@ async function start() {
   });
   $("#input").addEventListener("input", saveDraft);
   watchLock();
+  setupBrowser();
   setupFiles();
   setupSidebar();
   setProfile(state.profile);

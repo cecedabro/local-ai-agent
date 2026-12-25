@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 
 import hashlib
 
-from . import answer, context, files, gateway, passkeys, profiles
+from . import answer, browse, context, files, gateway, passkeys, profiles
 from . import gate as gatemod
 from . import lock
 from .config import Settings
@@ -136,6 +136,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         return response
 
     lock.install(app, _require_session)              # the passkey lock (chat/ENCRYPTION.md)
+    browse.install(app, _require_session)            # the browser (SPEC §21)
 
     @app.middleware("http")
     async def csrf_middleware(request: Request, call_next):
@@ -245,7 +246,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if lock.is_locked(app, username):
             return RedirectResponse("/unlock", status_code=303)
         me = {"username": username, "rights": sorted(user.get("rights", []))}
-        return templates.TemplateResponse(request, "chat.html", {"me": me, "settings": app.state.settings})
+        return templates.TemplateResponse(request, "chat.html", {"me": me, "settings": app.state.settings,
+                                                               "browser": [p for p in browse.WAYS if browse.allowed(app.state.settings, me["rights"], p)]})
 
     @app.get("/login", response_class=HTMLResponse)
     async def login_page(request: Request):
@@ -325,6 +327,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         session = _session_from_cookie(request, app.state.db)
         if session:
             username, _ = session
+            await browse.sign_out(app, username)
             app.state.db.delete_user_sessions(username)
             app.state.keys.drop(username)
         resp = Response(status_code=204)
@@ -942,9 +945,13 @@ def create_app(settings: dict | None = None) -> FastAPI:
         live = Live(username)
         app.state.live[chat_id] = live
 
+        browser = None
+        if browse.allowed(settings, r[1]["rights"], chat["profile"]):
+            browser = functools.partial(browse.Run, app.state.browser, app.state.asks, db, username, chat["profile"])
+
         async def pump():
             try:
-                async for chunk in answer.run_answer(db, settings, chat, body.get("mode") == "think", stop=stop):
+                async for chunk in answer.run_answer(db, settings, chat, body.get("mode") == "think", stop=stop, browser=browser):
                     live.add(chunk)
             except Exception as e:  # noqa: BLE001 - the page must hear that it ended
                 log.exception("answer failed: %s", e)
@@ -1017,7 +1024,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         rights = body.get("rights", [])
         if not isinstance(rights, list) or len(rights) == 0:
             return JSONResponse({"error": "rights must be a non-empty list"}, status_code=400)
-        valid_rights = {"chat", "evidence", "uncensored", "admin"}
+        valid_rights = {"chat", "evidence", "uncensored", "browser", "admin"}
         for r in rights:
             if r not in valid_rights:
                 return JSONResponse({"error": f"invalid right: {r}"}, status_code=400)

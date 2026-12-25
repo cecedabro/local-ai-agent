@@ -22,7 +22,7 @@ class Settings:
         "DATA_DIR", "GATEWAY_URL", "GATEWAY_KEY", "STATUS_URL",
         "CTX_DEFAULT", "ADMIN_USER", "ADMIN_PASSWORD", "SECURE_COOKIES",
         "MODEL_LABEL", "HARDWARE_LABEL", "REPO_URL",         "WAIT_LIMIT", "RP_ID", "ORIGIN",
-        "SEARXNG_URL", "VPN_SEARXNG_URL", "VPN_PROXY_URL", "DEVICE_GATE", "WEB_ADMIN", "VAULT_KEY",
+        "SEARXNG_URL", "VPN_SEARXNG_URL", "VPN_PROXY_URL", "DEVICE_GATE", "WEB_ADMIN", "VAULT_KEY", "BROWSER_URL", "BROWSER_VPN_URL", "BROWSER_KEY",
     )
 
     def __init__(self, settings: dict | None = None) -> None:
@@ -52,3 +52,7 @@ class Settings:
         self.WEB_ADMIN = _bool(raw.get("WEB_ADMIN", env.get("WEB_ADMIN", "0")))
         # chat/ENCRYPTION.md: 32 random bytes as base64; empty = nothing is encrypted
         self.VAULT_KEY = str(raw.get("VAULT_KEY", env.get("VAULT_KEY", "")))
+        # SPEC §21: the browser services (browser/), out from home and through the VPN, and their key; empty = no browser there
+        self.BROWSER_URL = str(raw.get("BROWSER_URL", env.get("BROWSER_URL", "")))
+        self.BROWSER_VPN_URL = str(raw.get("BROWSER_VPN_URL", env.get("BROWSER_VPN_URL", "")))
+        self.BROWSER_KEY = str(raw.get("BROWSER_KEY", env.get("BROWSER_KEY", "")))

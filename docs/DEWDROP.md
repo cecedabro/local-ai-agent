@@ -22,6 +22,7 @@ research profile, has its own page: `docs/CLEAR-SOURCE.md`.
 | `chat/coder/openable.py` | Which pages the model may open: links you typed, search results, the profile's own sites |
 | `chat/coder/pdfread.py` | Text out of a PDF from the web, in a separate process with little memory and time |
 | `tools/webtools/` | Shared with the homelab assistant: web search (self-hosted SearXNG), opening pages safely, PubMed, MeSH, PubMed Central |
+| `chat/coder/browse.py`, `browser/` | The browser the model can use: tools, questions to you, logins (SPEC §21); Chromium runs in a pod of its own ([README](../browser/README.md)) |
 | `chat/coder/webroute.py` | Which way web requests go: Uncensored through the VPN or not at all, the rest the normal way |
 | `chat/coder/research.py`, `verify.py` | Clear Source's research flow and the quote checker |
 | `chat/coder/files.py` | Files in and out (SPEC §16) |
@@ -69,7 +70,7 @@ running. So:
 - Admin, in the pod (not on the public site):
   `kubectl --context homelab -n dewdrop exec deploy/dewdrop -- python -m coder.cli invite-create --rights chat --note "who"`
   prints the link to send. Also `invite-list`, `user-list`, `device-list`, `device-revoke ID`, `device-link NAME`.
-- Rights per user: `chat`, `evidence` (Clear Source), `uncensored` (not included in `admin`), `admin`.
+- Rights per user: `chat`, `evidence` (Clear Source), `uncensored` and `browser` (not included in `admin`), `admin`.
 - Everything people write is encrypted with a key per account, which is itself encrypted with the server's master key (`VAULT_KEY`,
   in OpenBao). With the passkey lock on, that is not enough: the person's passkey (or recovery code) is needed too. The model has to
   read a message to answer it, so this is **not** end-to-end encryption. What is and isn't protected: `chat/ENCRYPTION.md`.
@@ -78,6 +79,7 @@ running. So:
   size and time limits, bot-check pages are refused.
 - The model cannot make up an address to open (`openable.py`). Otherwise a web page with hidden orders could make it put your
   chat in an address and so send it away. Web text is also marked for the model as information, not orders.
+- In the browser the code decides what needs your yes, not the model, and the model never gets passwords. Your logins are stored encrypted.
 - Downloads are always attachments with `nosniff` and a sandboxing CSP.
 
 ## Deploying

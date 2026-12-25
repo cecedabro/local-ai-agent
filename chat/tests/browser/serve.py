@@ -16,6 +16,8 @@ sys.path.insert(0, str(HERE.parents[2] / "tools"))      # the shared tools (webt
 import uvicorn  # noqa: E402
 
 from coder.app import create_app  # noqa: E402
+from coder.db import DB  # noqa: E402
+from fake_browser import KEY as BROWSER_KEY, FakeBrowser  # noqa: E402
 from fake_gateway import FakeGateway  # noqa: E402
 
 ANSWER = ("Go a bit lower than for search: around **150–200 ms**.\n\n```javascript\nconst onInput = debounce(e => "
@@ -44,6 +46,8 @@ class Script(dict):
         if key == "tool_calls":                   # "search ..." -> one web search first (SPEC §12.3)
             if "word file" in str(msgs[-1]["content"]):                       # SPEC §16.3: the model makes a file
                 return [{"name": "make_file", "arguments": '{"name": "Weekplan", "format": "docx", "content": "# Week\\n\\n- rust"}'}]
+            if "bid" in str(msgs[-1]["content"]):                             # SPEC §21: the browser
+                return [{"name": "browser_click", "arguments": '{"element": 1}'}]
             return [{"name": "web_search", "arguments": '{"query": "flu shot"}'}] if "search" in msgs[-1]["content"] else None
         if key == "content" and str(msgs[-1]["content"]).startswith("Sources:"):     # Clear Source's answer (SPEC §13)
             return [w + " " for w in EH_ANSWER.split(" ")]
@@ -91,11 +95,18 @@ def main() -> None:
                   "abstract": "Evidence in patients on dialysis is limited to observational studies."}]
     gw.search_results = [{"title": "Griepprik", "url": "https://www.rivm.nl/griepprik", "content": "Wie krijgt hem"}]
     gw.start()
+    key = os.environ.get("VAULT_KEY") or base64.b64encode(os.urandom(32)).decode()
+    db = DB(data, key)
+    db.init_schema()
+    db.seed_admin("cedric", "browser-test-password")
+    db.set_user_rights("cedric", sorted({*db.get_user("cedric")["rights"], "browser"}))     # SPEC §21: given by name
+    db.close()
     app = create_app({"DATA_DIR": data, "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url,
                       "ADMIN_USER": "cedric", "ADMIN_PASSWORD": "browser-test-password", "SECURE_COOKIES": "0",
                       "RP_ID": "localhost", "ORIGIN": f"http://localhost:{port}", "SEARXNG_URL": gw.url,
-                      "DEVICE_GATE": "0", "WEB_ADMIN": "1",
-                      "VAULT_KEY": os.environ.get("VAULT_KEY") or base64.b64encode(os.urandom(32)).decode()})      # the gate has its own tests (test_gate.py)
+                      "DEVICE_GATE": "0", "WEB_ADMIN": "1", "BROWSER_URL": os.environ.get("BROWSER_URL") or FakeBrowser().url, "BROWSER_VPN_URL": "",
+                      "BROWSER_KEY": os.environ.get("BROWSER_KEY") or BROWSER_KEY,
+                      "VAULT_KEY": key})      # the gate has its own tests (test_gate.py)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

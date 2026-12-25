@@ -50,6 +50,7 @@
       <textarea id="input" rows="1" placeholder="Message Dewdrop…" aria-label="Message"></textarea>
       <div class="cbar">
         <label class="iconbtn" title="Attach a file (PDF, Word, Excel, HTML, text)">📎<input type="file" id="file-input" multiple accept=".pdf,.docx,.xlsx,.html,.htm,.csv,.txt,.md,.json,.xml,.log,.py,.js,.ts,.css,.yaml,.yml,text/*" hidden></label>
+        {% if browser %}<button type="button" class="iconbtn" id="web-open" title="Browser" aria-label="Browser" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button>{% endif %}
         <div class="seg" role="radiogroup" aria-label="Answer mode">
           <input type="radio" name="mode" id="mode-quick" value="quick" checked><label for="mode-quick" title="Answer straight away"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Quick</label>
           <input type="radio" name="mode" id="mode-think" value="think"><label for="mode-think" title="Reason first: slower, better for hard questions"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9zM5 15l.7 1.6L7.3 17l-1.6.7L5 19.3l-.7-1.6L2.7 17l1.6-.4z"/></svg>Think</label>
@@ -65,6 +66,25 @@
     <div class="hint">{{ settings.MODEL_LABEL }} {{ settings.HARDWARE_LABEL }} · <a href="{{ settings.REPO_URL }}" target="_blank" rel="noopener">how it works ↗</a></div>
   </div>
 </div>
+{% if browser %}
+<section class="web" id="web" aria-label="Browser" data-profiles="{{ browser|join(' ') }}" hidden>
+  <form class="web-bar" id="web-bar" autocomplete="off">
+    <button type="button" class="iconbtn" id="web-back" title="Back" aria-label="Back">←</button>
+    <button type="button" class="iconbtn" id="web-reload" title="Reload" aria-label="Reload">↻</button>
+    <input id="web-url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Go to a site" aria-label="Address">
+    <button type="button" class="iconbtn" id="web-close" title="Hide" aria-label="Hide the browser">✕</button>
+  </form>
+  <div class="web-screen" id="web-screen"><canvas id="web-view" aria-label="The page in the browser"></canvas>
+    <textarea class="web-keys" id="web-keys" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keys for the browser"></textarea>
+    <div id="web-blank">No page is open. Type an address above, or ask the model to open a site.</div></div>
+  <div id="web-note" role="status"></div>
+  <div class="web-foot"><span id="web-who"></span><button type="button" id="web-take">Take over</button></div>
+  <details class="web-more"><summary>Allowed sites and logins</summary>
+    <p id="web-none">The model may not use any site yet. It asks you first.</p><ul id="web-sites"></ul>
+    <button type="button" id="web-forget">Forget all logins</button></details>
+</section>
+<div class="ask" id="ask" role="alertdialog" aria-label="The model asks" hidden></div>
+{% endif %}
 <div class="cmenu" id="cmenu" role="menu" hidden></div>
 <script src="/static/vendor/markdown-it.min.js"></script>
 <script src="/static/vendor/highlight.min.js"></script>

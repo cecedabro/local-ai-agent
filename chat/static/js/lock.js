@@ -42,14 +42,15 @@ export async function openBox(secret, kind, username, box) {
   } catch { return null; }
 }
 
-async function parcel(part, info) {
+/** Bytes encrypted to the server's key of this moment. label: what they are, as in vault.py's Courier. */
+export async function parcel(part, info, label = "device part") {
   const curve = { name: "ECDH", namedCurve: "P-256" };
   const theirs = await crypto.subtle.importKey("raw", unb64(info.server_key), curve, false, []);
   const mine = await crypto.subtle.generateKey(curve, false, ["deriveBits"]);
   const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, mine.privateKey, 256);
   const iv = random(12);
-  const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad("device part", info.username) },
-    await aesKey(shared, "device part to server"), part);
+  const box = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad(label, info.username) },
+    await aesKey(shared, `${label} to server`), part);
   return b64(join(await crypto.subtle.exportKey("raw", mine.publicKey), iv, box));
 }
 

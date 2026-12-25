@@ -28,6 +28,8 @@ def fill(d: DB, user: str) -> dict:
     folder = d.create_folder(user, f"{SECRET} folder")["id"]
     d.set_profile_settings(user, "uncensored", instructions=f"{SECRET} instructions", web=False)
     src = d.add_source(user, "general", "doc", f"{SECRET} doc", domain=f"{SECRET}.nl", note=SECRET, filters={"x": SECRET}, content=SECRET)["id"]
+    d.add_browser_site(user, "home", f"{SECRET}.example")
+    d.set_browser_state(user, "home", {"cookies": [{"name": "x", "value": SECRET}]})
     return {"chat": chat, "q": q, "a": a, "file": f, "folder": folder, "src": src}
 
 
@@ -36,7 +38,8 @@ def view(d: DB, user: str, i: dict) -> list:
     return [d.get_chat(i["chat"], user), d.list_chats(user), d.get_messages(i["chat"], user), d.get_messages_for_completion(i["chat"]),
             d.get_message(i["a"], user), d.get_file(i["file"], user), d.get_file(i["file"]), d.get_file_content(i["file"]),
             d.get_file_text(i["file"]), d.list_folders(user), d.get_folder(i["folder"], user), d.get_profile_settings(user, "uncensored"),
-            d.list_sources(user, "general"), d.get_source(i["src"], user)]
+            d.list_sources(user, "general"), d.get_source(i["src"], user),
+            d.browser_sites(user, "home"), d.browser_state(user, "home")]
 
 
 def on_disk(tmp_path) -> bytes:
@@ -181,7 +184,8 @@ def test_all_text_columns_are_covered(tmp_path):
     """A new text column must be encrypted, or be named here as readable on purpose."""
     readable = {"chats": {"username", "profile", "created", "updated"}, "messages": {"role", "created"},
                 "files": {"username", "created", "kind"}, "folders": {"username", "created"},
-                "profile_settings": {"username", "profile"}, "sources": {"username", "profile", "kind", "created"}}
+                "profile_settings": {"username", "profile"}, "sources": {"username", "profile", "kind", "created"},
+                "browser_sites": {"username", "way", "created"}, "browser_logins": {"username", "way", "created"}}
     conn = make(tmp_path)._connect()
     for table, _, cols in SEALED:
         text = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})") if r["type"] in ("TEXT", "BLOB")}
