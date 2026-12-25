@@ -17,7 +17,7 @@ Each part is a small program in its own container, so each has only the rights a
 | [`reader/`](reader/README.md) | tools that look: cluster, downloads, repos, documentation | the cluster and the download programs, only to read | a way to change something |
 | `reader/` as **web** | the same program with only the web tools | the internet | keys, the cluster, the repos |
 | [`hands/`](hands/README.md) | tools that change something, after the owner's button | a few fixed actions | a way to approve by itself |
-| [`scopeo/`](scopeo/README.md) | a small film helper for the people who use Scopeo; not deployed yet | the model and film look-ups | everything else in this table |
+| [`scopeo/`](scopeo/README.md) | a small film helper inside Scopeo | the model and film look-ups | everything else in this table |
 
 ## How a question travels
 1. The owner types "why is this film slow?" in the page. `terminal` checks who it is and passes the question to `agent`.

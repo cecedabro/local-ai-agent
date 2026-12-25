@@ -11,7 +11,9 @@ decided in the homelab repo, see [Going live](README.md#going-live).
 - Explanations with every module and with the functions that need one, this change log, and an overview in [README.md](README.md).
 - `make lint` checks that Dewdrop and the assistant never use each other's code.
 
-**Film helper for Scopeo** (not deployed)
+**Film helper for Scopeo** (live, for the owner's account only)
+- A film that the model only pointed at with a mark gets its title in the answer. Before, that left a gap: "such as and".
+- It suggests at most three films, and says how far a download is only when that was the question.
 - Marks such as "C1" never show up in an answer, also not while it is still being written.
 - When other copies were found, the answer points to their buttons. It no longer says that there are none.
 - Which films are here already is said by the code. The model mixed that up in longer lists.

@@ -1,7 +1,7 @@
 # The film helper inside Scopeo
 
 People who use Scopeo can ask why a film is slow, look for films, and prepare a request or another copy. It uses the same model as
-the owner's assistant, but nothing else of it: no terminal, files, logs, servers, chats or approve button. **Not deployed yet.**
+the owner's assistant, but nothing else of it: no terminal, files, logs, servers, chats or approve button. Live since 2026-12-25, for administrators only.
 
 | Part | Port | Who may call it | Has |
 |---|---|---|---|

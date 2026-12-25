@@ -83,6 +83,22 @@ def test_marks_become_titles_and_are_never_shown():
     assert [(t["tmdb_id"], t["media_type"]) for t in only(events, "titles")[0]["items"]] == [(101, "movie"), (103, "tv")]
 
 
+@pytest.mark.parametrize(
+    "text,shown",
+    [
+        ("Er zijn er meer, zoals [F2] en [F3], maar geen past.", "Er zijn er meer, zoals The Quiet Harbour en North Line, maar geen past."),
+        ("[F2] past goed.", "The Quiet Harbour past goed."),
+        ("Probeer eens: [F2, F3].", "Probeer eens: The Quiet Harbour, North Line."),
+        ("*North Line* [F3] en 'The Quiet Harbour', [F2].", "*North Line* en 'The Quiet Harbour',."),
+        ("North Line uit 2023 [F3] is spannend.", "North Line uit 2023 is spannend."),
+        ("Zoals [F9] misschien.", "Zoals misschien."),
+    ],
+)
+def test_a_mark_that_stands_alone_becomes_its_title(text, shown):
+    events, _, _ = run(("find_films", {"kind": "new", "genre": "thriller"}), text, page=PAGE)
+    assert said(events).strip() == shown
+
+
 def test_a_title_without_its_mark_still_gets_a_poster():
     events, _, _ = run(("find_films", {"kind": "new"}), "Kijk eens naar *North Line*, of naar Glass Winters.", page=None)
     assert [t["title"] for t in only(events, "titles")[0]["items"]] == ["North Line"]

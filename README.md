@@ -39,7 +39,7 @@ download and open in a browser; arrow keys, F for fullscreen, P to print).
 | `assistant/agent/` | The homelab assistant: talks to a small local model, shown as a tab in the terminal app ([README](assistant/agent/README.md)) | k3s |
 | `assistant/reader/` | The homelab assistant's looking tools, documentation and web search ([README](assistant/reader/README.md)) | k3s |
 | `assistant/hands/` | What the assistant may change, each time after the owner's button ([README](assistant/hands/README.md)) | k3s |
-| `assistant/scopeo/` | The film helper inside Scopeo: explains slow downloads, finds films, prepares a request ([README](assistant/scopeo/README.md)) | not deployed yet |
+| `assistant/scopeo/` | The film helper inside Scopeo: explains slow downloads, finds films, prepares a request ([README](assistant/scopeo/README.md)) | k3s |
 | `docs/` | Architecture, decisions, how-tos, design history, presentations | — |
 
 ## Rollout

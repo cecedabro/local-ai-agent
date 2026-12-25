@@ -172,7 +172,7 @@ class Talk:
 
         def write(so_far: str) -> None:
             nonlocal shown
-            text = without_marks(so_far, language)
+            text = without_marks(so_far, language, question.films)
             if len(text) > len(shown) and text.startswith(shown):
                 send({"type": "text", "delta": text[len(shown):]})
                 shown = text
