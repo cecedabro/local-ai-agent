@@ -417,10 +417,11 @@ async function main() {
     } finally { await cmd("Emulation.setEmulatedMedia", { features: [] }); }
   });
 
+  let first;                                                         // the first virtual authenticator's id
   await check("passkey: add one on /account, sign out, sign in with it", async () => {
     await cmd("WebAuthn.enable");
-    await cmd("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-      hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    first = (await cmd("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
+      hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
     await go("/account");
     await waitFor(() => ev(`!!document.getElementById('passkey-list') && !document.getElementById('passkey-add').hidden`), 5000, "the account page");
     await ev(`document.getElementById('passkey-add').click()`);
@@ -435,6 +436,28 @@ async function main() {
     const me = await ev(`fetch('/api/me').then(r=>r.json())`);
     if (me.username !== "cedric") throw new Error("signed in as " + JSON.stringify(me));
   });
+  await check("encryption check: a passkey that can make a key gives the same codes twice and sends nothing", async () => {
+    const { authenticatorId } = await cmd("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1",
+      transport: "usb", hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    await go("/account");
+    const run = async () => {
+      await ev(`document.getElementById('keycheck').click()`);
+      await waitFor(() => ev(`!document.getElementById('keycheck').disabled && document.getElementById('keycheck-msg').textContent!==''`), 10000, "the check's result");
+      return ev(`[document.getElementById('keycheck-out').hidden,document.getElementById('keycheck-key').textContent,document.getElementById('keycheck-passkey').textContent,document.getElementById('keycheck-msg').textContent]`);
+    };
+    const none = await run();                                       // only the older passkey, which has no key to give
+    if (!none[0] || !/can't make a key/.test(none[3])) throw new Error("a passkey without a key should say so: " + none);
+    await ev(`(async()=>{const r=(n)=>crypto.getRandomValues(new Uint8Array(n));await navigator.credentials.create({publicKey:{rp:{name:'t'},` +
+      `user:{id:r(8),name:'t',displayName:'t'},challenge:r(32),pubKeyCredParams:[{type:'public-key',alg:-7}],extensions:{prf:{}},` +
+      `authenticatorSelection:{residentKey:'required',userVerification:'required',authenticatorAttachment:'cross-platform'}}})})()`);
+    await ev(`(()=>{window.sent=0;const f=window.fetch;window.fetch=(...a)=>{window.sent++;return f(...a)}})()`);
+    await cmd("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first });    // or it answers "no passkey" first
+    const a = await run(), b = await run();
+    if (a[0] || !/^\d{3} \d{3}$/.test(a[1]) || !/^\d{3} \d{3}$/.test(a[2])) throw new Error("no codes: " + a);
+    if (a[1] !== b[1] || a[2] !== b[2]) throw new Error("the codes differ between two checks");
+    if (await ev(`window.sent`)) throw new Error("the check sent something");
+  });
+
   await check("password: the eye shows it, change it on /account, sign in with the new one (SPEC §17)", async () => {
     await go("/account");
     await waitFor(() => ev(`!!document.getElementById('pw-form')`), 5000, "the password form");

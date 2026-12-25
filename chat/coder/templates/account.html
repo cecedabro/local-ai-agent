@@ -38,6 +38,17 @@
     <p id="passkey-msg" class="small" role="status"></p>
   </section>
   <section class="card">
+    <h2>Encryption check</h2>
+    <p class="muted small">Your chats are not encrypted with your passkey yet. This checks whether that will work on this
+      device. It uses no chats, stores nothing and sends nothing to Dewdrop.</p>
+    <button type="button" class="primary" id="keycheck">Check this device</button>
+    <ul id="keycheck-out" class="plain" hidden>
+      <li><span class="muted small">Key code</span> <b id="keycheck-key"></b></li>
+      <li><span class="muted small">Passkey code</span> <b id="keycheck-passkey"></b></li>
+    </ul>
+    <p id="keycheck-msg" class="small" role="status"></p>
+  </section>
+  <section class="card">
     <h2>How Dewdrop works</h2>
     <p class="muted small">Look behind the scenes: every part of the design in one page, and how Clear Source finds,
       reads and checks its sources.</p>
@@ -57,5 +68,6 @@
 <script type="module" src="/static/js/icons.js"></script>
 <script type="module" src="/static/js/password.js"></script>
 <script type="module" src="/static/js/account.js"></script>
+<script type="module" src="/static/js/keycheck.js"></script>
 </body>
 {% endblock %}

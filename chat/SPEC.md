@@ -266,6 +266,10 @@ Pages: the sign-in page has "Sign in with a passkey"; the invite page offers "Us
 ID next time" right after the account is made; `GET /account` (session) lists your passkeys with
 "Add a passkey" and "Remove". The browser side is `chat/static/js/webauthn.js` (human-owned).
 
+**Encryption check** (`/account`, `static/js/keycheck.js`): asks for a passkey with the WebAuthn PRF extension and shows a
+six-digit key code and passkey code, to compare between devices. It posts nothing and stores nothing. The design it is for:
+`chat/ENCRYPTION.md`.
+
 ## 11. Round 2: phases, stop, folders, code blocks
 
 ### 11.1 Phases and events (changes §5)
