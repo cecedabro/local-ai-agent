@@ -20,7 +20,7 @@ JS stream tests: `node --test chat/tests/js/stream.test.mjs`.
 2. Run the server (uses `./data` for the SQLite database by default):
 
    ```
-   PYTHONPATH=chat chat/.venv/bin/uvicorn coder.app:create_app \
+   PYTHONPATH=chat:tools chat/.venv/bin/uvicorn coder.app:create_app \
        --app-dir chat --factory --reload \
        --port 8080
    ```
@@ -39,7 +39,7 @@ JS stream tests: `node --test chat/tests/js/stream.test.mjs`.
 
    ```
    GATEWAY_KEY=sk-xxx ADMIN_USER=admin ADMIN_PASSWORD=secret SECURE_COOKIES=0 \
-     PYTHONPATH=chat chat/.venv/bin/uvicorn coder.app:create_app \
+     PYTHONPATH=chat:tools chat/.venv/bin/uvicorn coder.app:create_app \
      --app-dir chat --factory --reload --port 8080
    ```
 

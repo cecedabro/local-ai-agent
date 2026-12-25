@@ -49,6 +49,14 @@ first within each group. Settled decisions are also summarised for coding agents
 | **Page fetching only to public addresses** (`tools.fetch_page`: no LAN, no cluster, size and time limits) | The model must not be able to reach internal services (SSRF). | — |
 | **Bot-check pages are refused, never bypassed** | We respect sites that block automated readers (NHG, GGZ). | — |
 
+## The homelab assistant and the shared tools
+
+| Decision | Why | Revisit when |
+|---|---|---|
+| **Dewdrop and the homelab assistant are separate programs in one repo** (`chat/`, `assistant/`), and never import each other's code (2026-12-25) | Dewdrop is public and for several people; the assistant has rights on the homelab and is for the owner. A fault in one must not reach the other. A repo of its own would be more work than it is worth, and sharing would become harder. | Somebody else starts working on one of them |
+| **Tools that remember nothing are shared in `tools/`** (2026-12-25), checked by `tools/check_boundaries.py` in `make lint` | Search and safe page reading were written twice. A safety fix now reaches both. | — |
+| **The assistant asks before every change**, with a card that is written by code | A small model makes mistakes, and text from a web page or log could try to steer it. | — |
+
 ## Clear Source (the research profile)
 
 | Decision | Why | Revisit when |

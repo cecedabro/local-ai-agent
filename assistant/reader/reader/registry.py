@@ -1,4 +1,5 @@
 """The fixed list of tools. The model picks a name and values; this file decides if they are allowed."""
+
 from __future__ import annotations
 
 import re
@@ -14,12 +15,15 @@ class ToolError(Exception):
 @dataclass(frozen=True)
 class Found:
     """A result with sources the assistant can name: [{"title", "url", "text"}]."""
+
     text: str
     sources: list[dict]
 
 
 @dataclass(frozen=True)
 class Tool:
+    """One tool. params describes the arguments the way the model's API wants them; run is the function behind it."""
+
     name: str
     description: str
     params: dict[str, dict]
@@ -27,16 +31,42 @@ class Tool:
     run: Callable[..., "str | Found"]
 
     def schema(self) -> dict:
-        return {"type": "function", "function": {
-            "name": self.name, "description": self.description,
-            "parameters": {"type": "object", "properties": self.params, "required": list(self.required),
-                           "additionalProperties": False}}}
+        """The tool as the model gets it."""
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": {
+                    "type": "object",
+                    "properties": self.params,
+                    "required": list(self.required),
+                    "additionalProperties": False,
+                },
+            },
+        }
 
 
+def text(about: str) -> dict:
+    """A text argument of a tool. The description is for the model."""
+    return {"type": "string", "description": about}
+
+
+def number(about: str, low: int, high: int) -> dict:
+    """A whole number as argument of a tool. check() moves a value outside low..high to the nearest allowed one."""
+    return {"type": "integer", "description": about, "minimum": low, "maximum": high}
+
+
+# What a secret looks like in a log or a file -> what is shown instead.
 SECRETS = [
     (re.compile(r"(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{8,}"), r"\1 [hidden]"),
-    (re.compile(r"(?i)([\"']?[\w-]*(?:api[_-]?key|token|passw(?:or)?d|secret|passkey|authorization)[\"']?\s*[=:]\s*[\"']?)"
-                r"(?!\[hidden|bearer\b|basic\b)[^\s\"'&,;]{4,}"), r"\1[hidden]"),
+    (
+        re.compile(
+            r"(?i)([\"']?[\w-]*(?:api[_-]?key|token|passw(?:or)?d|secret|passkey|authorization)[\"']?\s*[=:]\s*[\"']?)"
+            r"(?!\[hidden|bearer\b|basic\b)[^\s\"'&,;]{4,}"
+        ),
+        r"\1[hidden]",
+    ),
     (re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"), "[hidden]"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "[hidden key]"),
 ]

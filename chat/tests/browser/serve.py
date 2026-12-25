@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))      # chat/
 sys.path.insert(0, str(HERE.parent))             # chat/tests (fake_gateway)
+sys.path.insert(0, str(HERE.parents[2] / "tools"))      # the shared tools (webtools)
 
 import uvicorn  # noqa: E402
 
@@ -77,8 +78,8 @@ def main() -> None:
         except (BrokenPipeError, ConnectionResetError):
             return None                           # the app closed the stream (stop)
     handler.do_POST = slow_post
-    import coder.tools as tools_mod
-    tools_mod.PUBMED = gw.url                     # PubMed's E-utilities, faked by the gateway
+    from webtools import pubmed
+    pubmed.PUBMED = gw.url                        # PubMed's E-utilities, faked by the gateway
     gw.plan = '[{"source": "pubmed", "query": "apixaban renal", "mesh": ["chronic kidney disease"]}]'   # SPEC §14.1
     gw.mesh = {"Renal Insufficiency, Chronic": ["Renal Insufficiency, Chronic", "Chronic Kidney Disease"]}
     gw.pubmed = [{"pmid": "101", "title": "Apixaban in chronic kidney disease", "journal": "Kidney Int", "year": "2022",

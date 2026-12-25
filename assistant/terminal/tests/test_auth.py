@@ -3,6 +3,7 @@ from conftest import ME
 
 def test_nothing_without_tailscale_login(site):
     import httpx
+
     for path in ("/", "/api/me", "/static/app.js", "/api/screen"):
         assert httpx.get(site.origin + path).status_code == 403
     assert httpx.get(site.origin + "/healthz").text == "ok"
@@ -10,6 +11,7 @@ def test_nothing_without_tailscale_login(site):
 
 def test_doubled_login_header_is_refused(site):
     import httpx
+
     r = httpx.get(site.origin + "/", headers=[("Tailscale-User-Login", "a"), ("Tailscale-User-Login", "b")])
     assert r.status_code == 403
 

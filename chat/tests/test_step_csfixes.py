@@ -6,6 +6,7 @@ import asyncio
 import httpx
 
 from coder import research, tools, verify
+from webtools import pubmed as pubmed_service
 
 
 def cfg():
@@ -41,7 +42,7 @@ def test_ncbi_retries_a_429(monkeypatch):
         calls.append(dict(req.url.params))
         return httpx.Response(429 if len(calls) < 3 else 200, json={"ok": 1})
 
-    monkeypatch.setattr(tools, "PUBMED", "http://127.0.0.1:9")        # local: no waiting between tries
+    monkeypatch.setattr(pubmed_service, "PUBMED", "http://127.0.0.1:9")        # local: no waiting between tries
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:

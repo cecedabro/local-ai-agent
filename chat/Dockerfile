@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
 COPY chat/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY chat/coder ./coder
+COPY tools/webtools ./webtools
 COPY chat/static ./static
 RUN useradd --uid 10001 --no-create-home coder && mkdir /data && chown 10001 /data
 USER 10001

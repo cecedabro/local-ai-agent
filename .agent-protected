@@ -52,6 +52,8 @@ chat/tests/test_accept_files.py
 chat/tests/test_accept_live.py
 # full rights on the homelab: never written by the local agent
 assistant/
+# also runs inside the assistant
+tools/
 chat/coder/gate.py
 chat/coder/cli.py
 chat/coder/webroute.py

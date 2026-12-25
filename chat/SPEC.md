@@ -14,7 +14,7 @@ Human-owned (the agent may not edit): this file, `chat/tests/test_accept_*.py`,
 - Python 3.11, packages from `chat/requirements.txt` only (FastAPI, Jinja2, httpx, argon2-cffi,
   python-multipart, uvicorn, pytest). That file is human-owned: no other packages.
 - Package `chat/coder/`. Entry: `coder.app:create_app(settings: dict | None = None) -> FastAPI`.
-  Run with `uvicorn --factory coder.app:create_app`. Tests import it with `PYTHONPATH=chat`.
+  Run with `uvicorn --factory coder.app:create_app`. Tests import it with `PYTHONPATH=chat:tools`.
 - SQLite at `<DATA_DIR>/coder.db` (stdlib `sqlite3`, one connection per request or a lock;
   WAL mode). Uploaded files live in the database (they are small).
 - Server-rendered pages: Jinja2 templates in `chat/coder/templates/`. Browser code in

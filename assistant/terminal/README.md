@@ -65,5 +65,5 @@ arrow or End takes all of it; `ctrl` and then the right arrow takes one word. Se
 restarts; add them to the `Dockerfile` to keep them.
 
 ## Work on it
-`make terminal-test`, `make terminal-browser-test` (needs Chromium). `tests/dev.py` serves the page on localhost.
+`make -C assistant terminal-test`, `make -C assistant terminal-browser-test` (needs Chromium; `CHROME_BIN` picks it). `tests/dev.py` serves the page on localhost.
 The image is published by commit sha on every merge to main. It is never rolled out automatically.

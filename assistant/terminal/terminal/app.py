@@ -3,6 +3,7 @@
 Every request must (1) carry the login that `tailscale serve` adds, (2) be addressed to ORIGIN's host. Everything
 except the sign-in page also needs a session, and everything that changes something must come from our own page.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -15,11 +16,20 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
-                      verify_authentication_response, verify_registration_response)
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
 from webauthn.helpers import base64url_to_bytes
-from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
-                                      ResidentKeyRequirement, UserVerificationRequirement)
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 
 from . import ai
 from .config import Settings
@@ -34,11 +44,13 @@ log = logging.getLogger("terminal")
 
 
 def challenge_of(credential: dict) -> bytes:
+    """The random number that a passkey signed. We compare it with the ones we gave out."""
     data = json.loads(base64url_to_bytes(credential["response"]["clientDataJSON"]))
     return base64url_to_bytes(data["challenge"])
 
 
 def create_app(settings: Settings | None = None, store: Store | None = None) -> FastAPI:
+    """The whole app. The functions inside share the settings and the database, so nothing is global."""
     s = settings or Settings.from_env()
     db = store or Store(s.db_path)
     cookie = "__Host-terminal" if s.secure else "terminal"
@@ -73,15 +85,21 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             response = PlainTextResponse("too large", 413)
         else:
             response = await call_next(request)
-        response.headers.update({
-            # xterm.js sets styles from script, hence 'unsafe-inline' for styles only
-            "Content-Security-Policy": f"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                       f"img-src 'self'; font-src 'self'; manifest-src 'self'; "
-                                       f"connect-src 'self' {ws_origin}; "
-                                       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
-            "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
-            "Cache-Control": "no-store"})
+        response.headers.update(
+            {
+                # xterm.js sets styles from script, hence 'unsafe-inline' for styles only
+                "Content-Security-Policy": f"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                f"img-src 'self'; font-src 'self'; manifest-src 'self'; "
+                f"connect-src 'self' {ws_origin}; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "Referrer-Policy": "no-referrer",
+                "Cross-Origin-Opener-Policy": "same-origin",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Cache-Control": "no-store",
+            }
+        )
         if s.secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
@@ -101,11 +119,15 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         if not db.code_valid(str(body.get("code", ""))):
             raise HTTPException(403, "that code is wrong or too old")
         opts = generate_registration_options(
-            rp_id=s.rp_id, rp_name="Homelab terminal", user_id=b"owner", user_name="owner",
+            rp_id=s.rp_id,
+            rp_name="Homelab terminal",
+            user_id=b"owner",
+            user_name="owner",
             exclude_credentials=[PublicKeyCredentialDescriptor(id=p[0]) for p in db.passkeys()],
             authenticator_selection=AuthenticatorSelectionCriteria(
-                resident_key=ResidentKeyRequirement.REQUIRED,
-                user_verification=UserVerificationRequirement.REQUIRED))
+                resident_key=ResidentKeyRequirement.REQUIRED, user_verification=UserVerificationRequirement.REQUIRED
+            ),
+        )
         db.add_challenge(opts.challenge, "register")
         return Response(options_to_json(opts), media_type="application/json")
 
@@ -116,16 +138,21 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             challenge = challenge_of(body["credential"])
             if not db.use_challenge(challenge, "register"):
                 raise ValueError("unknown challenge")
-            v = verify_registration_response(credential=body["credential"], expected_challenge=challenge,
-                                             expected_rp_id=s.rp_id, expected_origin=s.origin,
-                                             require_user_verification=True)
+            v = verify_registration_response(
+                credential=body["credential"],
+                expected_challenge=challenge,
+                expected_rp_id=s.rp_id,
+                expected_origin=s.origin,
+                require_user_verification=True,
+            )
         except Exception as exc:
             log.warning("passkey refused: %s", type(exc).__name__)
             raise HTTPException(400, "that passkey was not accepted") from exc
         if not db.use_code(str(body.get("code", ""))):
             raise HTTPException(403, "that code is wrong or too old")
-        db.add_passkey(v.credential_id, v.credential_public_key, v.sign_count,
-                       str(body.get("name", ""))[:40] or "passkey", login_of(request))
+        db.add_passkey(
+            v.credential_id, v.credential_public_key, v.sign_count, str(body.get("name", ""))[:40] or "passkey", login_of(request)
+        )
         log.warning("passkey added")
         return {"ok": True}
 
@@ -145,19 +172,31 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                 raise ValueError("unknown challenge")
             pid = base64url_to_bytes(cred["rawId"])
             known = db.passkey(pid)
-            if not known or known[2] != login_of(request):   # the passkey belongs to one Tailscale login
+            if not known or known[2] != login_of(request):  # the passkey belongs to one Tailscale login
                 raise ValueError("unknown passkey")
-            v = verify_authentication_response(credential=cred, expected_challenge=challenge, expected_rp_id=s.rp_id,
-                                               expected_origin=s.origin, credential_public_key=known[0],
-                                               credential_current_sign_count=known[1],
-                                               require_user_verification=True)
+            v = verify_authentication_response(
+                credential=cred,
+                expected_challenge=challenge,
+                expected_rp_id=s.rp_id,
+                expected_origin=s.origin,
+                credential_public_key=known[0],
+                credential_current_sign_count=known[1],
+                require_user_verification=True,
+            )
         except Exception as exc:
             log.warning("sign-in refused: %s", type(exc).__name__)
             raise HTTPException(401, "that passkey did not work") from exc
         db.used_passkey(pid, v.new_sign_count)
         response = JSONResponse({"ok": True})
-        response.set_cookie(cookie, db.new_session(pid, known[2]), max_age=s.max_seconds, path="/",
-                            secure=s.secure, httponly=True, samesite="strict")
+        response.set_cookie(
+            cookie,
+            db.new_session(pid, known[2]),
+            max_age=s.max_seconds,
+            path="/",
+            secure=s.secure,
+            httponly=True,
+            samesite="strict",
+        )
         log.warning("signed in")
         return response
 
@@ -172,8 +211,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     async def screen(request: Request) -> PlainTextResponse:
         """The last lines as plain text, so a phone can select and copy them."""
         need_session(request)
-        proc = await asyncio.create_subprocess_exec(*s.capture, stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.DEVNULL)
+        proc = await asyncio.create_subprocess_exec(*s.capture, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         out, _ = await asyncio.wait_for(proc.communicate(), 10)
         return PlainTextResponse(out.decode(errors="replace"))
 
@@ -194,7 +232,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             return await ask_agent(request, "GET", "/chat")
         # the cards come straight from the part that wrote them, so the agent cannot show a false one
         answer, (status, cards) = await asyncio.gather(
-            ask_agent(request, "GET", "/chat"), asyncio.to_thread(ai.call, s.hands_url, "GET", "/cards", None, s.approve_key))
+            ask_agent(request, "GET", "/chat"), asyncio.to_thread(ai.call, s.hands_url, "GET", "/cards", None, s.approve_key)
+        )
         return JSONResponse({**json.loads(answer.body), "cards": cards["cards"] if status == 200 else []}, answer.status_code)
 
     @app.post("/api/ai/decide")
@@ -262,7 +301,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             async def output() -> int:
                 while data := await session.read():
                     await ws.send_bytes(data)
-                return 4000                                   # the shell ended
+                return 4000  # the shell ended
 
             async def keys() -> int:
                 while True:
@@ -272,7 +311,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                     if not signed_in(ws):
                         return 4401
                     if msg.get("bytes"):
-                        db.touch(sid)                         # only typing counts as use
+                        db.touch(sid)  # only typing counts as use
                         await session.write(msg["bytes"])
                     elif msg.get("text"):
                         size = json.loads(msg["text"])

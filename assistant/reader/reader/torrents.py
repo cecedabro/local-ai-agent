@@ -1,4 +1,5 @@
 """Plain rules about torrents: why one is slow, and which release is better. No network, so every case has a test."""
+
 from __future__ import annotations
 
 import re
@@ -6,7 +7,7 @@ from datetime import datetime
 
 STOPPED = {"stoppedDL", "pausedDL"}
 DONE = {"uploading", "stalledUP", "queuedUP", "forcedUP", "stoppedUP", "pausedUP", "checkingUP"}
-SLOW = 200_000              # bytes per second
+SLOW = 200_000  # bytes per second
 QUALITY = ["2160p", "1080p", "720p", "480p"]
 
 
@@ -19,6 +20,7 @@ def speed(n: float) -> str:
 
 
 def age(seconds: float) -> str:
+    """A time in one unit: "3 days", "5 hours"."""
     for step, name in ((86400, "days"), (3600, "hours"), (60, "minutes")):
         if seconds >= 2 * step:
             return f"{int(seconds // step)} {name}"
@@ -49,8 +51,11 @@ def diagnose(t: dict, transfer: dict, now: float, tunnel: float | None = None) -
     if down >= SLOW:
         return "it is downloading normally", False
     if tunnel is not None and tunnel < 1000 and transfer.get("dl_info_speed", 0) < 1000 and running > 900:
-        return "no traffic comes in through the VPN at all, so qBittorrent itself is probably stuck (this happened before; " \
-               "a restart of its pod helped)", False
+        return (
+            "no traffic comes in through the VPN at all, so qBittorrent itself is probably stuck (this happened before; "
+            "a restart of its pod helped)",
+            False,
+        )
     if running < 300:
         return "it started less than 5 minutes ago; give it a moment", False
     limits = [n for n in (t.get("dl_limit", 0), transfer.get("dl_rate_limit", 0)) if n > 0]
@@ -73,18 +78,24 @@ def diagnose(t: dict, transfer: dict, now: float, tunnel: float | None = None) -
 
 
 def describe(t: dict, transfer: dict, now: float, tunnel: float | None = None) -> str:
+    """One torrent as text for the model, with the verdict of diagnose()."""
     why, other = diagnose(t, transfer, now, tunnel)
     swarm = t.get("num_complete", -1)
     eta = t.get("eta", 8640000)
-    parts = [f"{t.get('progress', 0):.0%} of {size(t.get('size', 0))}", speed(t.get("dlspeed", 0)),
-             f"seeders: {t.get('num_seeds', 0)} connected, {swarm if swarm >= 0 else 'unknown'} listed",
-             f"downloaders: {t.get('num_leechs', 0)} connected", f"added {age(now - t.get('added_on', now))} ago"]
+    parts = [
+        f"{t.get('progress', 0):.0%} of {size(t.get('size', 0))}",
+        speed(t.get("dlspeed", 0)),
+        f"seeders: {t.get('num_seeds', 0)} connected, {swarm if swarm >= 0 else 'unknown'} listed",
+        f"downloaders: {t.get('num_leechs', 0)} connected",
+        f"added {age(now - t.get('added_on', now))} ago",
+    ]
     if 0 < eta < 8640000:
         parts.append(f"{age(eta)} left")
     return f"{t.get('name', '?')[:120]}\n  {'; '.join(parts)}\n  why: {why}\n  another release would help: {'yes' if other else 'no'}"
 
 
 def words(text: str) -> list[str]:
+    """The plain words of a title. "Schindler's" and "Schindlers" are the same."""
     return re.findall(r"[a-z0-9]+", text.lower().replace("'", ""))
 
 
@@ -97,10 +108,14 @@ def match(wanted: str, items: list[dict], *keys: str) -> list[dict]:
 
 def rank(releases: list[dict], quality: str = "", max_gb: int = 0) -> list[dict]:
     """Best first: allowed by Radarr or Sonarr, then healthy enough to download, then quality, then the smaller file."""
+
     def fits(r: dict) -> bool:
-        return (r.get("protocol") == "torrent" and (r.get("seeders") or 0) > 0
-                and (not max_gb or r.get("size", 0) <= max_gb * 1e9)
-                and (not quality or quality in name(r)))
+        return (
+            r.get("protocol") == "torrent"
+            and (r.get("seeders") or 0) > 0
+            and (not max_gb or r.get("size", 0) <= max_gb * 1e9)
+            and (not quality or quality in name(r))
+        )
 
     def name(r: dict) -> str:
         return r.get("quality", {}).get("quality", {}).get("name", "")
@@ -115,15 +130,22 @@ def rank(releases: list[dict], quality: str = "", max_gb: int = 0) -> list[dict]
 
 def same_release(r: dict, name: str, code: str) -> bool:
     """Is this release the torrent with that name or that code (hash)? Many indexers leave the code out, so the name counts too."""
-    return (bool(name) and str(r.get("title", "")).strip().lower() == name.strip().lower()
-            or bool(code) and str(r.get("infoHash") or "").lower() == code.lower())
+    return (
+        bool(name)
+        and str(r.get("title", "")).strip().lower() == name.strip().lower()
+        or bool(code)
+        and str(r.get("infoHash") or "").lower() == code.lower()
+    )
 
 
 def describe_release(n: int, r: dict, current: bool = False) -> str:
+    """One release as text for the model. current: this is the one that is downloading now."""
     langs = ", ".join(x.get("name", "") for x in r.get("languages", [])[:3]) or "unknown"
-    text = (f"{n}. {r.get('title', '?')[:140]}\n  {r.get('quality', {}).get('quality', {}).get('name', '?')}; {size(r.get('size', 0))}; "
-            f"{r.get('seeders') or 0} seeders, {r.get('leechers') or 0} downloaders; language {langs}; "
-            f"{int(r.get('ageHours', 0) // 24)} days old; from {r.get('indexer', '?')[:40]}")
+    text = (
+        f"{n}. {r.get('title', '?')[:140]}\n  {r.get('quality', {}).get('quality', {}).get('name', '?')}; {size(r.get('size', 0))}; "
+        f"{r.get('seeders') or 0} seeders, {r.get('leechers') or 0} downloaders; language {langs}; "
+        f"{int(r.get('ageHours', 0) // 24)} days old; from {r.get('indexer', '?')[:40]}"
+    )
     if current:
         return text + "\n  THIS IS THE ONE THAT IS DOWNLOADING NOW, so it is not an alternative"
     if r.get("rejected"):
@@ -132,6 +154,7 @@ def describe_release(n: int, r: dict, current: bool = False) -> str:
 
 
 def ago_seconds(stamp: str, now: float) -> float:
+    """How long ago a time such as 2026-12-24T10:00:00Z was."""
     return now - datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
 

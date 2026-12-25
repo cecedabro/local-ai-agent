@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [assistant/agent/**, .github/workflows/agent-image.yml]
   pull_request:
-    paths: [assistant/agent/**, Makefile, .github/workflows/agent-image.yml]
+    paths: [assistant/agent/**, assistant/Makefile, .github/workflows/agent-image.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: make agent-test
+      - run: make -C assistant agent-test
   # published by commit sha on main only; the homelab repo pins the digest by hand
   build:
     needs: test

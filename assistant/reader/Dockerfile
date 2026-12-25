@@ -28,6 +28,7 @@ WORKDIR /app
 COPY assistant/reader/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY assistant/reader/reader reader
+COPY tools/webtools webtools
 COPY --from=docs /src/docs.db /docs/docs.db
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 1000

@@ -1,6 +1,7 @@
 """Downloads and other copies of one title. This part has the keys of Radarr, Sonarr and qBittorrent, and never sees the model or a chat.
 Port 8080 (look) is for talk.py. Port 8081 (switch) is for Scopeo itself, with a key, after a person pressed the button.
 Release names stay in here: strangers write them. Others only get quality, size, sharers and language, and an id made here."""
+
 from __future__ import annotations
 
 import logging
@@ -17,31 +18,37 @@ from reader.registry import ToolError
 from reader.torrents import QUALITY, diagnose, same_release
 
 log = logging.getLogger("uvicorn.error")
-KEEP = 600                    # seconds that the id of a copy stays valid
-PER_DAY = 2                   # switches for one title in 24 hours; Scopeo has its own limits per person
+KEEP = 600  # seconds that the id of a copy stays valid
+PER_DAY = 2  # switches for one title in 24 hours; Scopeo has its own limits per person
+MAX_COPIES = 5
 MAX_GB = 25
 
 
 def quality(r: dict) -> str:
+    """The quality of a release, such as 1080p."""
     name = str(r.get("quality", {}).get("quality", {}).get("name", ""))
     return next((q for q in QUALITY if q in name), "unknown")
 
 
 @dataclass
 class Copy:
-    title: tuple[str, int]              # ("movie", tmdb id)
+    """Another copy that was offered. All of this stays here; the page and the model only get an id or a mark."""
+
+    title: tuple[str, int]  # ("movie", tmdb id)
     arr: Arr
     guid: str
     indexer: int
     name: str
     code: str
-    old: dict | None                    # the row of the queue that it would replace
+    old: dict | None  # the row of the queue that it would replace
     made: float
     used: bool = False
 
 
 @dataclass
 class Copies:
+    """known: the copies that were offered and are still valid. done: when a title was switched, for the daily limit."""
+
     radarr: Arr
     sonarr: Arr
     qbit: Qbit
@@ -52,6 +59,7 @@ class Copies:
 
     # ---- look
     def _title(self, kind: str, tmdb: int) -> tuple[Arr, dict]:
+        """The film or series in Radarr or Sonarr. Raises "not_here" when it was never requested."""
         arr, path = (self.radarr, "/api/v3/movie") if kind == "movie" else (self.sonarr, "/api/v3/series")
         found = next((m for m in arr.get(path) if m.get("tmdbId") == tmdb), None)
         if not found:
@@ -69,6 +77,7 @@ class Copies:
         return list(rows.values())
 
     def status(self, kind: str, tmdb: int) -> dict:
+        """How the downloads of one title go. See why() for the reasons."""
         arr, item = self._title(kind, tmdb)
         rows, torrents = self._queue(arr, kind, item), {t["hash"].lower(): t for t in self.qbit.get("/api/v2/torrents/info")}
         transfer = self.qbit.get("/api/v2/transfer/info") if rows else {}
@@ -79,50 +88,91 @@ class Copies:
                 continue
             _, helps = diagnose(t, transfer, self.now())
             eta = t.get("eta", 8640000)
-            out.append({"percent": int(t.get("progress", 0) * 100), "speed": int(t.get("dlspeed", 0)), "sharers": max(0, t.get("num_seeds", 0)),
-                        "sharers_listed": max(0, t.get("num_complete", 0), t.get("num_seeds", 0)), "size": int(t.get("size", 0)),
-                        "seconds_left": eta if 0 < eta < 8640000 else None, "running": int(self.now() - t.get("added_on", self.now())),
-                        "quality": quality(row), "season": row.get("seasonNumber") if kind == "tv" else None,
-                        "finished": t.get("progress", 0) >= 1, "why": why(t, transfer, self.now()), "other_copy_helps": helps})
-        return {"downloads": out[:10], "in_library": bool(item.get("hasFile")) or (item.get("statistics") or {}).get("percentOfEpisodes", 0) >= 100}
+            out.append(
+                {
+                    "percent": int(t.get("progress", 0) * 100),
+                    "speed": int(t.get("dlspeed", 0)),
+                    "sharers": max(0, t.get("num_seeds", 0)),
+                    "sharers_listed": max(0, t.get("num_complete", 0), t.get("num_seeds", 0)),
+                    "size": int(t.get("size", 0)),
+                    "seconds_left": eta if 0 < eta < 8640000 else None,
+                    "running": int(self.now() - t.get("added_on", self.now())),
+                    "quality": quality(row),
+                    "season": row.get("seasonNumber") if kind == "tv" else None,
+                    "finished": t.get("progress", 0) >= 1,
+                    "why": why(t, transfer, self.now()),
+                    "other_copy_helps": helps,
+                }
+            )
+        return {
+            "downloads": out[:10],
+            "in_library": bool(item.get("hasFile")) or (item.get("statistics") or {}).get("percentOfEpisodes", 0) >= 100,
+        }
 
     def copies(self, kind: str, tmdb: int) -> dict:
         """Up to 5 other copies: allowed by the profile, in the same quality, never the one that is downloading now."""
         arr, item = self._title(kind, tmdb)
+        old, found = self._releases(arr, kind, item)
+        torrents = self.qbit.get("/api/v2/torrents/info")
+        # Most sharers first. More than 30 makes no difference any more; then the smaller file is faster.
+        found = sorted(found, key=lambda r: (-min(r.get("seeders") or 0, 30), r.get("size", 0)))
+        best = [r for r in found if self._is_alternative(r, old, torrents)][:MAX_COPIES]
+        with self.lock:
+            self.known = {key: copy for key, copy in self.known.items() if self.now() - copy.made < KEEP}
+            offered = [self._offer(r, (kind, tmdb), arr, old) for r in best]
+        return {"copies": offered, "replaces": bool(old)}
+
+    def _releases(self, arr: Arr, kind: str, item: dict) -> tuple[dict | None, list[dict]]:
+        """(what is downloading now, everything the indexers have for the same film, season or episode)."""
         rows = self._queue(arr, kind, item)
         if kind == "movie":
             if item.get("hasFile"):
                 raise ToolError("already_here")
-            old = rows[0] if rows else None
-            found = arr.get("/api/v3/release", movieId=item["id"])
-        else:
-            if len(rows) != 1:
-                raise ToolError("nothing_downloading" if not rows else "more_downloads")
-            old = rows[0]
-            if len(old["episodes"]) > 1:
-                found = [r for r in arr.get("/api/v3/release", seriesId=item["id"], seasonNumber=old["seasonNumber"]) if r.get("fullSeason")]
-            else:
-                found = arr.get("/api/v3/release", episodeId=old["episodeId"])
-        torrents = self.qbit.get("/api/v2/torrents/info")
+            return rows[0] if rows else None, arr.get("/api/v3/release", movieId=item["id"])
+        if len(rows) != 1:  # for a series we only know what to replace when one thing is downloading
+            raise ToolError("more_downloads" if rows else "nothing_downloading")
+        old = rows[0]
+        if len(old["episodes"]) == 1:
+            return old, arr.get("/api/v3/release", episodeId=old["episodeId"])
+        season = arr.get("/api/v3/release", seriesId=item["id"], seasonNumber=old["seasonNumber"])
+        return old, [r for r in season if r.get("fullSeason")]
+
+    @staticmethod
+    def _is_alternative(r: dict, old: dict | None, torrents: list[dict]) -> bool:
+        """Whether this release may be offered instead of the one that is downloading now."""
+        if r.get("protocol") != "torrent" or (r.get("seeders") or 0) < 1 or r.get("size", 0) > MAX_GB * 1e9:
+            return False
+        # While something is downloading, Radarr refuses every other release for that reason alone. Other reasons count.
+        if any("release in queue" not in str(reason).lower() for reason in r.get("rejections", [])):
+            return False
+        if old:
+            if quality(r) != quality(old):
+                return False
+            if same_release(r, str(old.get("title") or ""), str(old.get("downloadId") or "")):
+                return False
         # Many indexers leave the hash out; then only the name counts, and qBittorrent refuses what still slips through.
-        best = []
-        for r in sorted(found, key=lambda r: (-(min(r.get("seeders") or 0, 30)), r.get("size", 0))):
-            refused = [x for x in r.get("rejections", []) if "release in queue" not in str(x).lower()]
-            running = any(same_release(r, t.get("name", ""), t.get("hash", "")) for t in torrents) or bool(
-                old and same_release(r, str(old.get("title") or ""), str(old.get("downloadId") or "")))
-            if (r.get("protocol") != "torrent" or refused or running or (r.get("seeders") or 0) < 1 or r.get("size", 0) > MAX_GB * 1e9
-                    or old and quality(r) != quality(old)):
-                continue
-            best.append(r)
-        out = []
-        with self.lock:
-            self.known = {k: c for k, c in self.known.items() if self.now() - c.made < KEEP}
-            for r in best[:5]:
-                key = secrets.token_urlsafe(16)
-                self.known[key] = Copy((kind, tmdb), arr, r["guid"], r["indexerId"], r["title"], str(r.get("infoHash") or "").lower(), old, self.now())
-                out.append({"id": key, "quality": quality(r), "size": int(r.get("size", 0)), "sharers": int(r.get("seeders") or 0),
-                            "languages": [str(x.get("name", ""))[:20] for x in r.get("languages", [])[:3]]})
-        return {"copies": out, "replaces": bool(old)}
+        return not any(same_release(r, t.get("name", ""), t.get("hash", "")) for t in torrents)
+
+    def _offer(self, r: dict, title: tuple[str, int], arr: Arr, old: dict | None) -> dict:
+        """Remembers a copy under a new random id, and returns the part that others may know."""
+        key = secrets.token_urlsafe(16)
+        self.known[key] = Copy(
+            title=title,
+            arr=arr,
+            guid=r["guid"],
+            indexer=r["indexerId"],
+            name=r["title"],
+            code=str(r.get("infoHash") or "").lower(),
+            old=old,
+            made=self.now(),
+        )
+        return {
+            "id": key,
+            "quality": quality(r),
+            "size": int(r.get("size", 0)),
+            "sharers": int(r.get("seeders") or 0),
+            "languages": [str(x.get("name", ""))[:20] for x in r.get("languages", [])[:3]],
+        }
 
     # ---- switch
     def switch(self, key: str, kind: str, tmdb: int) -> dict:
@@ -140,11 +190,12 @@ class Copies:
             self._switch(copy, kind, tmdb)
         except ToolError:
             with self.lock:
-                self.done[copy.title].pop()             # it changed nothing, so it does not count
+                self.done[copy.title].pop()  # it changed nothing, so it does not count
             raise
         return {"ok": True}
 
     def _switch(self, copy: Copy, kind: str, tmdb: int) -> None:
+        """The switch itself. Everything is looked up again first, because minutes may have passed since the copy was offered."""
         arr, item = self._title(kind, tmdb)
         rows, torrents = self._queue(arr, kind, item), self.qbit.get("/api/v2/torrents/info")
         old = copy.old and next((q for q in rows if q["downloadId"].lower() == copy.old["downloadId"].lower()), None)
@@ -164,9 +215,12 @@ class Copies:
             raise ToolError("same_copy" if "failed to add torrent" in res.text.lower() else "refused")
         if old:
             try:
-                arr.http.delete(f"/api/v3/queue/{int(old['id'])}", timeout=60,
-                                params={"removeFromClient": "true", "blocklist": "true", "skipRedownload": "true"}).raise_for_status()
-            except httpx.HTTPError as e:                    # both run now; the first that is ready wins, so this is no failure
+                arr.http.delete(
+                    f"/api/v3/queue/{int(old['id'])}",
+                    timeout=60,
+                    params={"removeFromClient": "true", "blocklist": "true", "skipRedownload": "true"},
+                ).raise_for_status()
+            except httpx.HTTPError as e:  # both run now; the first that is ready wins, so this is no failure
                 log.warning("switch %s %d: the old one could not be removed (%s)", kind, tmdb, type(e).__name__)
         log.info("switch %s %d: done", kind, tmdb)
 
