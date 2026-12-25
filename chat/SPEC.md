@@ -220,8 +220,8 @@ only use these hooks; the reference markup is `docs/design/chat/2026-11-17-chat-
   slower, never "done"; back to `idle` the water drains. JS sets no inline styles other than these
   CSS variables and the fade delays of stream.js `renderFade`.
 - Context bar: `.ctx .bar > i` with `--used` (0–1) and `.line` with `--at` (the
-  `compress_at / max` fraction), `#ctx-text`, `button#compress`. `#ctx` is `hidden` until
-  the chat reaches 75 % of `compress_at` (app.js `CTX_SHOW`).
+  `compress_at / max` fraction), `#ctx-text`, `button#compress`. It always shows,
+  except while the phone keyboard is open.
 - Profile menu: `#pmenu .opt.on` (+ `aria-current`) is the profile you are in. Signing out is `#logout` on `/account`.
 - Sizes: the main buttons are 44 px high on phones; a phone hides an answer's big drop once it has text.
 - Streaming text: stream.js `Typewriter` buffers the deltas and releases letters every frame at a
