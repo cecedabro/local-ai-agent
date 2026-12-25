@@ -5,6 +5,7 @@ import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Fo
   orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail } from "./stream.js";
 import { matrix } from "./matrix.js";
 import { pickModel, watchModel } from "./model.js";
+import { watchLock } from "./lock.js";
 
 const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
@@ -61,6 +62,7 @@ export async function api(path, opts = {}) {
   const res = await fetch(path, { method: opts.method || "GET", headers, signal: opts.signal,
     body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body });
   if (res.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+  if (res.status === 423) { location.replace("/unlock"); throw new Error("locked"); }       // ENCRYPTION.md: the passkey lock
   return res;
 }
 
@@ -1072,6 +1074,7 @@ async function start() {
     radio.addEventListener("input", () => { try { localStorage.setItem("coder-mode", radio.value); } catch { /* ignore */ } });
   });
   $("#input").addEventListener("input", saveDraft);
+  watchLock();
   setupFiles();
   setupSidebar();
   setProfile(state.profile);

@@ -37,16 +37,32 @@
     <button type="button" class="primary" id="passkey-add">Add a passkey</button>
     <p id="passkey-msg" class="small" role="status"></p>
   </section>
-  <section class="card">
-    <h2>Encryption check</h2>
-    <p class="muted small">Your chats are not encrypted with your passkey yet. This checks whether that will work on this
-      device. It uses no chats, stores nothing and sends nothing to Dewdrop.</p>
-    <button type="button" class="primary" id="keycheck">Check this device</button>
-    <ul id="keycheck-out" class="plain" hidden>
-      <li><span class="muted small">Key code</span> <b id="keycheck-key"></b></li>
-      <li><span class="muted small">Passkey code</span> <b id="keycheck-passkey"></b></li>
-    </ul>
-    <p id="keycheck-msg" class="small" role="status"></p>
+  <section class="card" id="lock" hidden>
+    <h2>Lock your chats</h2>
+    <div id="lock-is-off">
+      <p class="muted small">Your chats are encrypted, but the server can open them. With this lock they open only with <b>your
+        passkey and the server's key together</b>: whoever runs the server can't open your stored chats without you. While
+        Dewdrop answers you, it still has to read that chat.</p>
+      <p class="muted small">You get a recovery code. Without your passkey and that code, nobody can bring your chats back.</p>
+      <button type="button" class="primary" id="lock-on">Lock with my passkey</button>
+    </div>
+    <div id="lock-is-on" hidden>
+      <p class="muted small"><b>Locked with your passkey.</b> Dewdrop asks for it when you sign in and after 15 minutes without use.</p>
+      <p><button type="button" id="lock-code">Make a new recovery code</button>
+        <button type="button" class="link small" id="lock-off">Switch the lock off</button></p>
+      <details><summary class="small">Let another passkey unlock your chats</summary>
+        <p class="muted small">First add it under Passkeys. Then use a passkey that already works, or type your recovery code here.</p>
+        <input id="lock-with-code" placeholder="Recovery code (only without a working passkey)" aria-label="Recovery code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="button" id="lock-add">Add that passkey</button>
+      </details>
+    </div>
+    <form id="lock-form" autocomplete="off"><div id="lock-step" hidden>
+      <p class="small">Your recovery code. Save it in your password manager or on paper: it is shown only now.</p>
+      <p><code id="lock-new-code"></code> <button type="button" class="link small" id="lock-copy">Copy</button></p>
+      <input id="lock-typed" placeholder="Type or paste it here once" aria-label="The recovery code again" autocapitalize="characters" autocorrect="off" spellcheck="false">
+      <p><button class="primary" id="lock-confirm">I saved it</button> <button type="button" class="link small" id="lock-cancel">Cancel</button></p>
+    </div></form>
+    <p id="lock-msg" class="small" role="status"></p>
   </section>
   <section class="card">
     <h2>How Dewdrop works</h2>
@@ -68,6 +84,6 @@
 <script type="module" src="/static/js/icons.js"></script>
 <script type="module" src="/static/js/password.js"></script>
 <script type="module" src="/static/js/account.js"></script>
-<script type="module" src="/static/js/keycheck.js"></script>
+<script type="module" src="/static/js/lock.js"></script>
 </body>
 {% endblock %}

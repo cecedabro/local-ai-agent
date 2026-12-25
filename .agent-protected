@@ -57,6 +57,9 @@ tools/
 chat/coder/gate.py
 chat/coder/cli.py
 chat/coder/webroute.py
+chat/coder/lock.py
+chat/static/js/lock.js
+chat/tests/test_lock.py
 chat/tests/test_webroute.py
 chat/static/js/locked.js
 chat/tests/test_gate.py

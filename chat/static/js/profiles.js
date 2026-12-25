@@ -19,6 +19,7 @@ async function api(path, opts = {}) {
   const res = await fetch(path, { method: opts.method || "GET", headers,
     body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body });
   if (res.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+  if (res.status === 423) { location.replace("/unlock"); throw new Error("locked"); }       // ENCRYPTION.md: the passkey lock
   return res;
 }
 

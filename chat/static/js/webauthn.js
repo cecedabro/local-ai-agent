@@ -20,7 +20,12 @@
     return { ...o, challenge: b64uToBuf(o.challenge),
       allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: b64uToBuf(c.id) })) };
   }
+  /** What goes to the server. Never the key a passkey made for the chat lock (lock.js): that part is taken out. */
   function toJSON(cred) {
+    const out = asJSON(cred), { prf, ...rest } = out.clientExtensionResults || {};
+    return { ...out, clientExtensionResults: rest };
+  }
+  function asJSON(cred) {
     if (cred.toJSON) return cred.toJSON();
     const r = cred.response, out = { id: cred.id, rawId: bufToB64u(cred.rawId), type: cred.type,
       clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
@@ -40,15 +45,19 @@
   /** Add a passkey for the signed-in user. Resolves to true when it was saved. */
   async function addPasskey(name) {
     const opts = await (await post("/api/passkeys/register/options")).json();
-    const cred = await navigator.credentials.create({ publicKey: creationOptions(opts) });
+    const cred = await navigator.credentials.create({ publicKey: { ...creationOptions(opts), extensions: { prf: {} } } });
     const res = await post("/api/passkeys/register/verify", { credential: toJSON(cred), name });
     return res.ok;
   }
   /** Sign in with any passkey of this site. Resolves to the response (ok, 401 or 429). */
   async function signIn() {
     const opts = await (await post("/api/passkeys/login/options")).json();
-    const cred = await navigator.credentials.get({ publicKey: requestOptions(opts) });
-    return post("/api/passkeys/login/verify", { credential: toJSON(cred) });
+    const first = new TextEncoder().encode("dewdrop/passkey-lock/v1");                 // the same as in lock.js
+    const cred = await navigator.credentials.get({ publicKey: { ...requestOptions(opts), extensions: { prf: { eval: { first } } } } });
+    const res = await post("/api/passkeys/login/verify", { credential: toJSON(cred) });
+    const secret = cred.getClientExtensionResults().prf?.results?.first;
+    if (res.ok && secret) await (await import("/static/js/lock.js")).unlockAfterSignIn(bufToB64u(cred.rawId), secret);
+    return res;
   }
   function deviceName() {
     const ua = navigator.userAgent;
@@ -93,7 +102,8 @@
       list.addEventListener("click", async (ev) => {
         const b = ev.target.closest("[data-remove]");
         if (b && confirm("Remove this passkey? You can still sign in with your password.")) {
-          await fetch("/api/passkeys/" + b.dataset.remove, { method: "DELETE", headers: { "X-Coder": "1" } });
+          const res = await fetch("/api/passkeys/" + b.dataset.remove, { method: "DELETE", headers: { "X-Coder": "1" } });
+          document.getElementById("passkey-msg").textContent = res.status === 409 ? (await res.json()).error : "";
           draw();
         }
       });

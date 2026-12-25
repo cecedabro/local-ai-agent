@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-25
+- **Lock your chats with your passkey** (Settings, off until you switch it on): your stored chats then open only with your passkey
+  and the server's key together. With a recovery code. Locks itself after 15 minutes without use. (`ENCRYPTION.md`)
 - Uncensored searches the web and opens pages through the VPN, or not at all (`coder/webroute.py`, SPEC §12.3). General and
   Clear Source go the normal way.
 - The web and PubMed functions moved from `coder/tools.py` to the shared [`tools/webtools/`](../tools/README.md). Nothing changes

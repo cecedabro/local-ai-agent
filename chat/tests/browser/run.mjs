@@ -8,6 +8,7 @@
 //   round 6: files in and out: attach (chip with tokens, a refused file), a file the model made, "Download as" (§16)
 //   round 15: the tidy-up: no fixed badge, menu tick, context bar, phone sizes, folded sources, sign out in settings
 //   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion
+//   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -82,7 +83,7 @@ async function main() {
     if (!/150–200 ms/.test(text)) throw new Error("answer text missing: " + text.slice(0, 80));
     if (!(await ev(`!!document.querySelector('.ai .bub pre code')`))) throw new Error("markdown code block not rendered");
     if (await ev(`!!document.querySelector('.ai .bub .orb.tiny')`)) throw new Error("the tiny writing drop should be gone when done");
-    if (!(await ev(`document.querySelectorAll('#convs .conv').length>=1`))) throw new Error("the chat is missing in the sidebar");
+    await waitFor(() => ev(`document.querySelectorAll('#convs .conv').length>=1`), 3000, "the chat in the sidebar");
     if (!/autocomplete/.test(await ev(`document.getElementById('chat-title').textContent`))) throw new Error("the title at the top is not the chat's title");
     const gap = await ev(`document.getElementById('composer').getBoundingClientRect().right-document.getElementById('send').getBoundingClientRect().right`);
     if (gap > 30) throw new Error("the send button is not at the right end of the composer (" + Math.round(gap) + "px from it)");
@@ -494,26 +495,70 @@ async function main() {
     const me = await ev(`fetch('/api/me').then(r=>r.json())`);
     if (me.username !== "cedric") throw new Error("signed in as " + JSON.stringify(me));
   });
-  await check("encryption check: a passkey that can make a key gives the same codes twice and sends nothing", async () => {
-    const { authenticatorId } = await cmd("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1",
-      transport: "usb", hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await check("passkey lock: on with a code typed back, locked without the passkey, open with it or the code, off again", async () => {
+    const api = (path, o = "") => ev(`fetch('${path}',{headers:{'X-Coder':'1','Content-Type':'application/json'}${o}}).then(async r=>[r.status,await r.text()])`);
+    const click = (i) => ev(`document.getElementById('${i}').click()`);
+    const says = (i, re, ms = 10000) => waitFor(() => ev(`${re}.test(document.getElementById('${i}').textContent)`), ms, `${re} in #${i}`);
+    const signOut = async () => { await ev(`fetch('/api/logout',{method:'POST',headers:{'X-Coder':'1'}})`); await cmd("Network.clearBrowserCookies"); };
+    const bodies = [];
+    const old = ws.onmessage;
+    ws.onmessage = (m) => { const j = JSON.parse(m.data); if (j.method === "Network.requestWillBeSent" && j.params.request.postData) bodies.push(j.params.request.postData); old(m); };
     await go("/account");
-    const run = async () => {
-      await ev(`document.getElementById('keycheck').click()`);
-      await waitFor(() => ev(`!document.getElementById('keycheck').disabled && document.getElementById('keycheck-msg').textContent!==''`), 10000, "the check's result");
-      return ev(`[document.getElementById('keycheck-out').hidden,document.getElementById('keycheck-key').textContent,document.getElementById('keycheck-passkey').textContent,document.getElementById('keycheck-msg').textContent]`);
-    };
-    const none = await run();                                       // only the older passkey, which has no key to give
-    if (!none[0] || !/can't make a key/.test(none[3])) throw new Error("a passkey without a key should say so: " + none);
-    await ev(`(async()=>{const r=(n)=>crypto.getRandomValues(new Uint8Array(n));await navigator.credentials.create({publicKey:{rp:{name:'t'},` +
-      `user:{id:r(8),name:'t',displayName:'t'},challenge:r(32),pubKeyCredParams:[{type:'public-key',alg:-7}],extensions:{prf:{}},` +
-      `authenticatorSelection:{residentKey:'required',userVerification:'required',authenticatorAttachment:'cross-platform'}}})})()`);
-    await ev(`(()=>{window.sent=0;const f=window.fetch;window.fetch=(...a)=>{window.sent++;return f(...a)}})()`);
-    await cmd("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first });    // or it answers "no passkey" first
-    const a = await run(), b = await run();
-    if (a[0] || !/^\d{3} \d{3}$/.test(a[1]) || !/^\d{3} \d{3}$/.test(a[2])) throw new Error("no codes: " + a);
-    if (a[1] !== b[1] || a[2] !== b[2]) throw new Error("the codes differ between two checks");
-    if (await ev(`window.sent`)) throw new Error("the check sent something");
+    await waitFor(() => ev(`!document.getElementById('lock').hidden`), 5000, "the lock's card");
+    await click("lock-on");
+    await says("lock-msg", /can't make a key/);                                  // the older passkey has none
+    await cmd("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first });
+    await cmd("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "usb",
+      hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    await click("passkey-add");
+    await says("passkey-msg", /added/i);
+    await click("lock-on");
+    await waitFor(() => ev(`!document.getElementById('lock-step').hidden`), 10000, "the recovery code");
+    const code = await ev(`document.getElementById('lock-new-code').textContent`);
+    if (!/^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/.test(code)) throw new Error("not a recovery code");
+    const type = (v) => ev(`(document.getElementById('lock-typed').value=${JSON.stringify(v)},document.getElementById('lock-form').requestSubmit())`);
+    await type("0000" + code.slice(4) + "x");
+    await says("lock-msg", /not the same/);
+    if (JSON.parse((await api("/api/lock"))[1]).on) throw new Error("on before the code was typed back");
+    await type(code.toLowerCase().replace(/-/g, " "));
+    await says("lock-msg", /locked with your passkey/);
+    const mine = await api("/api/chats");
+    if (mine[0] !== 200) throw new Error("locked in the session that switched it on");
+    const cid = JSON.parse(mine[1])[0].id;
+    if ((await api(`/api/chats/${cid}`))[0] !== 200) throw new Error("the chat does not open while unlocked");
+    await signOut();
+    await go("/login");                                                         // the password alone
+    await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
+    await waitFor(() => ev(`location.pathname==='/unlock'`), 10000, "the unlock page");
+    for (const p of ["/api/chats", "/api/profiles/general", `/api/chats/${cid}`, `/api/chats/${cid}/live`]) {
+      const got = (await api(p))[0];
+      if (got !== 423) throw new Error(`${p} is not locked (${got})`);
+    }
+    const tryCode = (v) => ev(`(document.getElementById('unlock-code').value=${JSON.stringify(v)},document.getElementById('unlock-form').requestSubmit())`);
+    await tryCode("0000-0000-0000-0000-0000-0000-0000-0000");
+    await says("unlock-msg", /not right/);
+    await tryCode(code);
+    await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the recovery code");
+    await signOut();
+    await go("/login");                                                         // the password, then the unlock page's button
+    await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
+    await waitFor(() => ev(`location.pathname==='/unlock' && document.getElementById('unlock-passkey').offsetHeight>20`), 10000, "a visible unlock button");
+    await click("unlock-passkey");
+    await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the unlock button");
+    await signOut();
+    await go("/login");                                                         // one passkey prompt signs in and unlocks
+    await click("passkey-signin");
+    await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the passkey");
+    await sendText("html please"); await idle();                                 // writing works too
+    await go("/account");
+    await waitFor(() => ev(`!document.getElementById('lock-is-on').hidden`), 5000, "the card says it is on");
+    await click("lock-off");
+    await says("lock-msg", /lock is off/);
+    if ((await api("/api/chats"))[0] !== 200 || JSON.parse((await api("/api/lock"))[1]).on) throw new Error("not off");
+    ws.onmessage = old;
+    const sent = bodies.join("\n"), bare = code.replace(/-/g, "");
+    if (!sent.includes('"main"') || /"prf"/.test(sent) || sent.includes(code) || sent.includes(bare)) throw new Error("a secret was sent, or nothing was watched");
+    errors.length = 0;                                                          // "locked" and "signed out" leave the page
   });
 
   await check("password: the eye shows it, change it on /account, sign in with the new one (SPEC §17)", async () => {
