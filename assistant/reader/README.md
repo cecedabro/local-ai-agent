@@ -41,4 +41,16 @@ internet and without keys, cluster account or repos. It opens only pages a searc
 `RADARR_API_KEY`, `SONARR_API_KEY`, `QBITTORRENT_USER`, `QBITTORRENT_PASSWORD`, `DOCS`, `REPOS` (default `/repos`, mounted read-only),
 and `*_URL` when an address differs. In the cluster it uses its own read-only account, without access to Secrets.
 
-`make reader-test` runs the tests against pretend servers.
+`make -C assistant reader-test` runs the tests against pretend servers.
+
+## Where things are
+| File | What |
+|---|---|
+| `reader/app.py` | the list of tools with their descriptions, and the web service around it |
+| `reader/registry.py` | what a tool is, the check of its arguments, and the cleaning of its text |
+| `reader/cluster.py`, `media.py`, `repos.py`, `docs.py`, `web.py` | the tools, by subject |
+| `reader/torrents.py` | the rules for torrents: why one is slow, which release is better |
+| `reader/files.py` | the files tab |
+| `build_docs.py` | makes the documentation database when the image is built |
+
+The search and the opening of pages come from the shared [`tools/webtools`](../../tools/README.md).

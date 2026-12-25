@@ -43,6 +43,12 @@ changing architecture. Decisions below are settled unless the user says otherwis
 - Work from the `TODO (task Sxx)` docstrings: they list the exact steps. Change only the named function.
 - Human-owned (see `.agent-protected`): tests, templates, `chat/static/css/`, the vendored files.
 
+## tools/ and assistant/
+- `tools/webtools/` is shared by `chat/` and `assistant/`: stateless, no secrets, Python 3.11 and 3.12. Rules: `tools/README.md`.
+- `chat/` never imports from `assistant/`, nor the other way round, and `tools/` imports from neither (`make lint` checks it).
+- `assistant/` has rights on the homelab and is human-owned (`.agent-protected`). Overview: `assistant/README.md`.
+- A change that somebody can notice gets a line in the `CHANGELOG.md` of `chat/`, `assistant/` or `tools/`.
+
 ## Agent runs (agent-loop)
 - Runs are non-interactive: nobody answers questions. Never end with a question or a plan; make the
   edits, run the task's accept command, fix what fails, then stop.
@@ -53,4 +59,5 @@ changing architecture. Decisions below are settled unless the user says otherwis
 - `make lint` — must pass before committing.
 - `make test` — harness self-test.
 - `make check` — the agent loop's project check (compile + `status/tests/test_unit_*.py`).
+- `make -C tools test`, `make -C assistant test` — the shared tools and the homelab assistant.
 - `make status-test` — all contract tests of the status service.

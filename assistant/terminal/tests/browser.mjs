@@ -1,5 +1,5 @@
 // The whole path in a real Chromium with a virtual passkey: set up the device, unlock, type, lock, unlock again.
-// Run: make terminal-browser-test   (CHROME_BIN picks the browser)
+// Run: make -C assistant terminal-browser-test   (CHROME_BIN picks the browser)
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

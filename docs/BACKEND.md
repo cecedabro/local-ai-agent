@@ -23,7 +23,7 @@ factory; one process, async throughout.
 | `context.py` | Token counting, the window (`compress_at` = 75 %), summarising older messages, the system prompt per profile | |
 | `answer.py` | `run_answer`: one General answer, tool rounds (max 4), events, storage; hands Clear Source to `research.run_evidence` | `make_file` (loop D) |
 | `profiles.py` | The two profiles, default sources (`SEED`), per-user settings and sources, the profile API shape, document text (PDF) | |
-| `tools.py` | Tool specs and runner for General; SearXNG search; `fetch_page` (SSRF-safe); PubMed, MeSH, PubMed Central (`ncbi_get` throttle) | `is_public`, `fetch_page`, `html_text` are human-owned |
+| `tools.py` | Tool specs and runner for General. The tools themselves are in `tools/webtools/`, shared with the homelab assistant: SearXNG search; `fetch_page` (SSRF-safe); PubMed, MeSH, PubMed Central (`ncbi_get` throttle) | `is_public`, `fetch_page`, `html_text` are human-owned |
 | `research.py` | Clear Source: plan, gather, read one by one, second round, write, `focus` for long pages | Prompts at the top of the file |
 | `verify.py` | The checker: quotes, sentences, citations, `find_quote`, `check` | Pure functions |
 | `files.py` | Files in and out (SPEC §16, loop D) | Pure functions |
