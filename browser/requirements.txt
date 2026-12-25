@@ -1,0 +1,5 @@
+# The browser service. Pin with ==. playwright has the same version as the image in the Dockerfile.
+playwright==1.66.1
+fastapi==0.115.6
+uvicorn==0.34.0
+httpx==0.28.1

@@ -41,6 +41,7 @@ changing architecture. Decisions below are settled unless the user says otherwis
 - Spec: `chat/SPEC.md`. FastAPI + Jinja2 + httpx, packages only from `chat/requirements.txt`.
 - Tests: `make chat-test` (all) or `make chat-test K="<pytest -k expr>"`; JS: `node --test chat/tests/js/stream.test.mjs`.
 - Work from the `TODO (task Sxx)` docstrings: they list the exact steps. Change only the named function.
+- `browse.py`, `static/js/browser.js` and the folder `browser/` (SPEC §21) are security code: human-owned.
 - Human-owned (see `.agent-protected`): tests, templates, `chat/static/css/`, the vendored files.
 
 ## tools/ and assistant/

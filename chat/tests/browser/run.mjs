@@ -9,6 +9,7 @@
 //   round 15: the tidy-up: no fixed badge, menu tick, context bar, phone sizes, folded sources, sign out in settings
 //   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
+//   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -450,6 +451,47 @@ async function main() {
     } finally {
       await cmd("Emulation.clearDeviceMetricsOverride");
     }
+  });
+
+  await check("browser panel: open, take over, type, give back; the model asks before a site and a change (SPEC §21)", async () => {
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 1400, height: 850, deviceScaleFactor: 1, mobile: false });
+    try {
+      await go("/");
+      await waitFor(() => ev(`!!document.getElementById('web-open')`), 5000, "the browser button");
+      await ev(`(document.getElementById('new-chat').click(),document.querySelector('#pmenu .opt[data-profile=general]').click())`);
+      await ev(`document.getElementById('web-open').click()`);
+      await waitFor(() => ev(`document.getElementById('web-view').width===800 && /model has the browser/.test(document.getElementById('web-who').textContent)`), 8000, "a picture of the page");
+      const box = await ev(`(()=>{const w=document.getElementById('web').getBoundingClientRect(),m=document.querySelector('.main').getBoundingClientRect();return w.left>=m.right-2&&w.right<=innerWidth+1&&w.bottom<=innerHeight+1&&m.width>=330})()`);
+      if (!box) throw new Error("the panel is not beside the chat");
+      await ev(`window.sent=[];(f=>{window.fetch=(u,o)=>{if(String(u).includes('/input'))sent.push(o.body);return f(u,o)}})(window.fetch)`);
+      await ev(`document.getElementById('web-take').click()`);
+      await waitFor(() => ev(`document.getElementById('web').classList.contains('mine')`), 5000, "having the browser");
+      await ev(`document.getElementById('web-keys').focus()`);
+      await cmd("Input.insertText", { text: "geheim" });
+      await waitFor(() => ev(`sent.length>0`), 5000, "the typed text being sent");
+      if (await ev(`sent.some(b=>b.includes('geheim'))||!JSON.parse(sent[0]).sealed`)) throw new Error("typed text is sent readable");
+      if ((await ev(`document.getElementById('web-note').textContent`)) !== "") throw new Error("a complaint after typing");
+      await ev(`document.getElementById('web-take').click()`);
+      await waitFor(() => ev(`!document.getElementById('web').classList.contains('mine')`), 5000, "giving it back");
+      const bid = () => ev(`(()=>{document.getElementById('input').value='place a bid';document.getElementById('composer').requestSubmit()})()`);
+      const idle = () => waitFor(() => ev(`!document.getElementById('send').classList.contains('stop')`), 30000, "the answer being done");
+      await bid();
+      await waitFor(() => ev(`!document.getElementById('ask').hidden && /Use shop.example/.test(document.getElementById('ask').textContent)`), 20000, "the question about the site");
+      await ev(`document.querySelector('#ask [data-yes=true]').click()`);
+      await idle();
+      await bid();                                                  // the site is allowed now, the change is not
+      await waitFor(() => ev(`!document.getElementById('ask').hidden && /Click “Plaats bod” on shop.example/.test(document.getElementById('ask').textContent)`), 10000, "the question about the change");
+      await ev(`document.querySelector('#ask [data-yes=false]').click()`);
+      await waitFor(() => ev(`document.getElementById('ask').hidden`), 5000, "the question closing");
+      await idle();
+      await waitFor(() => ev(`/shop.example/.test(document.getElementById('web-sites').textContent)`), 8000, "the site in the list");
+      await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 2, mobile: true });
+      await sleep(600);
+      const phone = await ev(`(()=>{const w=document.getElementById('web').getBoundingClientRect();return w.left===0&&w.width===innerWidth&&document.documentElement.scrollWidth<=innerWidth})()`);
+      if (!phone) throw new Error("on a phone the panel does not cover the screen");
+      await ev(`document.getElementById('web-close').click()`);
+      if (!(await ev(`document.getElementById('web').hidden`))) throw new Error("it does not close");
+    } finally { await cmd("Emulation.clearDeviceMetricsOverride"); }
   });
 
   await check("Uncensored look: the falling code comes and goes, your own theme returns, less motion is respected (SPEC §19)", async () => {

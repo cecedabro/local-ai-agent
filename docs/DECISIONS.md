@@ -51,6 +51,8 @@ first within each group. Settled decisions are also summarised for coding agents
 | **The model opens only addresses it was given** (2026-12): typed by the person, found by a search, or on the profile's sites | A page with hidden orders could otherwise make the model send a chat away inside an address. | — |
 | **Encryption with a key per account, and a lock that needs passkey and master key together** (2026-12), not end-to-end | The model must read a message to answer it. This way neither the admin nor the person's passkey alone opens stored chats. | The model runs on the person's own device |
 | **Uncensored uses the web through the VPN or not at all** (2026-12); the other profiles from home | Privacy for that profile; many sites refuse VPN addresses, which would hurt the others. | — |
+| **A browser of its own for the model, with the user's yes for everything that could change something** (2026-12), in a separate pod per way out | Sites with a login and sites that need clicking. A web page can talk a model into anything, so the limits are in code. Only the user types passwords. | — |
+| **The browser does not hide that it is automated** (2026-12) | Honest, and hiding is a race that never ends. Cost: some sites stay closed. | — |
 | **TLS to the PC by a small program in front of llama-server** (2026-12), same port, certificate pinned | llama-server is built without TLS. Same port means no change to Windows, and other clients can move over one by one. | llama-server is rebuilt with TLS |
 
 ## The homelab assistant and the shared tools

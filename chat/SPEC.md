@@ -834,3 +834,39 @@ name, box}]}`. `POST /api/lock/open|on|off|add` with `main` (the device part, en
 `credential`, `box` and `recovery`; `add` takes `box` and, for a passkey, `credential`. While an account is locked for this session,
 everything that reads or writes its text answers **423** `{"error": "locked"}` and `/` and `/profiles` go to `/unlock`.
 Polling `/api/model` and `/api/lock` does not count as use.
+
+## 21. The browser
+
+A real browser (`browser/`, a pod of its own) that the model uses and the user can take over, for sites that need clicking or a login. For General
+(out from home) and Uncensored (out through the VPN), each a browser of its own with its own logins. Clear Source has none.
+
+- **Right:** `browser`, given by name (`user-rights NAME --add browser`); `admin` does not include it. Without the right, without `BROWSER_KEY`, or without the
+  profile's address (`BROWSER_URL`, `BROWSER_VPN_URL`): no button, no tools, **403** on `/api/browser/…`. No tools either when the profile's web switch is off.
+- **Tools:** `browser_open`, `browser_click`, `browser_type`, `browser_choose`, `browser_read`, `browser_scroll`, `browser_back`, `browser_login`.
+  The model gets a page as text, at most 6,000 characters at once, with a number for everything that can be used. Once it uses the browser an answer has at most
+  40 tool rounds. Above 48,000 characters of pages the older ones are cut short, to about 14,000 at once:
+  seldom, because the model has to read everything again after it.
+- **What needs a yes.** The code decides (`browser/browserd/rules.py`), never the model:
+
+| | |
+|---|---|
+| A site it did not use before | asked once, then remembered per account and profile; the user can remove it |
+| Searching, opening links, "more", "next", taking filters away, a number of up to 6 digits in a field, refusing cookies | free on an allowed site |
+| Every other button, sending a form, typing outside a search box | asked each time; the yes counts once, for exactly that |
+| Text in a search box | free up to 100 characters, and only when the answer has used one site; else asked |
+| Password and code fields, uploads, downloads, other programs | never |
+
+- **Addresses:** a bare site (`marktplaats.nl`), or an address the user or a search gave (§12.3). Otherwise the model has to click its way there.
+- **Questions:** the answer stream gets `ask` `{id, kind: site|action|login, …}` and `asked` `{id, yes}`; `POST /api/browser/answer {id, yes}`. No answer in 5 minutes, or
+  Stop, is no. `browser` `{open, way}` tells the page that the browser is in use.
+- **Taking over:** the user or the model has the browser, never both. While the user has it the model gets nothing and waits, at most 15 minutes. What the user types goes to
+  the server encrypted (as the device part in §20), because Cloudflare is in between. The pictures of the page are not hidden from Cloudflare, like the chats.
+- **Logins** (cookies and site storage) are kept encrypted in `browser_logins`, saved when the user gives the browser back or hides it, and after an answer.
+  "Forget all logins" deletes them. Passwords are never stored. Signing out closes the browsers; 15 minutes without use does too.
+- **Routes**, all with `?profile=`: `GET /api/browser/now`, `GET /api/browser/frame?after=N` (JPEG, or 204 after 20 s without change),
+  `POST /api/browser/open|save|close|size|control|input|answer|forget`. `now` and `frame` do not count as use for the passkey lock.
+- Calm on sites: the model opens at most one page every 2 seconds. A site that answers 403 or 429 is left alone by the model for 10 minutes, or until the user
+  gets in.
+- It does not hide that it is automated and does not go around robot checks. Passkeys on other sites do not work in it.
+
+Judge: `chat/tests/test_browse.py`, the browser panel in `chat/tests/browser/run.mjs`, `browser/tests/test_browser.py`.

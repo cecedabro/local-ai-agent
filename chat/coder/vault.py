@@ -112,14 +112,26 @@ class Courier:
 
     def open(self, text: Any, username: str) -> bytes:
         """base64(the browser's public key, 65 bytes + nonce, 12 + the encrypted 32 bytes, 48) -> the 32 bytes."""
+        part = self._open(text, username, "device part")
+        if len(part) != 32:
+            raise VaultError("the key did not arrive in one piece")
+        return part
+
+    def open_text(self, text: Any, username: str) -> bytes:
+        """The same parcel with what the user typed in the browser (browse.py), at most 100 kB."""
+        return self._open(text, username, "browser input")
+
+    def _open(self, text: Any, username: str, label: str) -> bytes:
         try:
+            if len(text) > 140_000:
+                raise ValueError
             raw = base64.b64decode(text, validate=True)
-            if len(raw) != 125:
+            if len(raw) < 93:
                 raise ValueError
             shared = self._key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw[:65]))
         except (TypeError, ValueError):
             raise VaultError("the key did not arrive in one piece") from None
-        return _open(_derive(shared, "device part to server"), raw[65:], _aad("device part", username))
+        return _open(_derive(shared, f"{label} to server"), raw[65:], _aad(label, username))
 
 
 def seal(account_key: bytes, username: str, scope: str, place: str, row: Any, value: Any) -> Any:

@@ -3,6 +3,8 @@
 Newest first. Every change here reaches both Dewdrop and the homelab assistant.
 
 ## 2026-12-25
+- New: `names.py` with `by_name`, the address check for the way through the VPN. It came from Dewdrop, whose browser now uses it too.
+- `check_boundaries.py` also keeps Dewdrop's browser apart.
 - `fetch_page` also reads news feeds, CSV and JSON, and PDFs when the caller gives a `read_pdf` function (Dewdrop does, the assistant not).
   A cookie question or an empty page is now an error that says so.
 - New in `pubmed.py`: `pubmed_id` and `pubmed_page`, the article behind a PubMed link, from NCBI's own service.

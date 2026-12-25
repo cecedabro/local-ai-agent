@@ -174,6 +174,22 @@ CREATE TABLE IF NOT EXISTS locks (
     box           TEXT NOT NULL,
     created       TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS browser_sites (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    way      TEXT NOT NULL,
+    site     TEXT NOT NULL,
+    created  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS browser_logins (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    way      TEXT NOT NULL,
+    state    TEXT NOT NULL,
+    created  TEXT NOT NULL
+);
 """
 
 # What people write, per table: (table, id column, encrypted columns). Everything else stays readable (ENCRYPTION.md).
@@ -184,6 +200,8 @@ SEALED = (
     ("folders", "id", ("name",)),
     ("profile_settings", "profile", ("instructions",)),
     ("sources", "id", ("title", "domain", "note", "filters", "content")),
+    ("browser_sites", "id", ("site",)),
+    ("browser_logins", "id", ("state",)),
 )
 
 
@@ -937,6 +955,8 @@ class DB:
             conn.execute("DELETE FROM profile_settings WHERE username = ?", (username,))
             conn.execute("DELETE FROM sources WHERE username = ?", (username,))
             conn.execute("DELETE FROM locks WHERE username = ?", (username,))
+            conn.execute("DELETE FROM browser_sites WHERE username = ?", (username,))
+            conn.execute("DELETE FROM browser_logins WHERE username = ?", (username,))
             conn.execute("DELETE FROM account_keys WHERE username = ?", (username,))
             conn.execute("DELETE FROM users WHERE username = ?", (username,))
             conn.commit()
@@ -1195,6 +1215,48 @@ class DB:
                 "SELECT seeded FROM profile_settings WHERE username = ? AND profile = ?", (username, profile),
             ).fetchone()
             return int(row["seeded"]) if row else 0
+
+    # ── the browser (SPEC §21): sites the model may use, and the logins, per way out ("home" or "vpn")
+
+    def browser_sites(self, username: str, way: str) -> list[str]:
+        return [r["site"] for r in self._browser_rows(username, way, "browser_sites")]
+
+    def _browser_rows(self, username: str, way: str, table: str) -> list[dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute(f"SELECT * FROM {table} WHERE username = ? AND way = ? ORDER BY id", (username, way)).fetchall()
+            return [self._open(conn, username, table, r) for r in rows]
+
+    def _add_browser_row(self, username: str, way: str, table: str, values: dict[str, str]) -> None:
+        conn = self._connect()
+        cur = conn.execute(f"INSERT INTO {table} (username, way, {next(iter(values))}, created) VALUES (?, ?, '', ?)", (username, way, _now_iso()))
+        self._store(conn, username, table, cur.lastrowid, values)
+
+    def add_browser_site(self, username: str, way: str, site: str) -> None:
+        with self._lock:
+            if site and site not in self.browser_sites(username, way):
+                self._add_browser_row(username, way, "browser_sites", {"site": site})
+                self._connect().commit()
+
+    def remove_browser_site(self, username: str, way: str, site: str) -> None:
+        with self._lock:
+            for r in self._browser_rows(username, way, "browser_sites"):
+                if r["site"] == site:
+                    self._connect().execute("DELETE FROM browser_sites WHERE id = ?", (r["id"],))
+            self._connect().commit()
+
+    def browser_state(self, username: str, way: str) -> dict[str, Any] | None:
+        rows = self._browser_rows(username, way, "browser_logins")
+        return json.loads(rows[-1]["state"]) if rows else None
+
+    def set_browser_state(self, username: str, way: str, state: dict[str, Any] | None) -> None:
+        """None forgets every login."""
+        with self._lock:
+            conn = self._connect()
+            conn.execute("DELETE FROM browser_logins WHERE username = ? AND way = ?", (username, way))
+            if state is not None:
+                self._add_browser_row(username, way, "browser_logins", {"state": json.dumps(state)})
+            conn.commit()
 
     def add_source(self, username: str, profile: str, kind: str, title: str,
                    domain: str = "", note: str = "", filters: Any = None, content: str = "") -> dict[str, Any]:

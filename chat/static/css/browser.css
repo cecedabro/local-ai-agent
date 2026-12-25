@@ -1,0 +1,31 @@
+/* The browser panel and its questions (chat/SPEC.md §21). Human-owned. Beside the chat on a wide screen, over it on a small one. */
+.web{display:flex;flex-direction:column;min-width:0;min-height:0;gap:8px;padding:12px 16px 16px 0}
+.web[hidden],.ask[hidden],#web-open[hidden],#web-blank[hidden]{display:none}
+@media (min-width:1101px){body.app.with-web{grid-template-columns:240px minmax(340px,1fr) minmax(0,1.35fr)}}
+@media (max-width:1100px){.web{position:fixed;inset:0;z-index:40;background:var(--bg);padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))}}
+.web-bar{display:flex;align-items:center;gap:6px}
+.web-bar input{flex:1;min-width:0;height:36px;padding:0 12px;font-size:16px;border-radius:99px;border:1px solid var(--stroke);background:var(--field);color:var(--ink)}
+.web-screen{position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;background:#fff;border:1px solid var(--stroke);box-shadow:var(--shadow)}
+.web-screen canvas{display:block;width:100%;height:100%;touch-action:none;cursor:not-allowed}
+.web.mine .web-screen{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}
+.web.mine .web-screen canvas{cursor:default}
+.web-keys{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;padding:0;border:0;font-size:16px;resize:none}
+#web-blank{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#53677c;background:#f6fafd;font-size:14px;pointer-events:none}
+.web-foot{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.web-foot span{flex:1;min-width:0}
+.web-foot button{flex:none;min-height:36px}
+#web-note{font-size:13px;color:var(--warn);min-height:0}
+#web-note:empty{display:none}
+.web-more{font-size:13px}
+.web-more summary{cursor:pointer;color:var(--muted);padding:4px 0}
+.web-more ul{list-style:none;margin:4px 0 8px;padding:0;max-height:22vh;overflow:auto}
+.web-more li{display:flex;align-items:center;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--line)}
+#web-open.busy{color:var(--accent)}
+.ask{position:fixed;z-index:60;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:16px 18px;
+  border-radius:20px;background:var(--menu);border:1px solid var(--accent);box-shadow:var(--shadow),0 0 0 4px var(--glow);color:var(--ink)}
+.ask p{margin:0 0 8px;overflow-wrap:anywhere}
+.ask .ask-what{font-weight:650;font-size:15.5px}
+.ask .ask-more{font-size:13.5px;color:var(--muted)}
+.ask .ask-text{padding:8px 12px;border-radius:12px;background:var(--field);border:1px solid var(--stroke-soft);white-space:pre-wrap;max-height:30vh;overflow:auto;font-size:14px}
+.ask-row{display:flex;gap:10px;margin-top:12px}
+.ask-row button{flex:1;min-height:44px}
