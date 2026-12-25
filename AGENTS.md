@@ -46,7 +46,7 @@ changing architecture. Decisions below are settled unless the user says otherwis
 ## tools/ and assistant/
 - `tools/webtools/` is shared by `chat/` and `assistant/`: stateless, no secrets, Python 3.11 and 3.12. Rules: `tools/README.md`.
 - `chat/` never imports from `assistant/`, nor the other way round, and `tools/` imports from neither (`make lint` checks it).
-- `assistant/` has rights on the homelab and is human-owned (`.agent-protected`). Overview: `assistant/README.md`.
+- `assistant/` has rights on the homelab, and `tools/` runs inside it: both are human-owned (`.agent-protected`). Overview: `assistant/README.md`.
 - A change that somebody can notice gets a line in the `CHANGELOG.md` of `chat/`, `assistant/` or `tools/`.
 
 ## Agent runs (agent-loop)
