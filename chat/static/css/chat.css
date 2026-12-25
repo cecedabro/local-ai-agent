@@ -821,8 +821,6 @@ body.admin .pf-head a.back:hover{box-shadow:inset 0 1px 0 var(--hi),0 4px 14px v
 @media (min-width:761px){.pmenu{right:190px;width:340px}}      /* under its button, now that the model badge is gone */
 /* the loading bar is as wide as the composer */
 .model-load{max-width:780px}
-/* the context bar only shows when a chat is getting full (app.js drawContext) */
-.ctx[hidden]{display:none}
 
 /* sidebar: the whole title, with the profile's name under it; your name with one button */
 .conv:has(.tag){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}
@@ -847,10 +845,11 @@ button.more{width:28px;height:28px}
   .cmenu button{min-height:44px}
   .code-head{padding-top:4px;padding-bottom:4px}.code-head button{min-height:40px;padding:2px 12px;font-size:12.5px}
   .send{width:44px;height:44px}
-  .jump,.ctx button,.pw-eye{min-height:44px}.pw-eye{width:44px}
+  .jump,.pw-eye{min-height:44px}.pw-eye{width:44px}
   .chips button{min-height:44px}
   /* these keep their size; the area around them counts too */
   .seg label::after{content:"";position:absolute;inset:-7px 0}
+  .ctx button{position:relative}.ctx button::after{content:"";position:absolute;inset:-8px 0 -12px}
   .pf-list .src-card .more>summary::after,.pf-list .src-card [data-delete]::after{content:"";position:absolute;inset:-12px -10px}
 }
 @media (max-width:760px){

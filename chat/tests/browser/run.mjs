@@ -343,7 +343,7 @@ async function main() {
     if (!/<b>please<\/b>/.test(await ev(`[...document.querySelectorAll('.u .msg.user')].pop().textContent`))) throw new Error("typed text lost");
   });
 
-  await check("round 15: honest top bar, menu tick, context bar when needed, phone sizes, folded sources, sign out", async () => {
+  await check("round 15: honest top bar, menu tick, context bar, phone sizes, folded sources, sign out", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.querySelector('#convs .conv')`), 5000, "the chats");
     await ev(`document.getElementById('new-chat').click()`);
@@ -352,11 +352,7 @@ async function main() {
     if (await ev(`!!document.getElementById('model')`)) throw new Error("the fixed 'model ready' badge is back");
     const on = await ev(`[...document.querySelectorAll('#pmenu .opt.on')].map(o=>o.dataset.profile+o.getAttribute('aria-current')).join()`);
     if (on !== (await ev(`document.documentElement.dataset.profile`)) + "true") throw new Error("the menu marks " + on);
-    if (!(await ev(`document.getElementById('ctx').hidden`))) throw new Error("the context bar shows in a small chat");
-    await ev(`(()=>{const f=window.fetch;window.fetch=async(u,o)=>{const r=await f(u,o);if(!/^[/]api[/]chats[/][0-9]+$/.test(u))return r;` +
-      `const c=await r.json();c.context.used=Math.round(c.context.compress_at*0.8);return new Response(JSON.stringify(c))};` +
-      `document.querySelector('#convs .conv.on').click()})()`);
-    await waitFor(() => ev(`document.getElementById('compress').getBoundingClientRect().height>0`), 5000, "the context bar in a nearly full chat");
+    await waitFor(() => ev(`document.getElementById('compress').getBoundingClientRect().height>0&&/^Context [1-9]/.test(document.getElementById('ctx-text').textContent)`), 5000, "the context bar, also in a small chat");
     await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     try {
       await go("/");

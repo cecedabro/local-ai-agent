@@ -707,13 +707,9 @@ function fmt(n) {
   return s.endsWith(".0") ? s.slice(0, -2) + "k" : s + "k";
 }
 
-/** The context bar appears from this share of the point where older messages are summarised (SPEC §9). */
-const CTX_SHOW = 0.75;
-
 function drawContext(ctx) {
   state.ctx = ctx;
   const { used, max, compress_at } = ctx;
-  $("#ctx").hidden = !(used >= CTX_SHOW * compress_at);         // only when the chat is getting full
   const barI = document.querySelector(".ctx .bar > i");
   const line = document.querySelector(".ctx .line");
   if (barI) barI.style.setProperty("--used", (used / max).toFixed(4));
