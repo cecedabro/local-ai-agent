@@ -4,6 +4,7 @@ import json
 
 import httpx
 
+from agent.parts import Reader
 from helper.services import Downloads, Scopeo
 
 FILMS = [
@@ -143,3 +144,17 @@ def downloads(seen: list | None = None) -> Downloads:
         )
 
     return Downloads("http://copies", httpx.MockTransport(answer))
+
+
+PAGES = [{"title": f"Page {n}", "url": f"https://example.org/{n}", "text": f"Lantern Street won {n} prizes. " * 60} for n in range(1, 7)]
+
+
+def web(seen: list | None = None, pages: list | None = None) -> Reader:
+    """The web part of the owner's assistant, which answers every search with the same pages."""
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(("web", json.loads(r.content)))
+        return httpx.Response(200, json={"ok": True, "text": "", "sources": PAGES if pages is None else pages})
+
+    return Reader("http://web", httpx.MockTransport(answer))

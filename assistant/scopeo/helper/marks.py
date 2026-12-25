@@ -14,15 +14,22 @@ FILM_MARK = re.compile(r" ?\[(F\d{1,2}(?:, ?F\d{1,2})*)\]")
 TITLE_FOLLOWS = re.compile(
     r"(?i)(?:^|[.!?:,(]|\b(?:zoals|en|of|van|met|naar|is|zijn|voor|film|serie|like|as|and|or|of|with|to|are|for|try|the|de|series))\s*$")
 
+# "[1]" or "[1, 2]": the number of a page that was found on the web. These the person does see, as a link.
+SOURCE_MARK = re.compile(r" ?\[(\d{1,2}(?:, ?\d{1,2})*)\]")
+
 # "(C1)" goes away. "copy C1" becomes "copy 1", and a bare "C1" becomes "copy 1" too: the page lists the copies in that order.
 COPY_WORD = r"(?:copy|copies|version|option|versies?|kopie|optie)"
 COPY_IN_BRACKETS = re.compile(r" ?[\[(]C\d(?:, ?C\d)*[\])]")
 COPY_MARK = re.compile(rf"(?i:(?P<before>\b{COPY_WORD} ))?\bC(?P<number>[1-9])\b(?: {COPY_WORD}\b)?")
 
+# A word from our own results (question.py) that the model sometimes copies.
+OWN_WORD = re.compile(r" ?\bCONCLUSION\b:?")
+
 # The end of an unfinished text that may still become a mark. We hold it back until the rest is there.
 UNFINISHED = re.compile(
     r" ?[\[(][FC\d, ]{0,20}$"           # an open bracket: "[F"
     r"|\bC\d?(?: \w{0,8})?\Z"           # "C", "C1" or "C1 cop"
+    r"|\bCON?C?L?U?S?I?O?N?:?\Z"          # "CONCL"
     r"| $")
 
 
@@ -39,8 +46,16 @@ def _titles_for_marks(text: str, films: dict[str, dict]) -> str:
     return out + text[done:]
 
 
-def without_marks(text: str, language: str, films: dict[str, dict]) -> str:
-    """The text as the person may see it."""
+def _real_sources(text: str, sources: int) -> str:
+    """Keeps the numbers of pages that were really found, 1 up to `sources`, each in its own brackets. Others go away."""
+    def numbers(found: re.Match) -> str:
+        real = [n for n in re.split(r", ?", found[1]) if 1 <= int(n) <= sources]
+        return " " + "".join(f"[{int(n)}]" for n in real) if real else ""
+    return SOURCE_MARK.sub(numbers, text)
+
+
+def without_marks(text: str, language: str, films: dict[str, dict], sources: int = 0) -> str:
+    """The text as the person may see it. sources: how many pages were found on the web."""
     def copy(mark: re.Match) -> str:
         if mark["before"]:
             return mark["before"] + mark["number"]
@@ -51,7 +66,8 @@ def without_marks(text: str, language: str, films: dict[str, dict]) -> str:
 
     text = UNFINISHED.sub("", text)
     text = _titles_for_marks(text, films)
-    text = COPY_IN_BRACKETS.sub("", text)
+    text = OWN_WORD.sub("", text)
+    text = COPY_IN_BRACKETS.sub("", _real_sources(text, sources))
     return COPY_MARK.sub(copy, text).lstrip()
 
 

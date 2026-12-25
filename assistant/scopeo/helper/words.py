@@ -77,6 +77,7 @@ WORDS = {
     "similar_films": {"nl": "Zoekt iets wat erop lijkt", "en": "Looking for something like it"},
     "why_slow": {"nl": "Kijkt hoe de download loopt", "en": "Checking the download"},
     "other_copies": {"nl": "Zoekt andere versies", "en": "Looking for other copies"},
+    "search_web": {"nl": "Zoekt op internet", "en": "Searching the web"},
     "request_film": {"nl": "Zet een aanvraag klaar", "en": "Preparing a request"},
     "use_other_copy": {"nl": "Zet een andere versie klaar", "en": "Preparing another copy"},
 }
@@ -96,6 +97,8 @@ ERROR = {
         "en": "This conversation became too long. Please start a new one.",
     },
     "no_answer": {"nl": "Dit kon nu niet worden opgezocht.", "en": "This could not be looked up now."},
+    "web_nothing": {"nl": "Op internet werd hierover niets gevonden.", "en": "Nothing was found about this on the web."},
+    "web_enough": {"nl": "Er is al genoeg op internet gezocht.", "en": "The web was searched often enough."},
     "not_here": {"nl": "Deze titel is hier nog niet aangevraagd.", "en": "This title has not been requested here yet."},
     "not_yours": {
         "nl": "Deze persoon heeft deze titel niet zelf aangevraagd, dus over de download is hier niets te zien.",

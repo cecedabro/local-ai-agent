@@ -1,7 +1,7 @@
 """Answers the questions of people in Scopeo, one at a time.
 
 For every question the model first takes up to MAX_STEPS steps (steps.py says which ones there are, question.py does them), and
-then writes the answer. The page gets everything as events, in this order: status, facts, proposal, text, titles, done. Only
+then writes the answer. The page gets everything as events, in this order: status, facts, sources, proposal, text, titles, done. Only
 "text" is written by the model.
 """
 from __future__ import annotations
@@ -14,13 +14,14 @@ from queue import Queue
 from threading import BoundedSemaphore, Event, Lock, Thread
 
 from agent.model import Model, ModelError, TooLong
+from agent.parts import Reader
 from reader.registry import ToolError, check, clean
 
 from .marks import named_films, without_marks
-from .prompts import ANSWER, CARD, COPIES, NO_CARD, SYSTEM
+from .prompts import ANSWER, CARD, COPIES, NO_CARD, SOURCES, SYSTEM
 from .question import Question
 from .services import Downloads, Line, Scopeo
-from .steps import CARD_WORDS, STEPS, STEPS_TEXT, WANTS_LIBRARY, cards_asked_for, form
+from .steps import CARD_WORDS, STEPS, WANTS_LIBRARY, WANTS_WEB, cards_asked_for, form, steps_text
 from .words import ERROR, WORDS
 
 log = logging.getLogger("uvicorn.error")
@@ -36,9 +37,10 @@ class Talk:
     """The line of people, and the work on one question."""
 
     def __init__(self, model: Model, scopeo: Scopeo, downloads: Downloads, line: Line, wait: float = 60, limit: float = 120,
-                 pause: float = 2) -> None:
+                 pause: float = 2, web: Reader | None = None) -> None:
         """In seconds. wait: how long a question may stand in line. limit: after this it takes no new steps.
-        pause: between two looks if the owner's assistant is still busy."""
+        pause: between two looks if the owner's assistant is still busy. web: None means that it cannot search the web."""
+        self.web = web
         self.model, self.scopeo, self.downloads, self.line = model, scopeo, downloads, line
         self.wait, self.limit, self.pause = wait, limit, pause
         self.places, self.turn = BoundedSemaphore(IN_LINE), Lock()
@@ -123,22 +125,25 @@ class Talk:
     def _answer(self, conversation: str, language: str, messages: list[dict], page: dict | None, send: Send, stop: Event) -> None:
         """Prepares what the model gets, takes the steps and writes the answer."""
         text = messages[-1]["content"]
-        question = Question(self.scopeo, self.downloads, conversation, language, page, send, bool(WANTS_LIBRARY.search(text)))
+        question = Question(self.scopeo, self.downloads, conversation, language, page, send, bool(WANTS_LIBRARY.search(text)),
+                            self.web)
         on_page = f" The person is on the page of {question.film_line('F1')}." if question.films else ""
-        talk = [{"role": "system", "content": SYSTEM.format(steps=STEPS_TEXT)}, *(dict(m) for m in messages)]
+        talk = [{"role": "system", "content": SYSTEM.format(steps=steps_text(web=self.web is not None))}, *(dict(m) for m in messages)]
         talk[-1]["content"] += f"\n\n(It is {time.strftime('%d %B %Y')}.{on_page})"
-        self._take_steps(question, talk, cards_asked_for(text), language, send, stop)
+        self._take_steps(question, talk, cards_asked_for(text), bool(WANTS_WEB.search(text)), language, send, stop)
         if not stop.is_set():
             self._write_answer(question, talk, language, send, stop)
 
-    def _take_steps(self, question: Question, talk: list[dict], cards: set[str], language: str, send: Send, stop: Event) -> None:
+    def _take_steps(self, question: Question, talk: list[dict], cards: set[str], must_search: bool, language: str, send: Send,
+                    stop: Event) -> None:
         """Lets the model choose steps until it wants to answer, and adds each result to `talk`."""
         done, end = set(), time.monotonic() + self.limit
         for _ in range(MAX_STEPS):
             self._let_owner_go_first(language, send, stop)
             allowed = set() if question.proposed else cards
             said = self._ask_model(talk, lambda _: None, stop, max_tokens=STEP_TOKENS,
-                                   response_format=form(list(question.films), list(question.copies), allowed))
+                                   response_format=form(list(question.films), list(question.copies), allowed, question.may_search,
+                                                        must_search and not question.searches))
             if stop.is_set():
                 return
             try:
@@ -159,8 +164,10 @@ class Talk:
         try:
             if step not in STEPS or step in CARD_WORDS and step not in cards:
                 raise ToolError("there is no such step")
-            send({"type": "status", "code": step, "text": WORDS[step][language]})
-            return clean(question.run(step, check(STEPS[step], arguments)), 3000)
+            arguments = check(STEPS[step], arguments)
+            about = ": " + clean(arguments["words"], 100) if step == "search_web" else ""
+            send({"type": "status", "code": step, "text": WORDS[step][language] + about})
+            return clean(question.run(step, arguments), 5000 if step == "search_web" else 3000)
         except ToolError as e:
             code = str(e)
             return "NOT DONE. CONCLUSION: " + (ERROR[code][language] if code in ERROR else code)
@@ -172,13 +179,14 @@ class Talk:
 
         def write(so_far: str) -> None:
             nonlocal shown
-            text = without_marks(so_far, language, question.films)
+            text = without_marks(so_far, language, question.films, question.sources)
             if len(text) > len(shown) and text.startswith(shown):
                 send({"type": "text", "delta": text[len(shown):]})
                 shown = text
 
         buttons = CARD if question.proposed else COPIES if question.copies else NO_CARD
-        order = ANSWER.format(language="Dutch" if language == "nl" else "English", card=buttons)
+        order = ANSWER.format(language="Dutch" if language == "nl" else "English", card=buttons,
+                              sources=SOURCES.format(date=time.strftime("%d %B %Y")) if question.sources else "")
         said = self._ask_model([*talk, {"role": "user", "content": order}], write, stop, max_tokens=ANSWER_TOKENS, repeat_penalty=1.05)
         if stop.is_set():
             return

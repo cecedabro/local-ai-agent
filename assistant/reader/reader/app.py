@@ -203,7 +203,7 @@ def from_env() -> FastAPI:
     """The program as it runs in the cluster. ROLE=web makes it the web part, with other tools and without any key."""
     env = os.environ.get
     if env("ROLE") == "web":  # its own pod: internet, but no keys, no account and no repos
-        return create_app(build_web(Web(env("SEARXNG_URL", "http://searxng.searxng:8080"))))
+        return create_app(build_web(Web(env("SEARXNG_URL", "http://searxng.searxng.svc.cluster.local:8080"))))
     cluster = Cluster(
         Kube("https://kubernetes.default.svc", f"{SA}/token", f"{SA}/ca.crt"),
         Prometheus(env("PROMETHEUS_URL", "http://prometheus-server.monitoring")),

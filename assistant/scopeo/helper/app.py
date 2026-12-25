@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from agent.model import Model
+from agent.parts import Reader
 from reader.media import Arr, Qbit
 from reader.registry import ToolError
 
@@ -181,6 +182,7 @@ def main() -> None:
             Scopeo(env("SCOPEO_URL", "http://scopeo.scopeo:8000"), env("SCOPEO_KEY", "")),
             Downloads(env("COPIES_URL", "http://scopeo-copies:8080")),
             Line(env("OWNER_BUSY_URL", "")),
+            web=Reader(env("WEB_URL", "")) if env("WEB_URL") else None,
         )
         asyncio.run(serve((talk_app(talk, env("ASK_KEY", "")), 8080)))
 
