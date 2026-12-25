@@ -457,11 +457,28 @@ async function streamAnswer(chatId, open, retryText) {
   // E16: thinking, trail, and verify tracking
   const pre = aiDiv.querySelector(".pre");
   let thinking = "", th0 = null, thoughtSecs = null, report = null, steps = [];
-  let trailAnim = { stop() {} };
+  let trailAnim = { stop() {} }, trailDrawn = "";
+  // Thinking is drawn in place: rebuilding the block for every word would lose the tap that opens it, or shut it again.
+  const drawThought = () => {
+    const box = pre.querySelector(":scope > .thought");
+    if (!box) { pre.insertAdjacentHTML("afterbegin", thoughtHtml(thinking, thoughtSecs)); return; }
+    const title = thoughtSecs == null ? "Thought" : `Thought for ${Math.max(1, Math.round(thoughtSecs))} s`;
+    const sum = box.querySelector("summary"), text = box.querySelector(".thought-text");
+    if (sum.textContent !== title) sum.textContent = title;
+    const atEnd = text.scrollHeight - text.scrollTop - text.clientHeight < 30;
+    text.firstChild.appendData(thinking.slice(text.firstChild.length));   // only the new words: a selection stays too
+    if (atEnd) text.scrollTop = text.scrollHeight;                        // follow, unless you scrolled up to read
+  };
   const drawPre = (live) => {                     // §15.6: the current stage's drop moves while it researches
-    trailAnim.stop();
-    pre.innerHTML = thoughtHtml(thinking, thoughtSecs) + trailHtml(steps, live);
-    trailAnim = live ? animateTrail(pre) : { stop() {} };
+    drawThought();
+    const key = `${live}:${steps.length}`;
+    if (key !== trailDrawn) {
+      trailDrawn = key;
+      trailAnim.stop();
+      pre.querySelector(":scope > .trail")?.remove();
+      pre.insertAdjacentHTML("beforeend", trailHtml(steps, live));
+      trailAnim = live ? animateTrail(pre) : { stop() {} };
+    }
     if (live) state.follow.glide();               // the page glides down with the research, like with the text
   };
 
