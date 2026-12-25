@@ -1,11 +1,21 @@
 // The Uncensored profile's loading bar (chat/SPEC.md §19). ES module; the texts and the maths have no DOM, for the tests.
 
-/** How full the bar is (0–100): an estimate from earlier switches, so it slows down near the end instead of lying. */
+const real = (st) => typeof st.progress === "number";
+
+/** How full the bar is (0–100): the PC's real progress, else an estimate from earlier switches that slows down near the end. */
 export function percent(st) {
   if (st.state === "ready") return 100;
-  if (st.state !== "switching" || !(st.expected_s > 0)) return 0;
+  if (st.state !== "switching") return 0;
+  if (real(st)) return Math.round(Math.min(Math.max(st.progress, 0), 0.99) * 100);
+  if (!(st.expected_s > 0)) return 0;
   const r = Math.max(0, st.elapsed_s) / st.expected_s;
   return Math.round(r <= 1 ? r * 90 : 90 + 9 * (1 - Math.exp(-(r - 1))));
+}
+
+/** Seconds left: at the speed of this load once that says something, else from earlier switches. */
+function secondsLeft(st) {
+  if (real(st) && st.progress >= 0.15) return Math.round(st.elapsed_s * (1 - st.progress) / st.progress);
+  return Math.round(st.expected_s - st.elapsed_s);
 }
 
 /** What the bar says, or "" when there is nothing to show. */
@@ -16,8 +26,10 @@ export function label(st) {
   if (st.state === "switching") {
     if (!un) return "The normal model is coming back…";
     if (st.stage === "stopping") return "Stopping the normal model…";
-    const left = Math.round(st.expected_s - st.elapsed_s);
-    return `Loading the uncensored model… ${left > 0 ? `about ${left} s left` : "almost there"}`;
+    if (st.stage === "starting") return "Model loaded, starting it up…";
+    const left = secondsLeft(st);
+    const read = st.mb >= 100 ? `${(st.mb / 1024).toFixed(1)} GB in memory, ` : "";
+    return `Loading the uncensored model… ${read}${left > 0 ? `about ${left} s left` : "almost there"}`;
   }
   return st.detail || "The uncensored model is not available right now.";
 }

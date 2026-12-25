@@ -523,12 +523,18 @@ The PC holds one model at a time. `coder` is the normal one; Dewdrop's Uncensore
 PC's switch service (`pc/model-switch`) polls this service, so nothing connects to the PC for it. Until it has
 polled once since the start, everything works as if this section did not exist, except that `uncensored` is refused.
 
-- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|null, "off": bool, "failed": str}` →
+- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|null, "off": bool, "failed": str, "mb"?: int}` →
   `{"want": "coder"|"uncensored"}`. Every 2 s. No poll for 15 s (120 s during a switch) = the PC is away.
-- `GET /v1/model` (any gateway key) → `{"model", "state", "stage", "elapsed_s", "expected_s", "detail"}`. `model` is the
-  chosen one; `state`: `ready`, `switching` (`stage` `stopping` or `loading`), `waiting` (an answer runs first),
+  While a model loads: every second, with `mb` = how much of the model file is in memory (llama-server's `RssFile`).
+- `GET /v1/model` (any gateway key) → `{"model", "state", "stage", "elapsed_s", "expected_s", "detail",
+  "progress", "mb"}`. `model` is the
+  chosen one; `state`: `ready`, `switching` (`stage` `stopping`, `loading` or `starting`), `waiting` (an answer runs first),
   `blocked` (an agent job), `unavailable`, `failed` (for 2 minutes). `expected_s`: the median of the last 5
   switches to that model, 45 before the first.
+- **Real progress:** `progress` (0–0.97, never falls; null without `mb` or before the first measured load) = the share of
+  its time at which the last load of that model had the same `mb`. `mb` rises unevenly and peaks at a different height
+  each time (11 GB of a 23 GB file, measured), so it is never divided by the file size. A drop below 60 % of the peak = the file is in
+  (`starting`); that rest goes by the last load's time. The last curve per model is kept in the database.
 - `POST /v1/model` (interactive keys, else **403**): start loading `uncensored` → **202**, or **409** when refused.
 - A `/v1` request with `"model": "uncensored"` waits for that model; any other `model` means `coder`. The queue order
   of §11 stays: when the next request needs the other model, the PC switches once nothing runs.
