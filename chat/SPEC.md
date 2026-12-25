@@ -844,13 +844,14 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
   profile's address (`BROWSER_URL`, `BROWSER_VPN_URL`): no button, no tools, **403** on `/api/browser/…`. No tools either when the profile's web switch is off.
 - **Tools:** `browser_open`, `browser_click`, `browser_type`, `browser_choose`, `browser_read`, `browser_scroll`, `browser_back`, `browser_login`.
   The model gets a page as text, at most 6,000 characters at once, with a number for everything that can be used. Once it uses the browser an answer has at most
-  40 tool rounds. Older pages are cut short beyond 24,000 characters.
+  40 tool rounds. Above 48,000 characters of pages the older ones are cut short, to about 14,000 at once:
+  seldom, because the model has to read everything again after it.
 - **What needs a yes.** The code decides (`browser/browserd/rules.py`), never the model:
 
 | | |
 |---|---|
 | A site it did not use before | asked once, then remembered per account and profile; the user can remove it |
-| Searching, opening links, "more", "next", refusing cookies | free on an allowed site |
+| Searching, opening links, "more", "next", taking filters away, a number of up to 6 digits in a field, refusing cookies | free on an allowed site |
 | Every other button, sending a form, typing outside a search box | asked each time; the yes counts once, for exactly that |
 | Text in a search box | free up to 100 characters, and only when the answer has used one site; else asked |
 | Password and code fields, uploads, downloads, other programs | never |

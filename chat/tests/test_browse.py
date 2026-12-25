@@ -96,6 +96,7 @@ def test_not_when_the_web_is_off(world):
 def test_a_new_site_is_asked_once(world):
     text, asked = world.ask("browser_open", {"url": "shop.example"}, [True])
     assert "Bikes" in text and browse.UNTRUSTED in text
+    assert text.endswith("Write your answer in the language of that question.") and "look at the shop" in text
     assert [(q["kind"], q["site"]) for q in asked] == [("site", "shop.example")]
     text, asked = world.ask("browser_open", {"url": "shop.example"}, [])
     assert "Bikes" in text and not asked
@@ -185,10 +186,13 @@ def test_a_question_belongs_to_one_person(world):
 
 
 def test_older_pages_are_cut_short():
-    messages = [{"role": "tool", "content": "x" * 9000} for _ in range(6)]
-    browse.shorten(messages, list(range(6)))
+    messages = [{"role": "tool", "content": "x" * 6000} for _ in range(8)]
+    browse.shorten(messages, list(range(8)))
+    assert all(len(m["content"]) == 6000 for m in messages), "nothing changes while there is room: that keeps the model fast"
+    messages.append({"role": "tool", "content": "x" * 6000})
+    browse.shorten(messages, list(range(9)))
     sizes = [len(m["content"]) for m in messages]
-    assert sizes[-3:] == [9000] * 3 and all(s < 500 for s in sizes[:3])
+    assert sizes[-3:] == [6000] * 3 and all(s < 500 for s in sizes[:6])
 
 
 def test_service_down(world):

@@ -142,7 +142,8 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     rounds = 0
     web = webroute.for_profile(chat["profile"], settings)          # Uncensored: through the VPN or not at all
     may_open = openable.for_chat(db, chat, cfg)                    # only addresses the user or a search gave
-    surf = browser(may_open, stop) if browser and cfg.get("web") else None      # SPEC §21, only for who has the right
+    surf = browser(may_open, stop, next((str(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")) \
+        if browser and cfg.get("web") else None                    # SPEC §21, only for who has the right
     if surf:
         specs = specs + browse.SPECS
     views: list[int] = []                                          # which messages are pages of the browser
@@ -221,6 +222,9 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                             yield phase("writing")
                             shown = "writing"
                             t0 = clock()
+                            if surf and surf.used and text.strip() and not text.endswith("\n"):      # what it says between two steps: a paragraph each
+                                text += "\n\n"
+                                yield sse("delta", {"text": "\n\n"})
                         said += show
                         text += show
                         yield sse("delta", {"text": show})

@@ -303,6 +303,12 @@ class Session:
         parts = max(1, -(-len(text) // PART))
         part = min(max(part, 1), parts)
         note = "A form was not sent: that needs a click on its button, which the user is asked about." if self.sent_blocked else ""
+        try:
+            if any([await f.locator("input[type=password]:visible").count() for f in page.frames[:12] if not f.is_detached()]):
+                note = (note + " This page asks for a login. If that is needed, call browser_login now. Never ask for a user name, password or code in "
+                        "the chat, and never fill them in.").strip()
+        except PageError:
+            pass
         return {"view": {"url": page.url, "site": rules.host_of(page.url), "title": (await page.title())[:200], "part": part, "parts": parts,
                          "text": text[(part - 1) * PART:part * PART], "note": note}}
 

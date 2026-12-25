@@ -132,6 +132,12 @@ def test_only_with_the_key(service):
     assert httpx.get(f"{service}/healthz").status_code == 200
 
 
+def test_a_login_page_says_what_to_do(b):
+    b.start()
+    assert "browser_login" in b.act("open", url="http://shop.example/login")["view"]["note"]
+    assert b.act("open", url="http://shop.example/bike")["view"]["note"] == ""
+
+
 def test_a_page_that_keeps_moving(b):
     b.start()
     assert "view" in b.act("open", url="http://shop.example/moves")
@@ -309,14 +315,22 @@ def el(**kw):
             "expands": False, "hints": "", **kw}
 
 
-@pytest.mark.parametrize("name", ["Plaats bod", "Stuur bericht", "Verwijderen", "Buy now", "OK", "", "Alles accepteren", "Volgen", "Show and buy", "Inleveren", "Start poging"])
+@pytest.mark.parametrize("name", ["Plaats bod", "Stuur bericht", "Verwijderen", "Buy now", "OK", "", "Alles accepteren", "Volgen", "Show and buy", "Inleveren", "Start poging", "Verwijder filters en account", "Koop nu, verwijder filters"])
 def test_buttons_that_ask(name):
     assert rules.click(el(name=name)) == rules.ASK
 
 
-@pytest.mark.parametrize("name", ["Zoeken", "Toon meer", "Volgende", "Weigeren", "Filters", "2", "×", "Menu"])
+@pytest.mark.parametrize("name", ["Zoeken", "Toon meer", "Volgende", "Weigeren", "Filters", "2", "×", "Menu", "Fietsen en Brommers, Verwijder filters", "Clear all filters"])
 def test_buttons_that_only_look(name):
     assert rules.click(el(name=name)) == rules.OK
+
+
+def test_a_number_may_be_filled_in():
+    price = el(kind="field", hints="tot prijs")
+    assert rules.fill(price, "500", False, True) == rules.OK
+    for text, enter, one_site, more in (("500", True, True, {}), ("500", False, False, {}), ("1234567", False, True, {}), ("vijf", False, True, {}), ("500", False, True, {"method": "post"})):
+        assert rules.fill({**price, **more}, text, enter, one_site) == rules.ASK
+    assert rules.fill(el(kind="field", hints="pincode"), "1234", False, True) not in (rules.OK, rules.ASK)
 
 
 def test_links():

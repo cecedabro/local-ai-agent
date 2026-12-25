@@ -9,6 +9,8 @@ import re
 from urllib.parse import urlsplit
 
 OK, ASK = "ok", "ask"
+# Only takes a filter away. The button's text must end with it.
+_FILTER = re.compile(r"(?:\b(?:verwijder|wis|reset|clear|remove)(?: alle| all)? filters?|\bfilters? (?:wissen|verwijderen))\W*$", re.I)
 FREE_TEXT = 100                # characters the model may type in a search box without asking
 
 _SEARCH = re.compile(r"search|zoek|query|(?:^|[\s_-])q(?:$|[\s_-])|trefwoord|keyword", re.I)
@@ -64,9 +66,11 @@ def click(el: dict) -> str:
         return OK
     if kind in ("checkbox", "radio", "option", "select"):
         return ASK if el["method"] == "post" else OK
-    if _RISKY.search(name):
-        return ASK
     if el["method"] == "post" and el["submits"]:
+        return ASK
+    if len(name) <= 60 and _FILTER.search(name) and not _RISKY.search(_FILTER.sub("", name)):
+        return OK
+    if _RISKY.search(name):
         return ASK
     if (el["submits"] and el["method"] == "get" and is_search(el)) or el["expands"]:
         return OK
@@ -81,4 +85,6 @@ def fill(el: dict, text: str, enter: bool, one_site: bool) -> str:
         return "this is not a text field"
     if el["method"] == "post" and not el["search"]:
         return ASK
+    if one_site and not enter and re.fullmatch(r"\d{1,6}", text):          # a highest price, a year: sends nothing by itself
+        return OK
     return OK if is_search(el) and one_site and len(text) <= FREE_TEXT else ASK
