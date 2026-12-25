@@ -15,7 +15,7 @@ factory; one process, async throughout.
 | Module | Responsibility | Notes |
 |---|---|---|
 | `app.py` | Routes, pages, sessions, security middleware | Every response gets a CSP (`script-src 'self'`, no inline), `nosniff`, `same-origin` referrer. Every non-GET needs the `X-Coder: 1` header (CSRF). |
-| `config.py` | `Settings` from the environment | `DATA_DIR`, `GATEWAY_URL`, `GATEWAY_KEY`, `STATUS_URL`, `SEARXNG_URL`, `RP_ID`, `ORIGIN`, `WAIT_LIMIT`, labels |
+| `config.py` | `Settings` from the environment | `DATA_DIR`, `GATEWAY_URL`, `GATEWAY_KEY`, `STATUS_URL`, `SEARXNG_URL`, `VPN_SEARXNG_URL`, `VPN_PROXY_URL`, `RP_ID`, `ORIGIN`, `WAIT_LIMIT`, labels |
 | `auth.py` | Passwords (argon2id), sessions (random id, only its hash stored, HttpOnly + Secure + SameSite=Strict cookie), login rate limit, invites | First admin seeded from `ADMIN_PASSWORD` |
 | `passkeys.py` | WebAuthn registration and login | Challenges stored hashed with an expiry |
 | `db.py` | All SQL, one class `DB`, thread-local connections, WAL | Schema below; migrations are `ALTER TABLE` in `init_schema` |

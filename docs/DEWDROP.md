@@ -19,6 +19,7 @@ research profile, has its own page: `docs/CLEAR-SOURCE.md`.
 | `chat/coder/profiles.py` | The two profiles (General, Clear Source), their sources and settings, the system prompt |
 | `chat/coder/tools.py` | Which tools a profile offers |
 | `tools/webtools/` | Shared with the homelab assistant: web search (self-hosted SearXNG), opening pages safely, PubMed, MeSH, PubMed Central |
+| `chat/coder/webroute.py` | Which way web requests go: Uncensored through the VPN or not at all, the rest the normal way |
 | `chat/coder/research.py`, `verify.py` | Clear Source's research flow and the quote checker |
 | `chat/coder/files.py` | Files in and out (being built by agent loop D, SPEC §16) |
 | `chat/static/js/stream.js` | The live answer: steady typing, the dewdrop orb and its phases, the research trail, sources |

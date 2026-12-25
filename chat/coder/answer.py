@@ -12,9 +12,7 @@ import json
 import time
 from typing import Any, AsyncIterator, Callable
 
-import httpx
-
-from . import context, files, gateway, profiles, research, tools
+from . import context, files, gateway, profiles, research, tools, webroute
 
 MAX_ROUNDS = 4
 
@@ -141,7 +139,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     # Step 3-4: Tool rounds loop
     sources: list[dict] = []
     rounds = 0
-    client = httpx.AsyncClient()
+    web = webroute.for_profile(chat["profile"], settings)          # Uncensored: through the VPN or not at all
     text = ""
     count = 0
     t0 = None
@@ -276,7 +274,10 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                     yield sse("phase", {"phase": ph, "label": label})
                     shown = ph
 
-                    result, found = await run_tool(name, arguments, cfg, client, settings.SEARXNG_URL)
+                    if web.problem:
+                        result, found = f"Error: {web.problem}.", []
+                    else:
+                        result, found = await run_tool(name, arguments, cfg, web.client, web.searxng, **web.options)
                     if isinstance(found, dict):
                         found = [found] if found else []
                     if not isinstance(found, list):
@@ -325,7 +326,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
             await agen.aclose()
         except Exception:
             pass
-        await client.aclose()
+        await web.client.aclose()
 
     # Step 5
     tokens = usage["completion_tokens"] if usage else count

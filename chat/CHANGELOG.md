@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-25
+- Uncensored searches the web and opens pages through the VPN, or not at all (`coder/webroute.py`, SPEC §12.3). General and
+  Clear Source go the normal way.
 - The web and PubMed functions moved from `coder/tools.py` to the shared [`tools/webtools/`](../tools/README.md). Nothing changes
   for users. `coder/tools.py` keeps what is Dewdrop's own: which tools a profile offers and what the page shows about them.
 - A change of the root `Makefile` no longer releases a new version. A change of `tools/webtools/` does.
