@@ -10,6 +10,8 @@ FILMS = [{"media_type": "movie", "tmdb_id": 101, "title": "The Quiet Harbour", "
          {"media_type": "movie", "tmdb_id": 102, "title": "Paper Moons", "year": 2026, "genres": "comedy", "score": 6.8, "state": "here"},
          {"media_type": "tv", "tmdb_id": 103, "title": "North Line", "year": 2025, "genres": "crime, thriller", "score": 8.1, "state": "none"},
          {"media_type": "movie", "tmdb_id": 104, "title": "Glass Winter", "year": 2026, "genres": "thriller", "score": 6.9, "state": "requested"}]
+AMELIE = {"media_type": "movie", "tmdb_id": 194, "title": "Amélie", "year": 2001, "genres": "comedy, romance", "score": 7.9, "state": "none", "runtime": 122,
+          "overview": "A shy waitress in Montmartre secretly changes the lives of the people around her."}
 SLOW = {"media_type": "movie", "tmdb_id": 5, "title": "Lantern Street", "year": 2007, "genres": "drama", "state": "downloading"}
 DEAD = {"media_type": "movie", "tmdb_id": 6, "title": "Old Bridge", "year": 1961, "genres": "drama", "state": "downloading"}
 GOOD = {"media_type": "movie", "tmdb_id": 7, "title": "Red Kite", "year": 2024, "genres": "action", "state": "downloading"}
@@ -33,8 +35,10 @@ def scopeo(seen: list | None = None) -> Scopeo:
             return httpx.Response(200, json={"mine": body["tmdb_id"] in (5, 6, 7)})
         if body["kind"] == "similar":
             return httpx.Response(200, json={"rows": [FILMS[0], FILMS[3]]})
+        if "amélie" in body.get("words", "").lower() or "amelie" in body.get("words", "").lower():
+            return httpx.Response(200, json={"rows": [AMELIE]})
         words, genre = body.get("words", "").lower(), body.get("genre", "").lower()
-        return httpx.Response(200, json={"rows": [f for f in FILMS + MINE if words in f["title"].lower() and genre in f["genres"]][:10] if body["kind"] != "library" else [FILMS[1]]})
+        return httpx.Response(200, json={"rows": [f for f in FILMS + MINE if words in f["title"].lower() and genre in f["genres"] and (body["kind"] != "library" or f["state"] == "here")][:10]})
     return Scopeo("http://scopeo", "k", httpx.MockTransport(answer))
 
 

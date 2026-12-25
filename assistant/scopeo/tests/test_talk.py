@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from agent.loop import ModelError, TooLong
 from helper.app import talk_app
-from helper.talk import WANT, Line, Talk, tools
+from helper.talk import COPIES, HERE, NO_CARD, WANT, Line, Talk, tools
 from helper.words import ERROR, WHY, WORDS
 
 from .pretend import SLOW, downloads, scopeo
@@ -264,3 +264,47 @@ def test_closing_the_page_frees_the_model():
     time.sleep(0.5)
     server.should_exit = True
     assert len(stopped_at) == 4 and max(stopped_at) < 100
+
+
+@pytest.mark.parametrize("language,text,shown", [
+    ("en", "C1 is best. Take copy C1 or the C2 copy.", "Copy 1 is best. Take copy 1 or the copy 2."),
+    ("en", "The first copy (C1) is faster than this [C2].", "The first copy is faster than this."),
+    ("nl", "Versie C1 heeft 41 delers, C2 heeft er 12.", "Versie 1 heeft 41 delers, versie 2 heeft er 12."),
+    ("nl", "Kies C1", "Kies versie 1"), ("nl", "Uit (2026), Cars en C10 blijven staan. Citroen C", "Uit (2026), Cars en C10 blijven staan. Citroen C")])
+def test_copy_marks_are_never_shown(language, text, shown):
+    events, _, _ = run(("other_copies", {"film": "F1"}), text, language=language)
+    assert said(events).strip() == shown.strip()
+
+
+def test_the_answer_knows_which_buttons_there_are():
+    _, model, _ = run(("other_copies", {"film": "F1"}), "Klaar.", text="Is er een betere versie?")
+    assert COPIES in model.seen[-1][-1]["content"]
+    _, model, _ = run(("find_films", {"kind": "new"}), "Klaar.")
+    assert NO_CARD in model.seen[-1][-1]["content"]
+
+
+def test_a_list_says_what_is_here_and_what_is_not():
+    _, model, _ = run(("find_films", {"kind": "new"}), "Klaar.", page=None)
+    assert "Staat hier al klaar om te kijken: Paper Moons [F2]. Staat hier nog niet: The Quiet Harbour [F1], North Line [F3], Glass Winter [F4]" in told(model)[0]
+
+
+@pytest.mark.parametrize("text,here", [("Kies iets wat er al is", True), ("Een thriller voor vanavond", True), ("Something in Jellyfin?", True), ("What can I watch right now?", True),
+                                       ("Welke nieuwe films zijn er?", False), ("Heb je een goede thriller?", False), ("Any new films?", False)])
+def test_what_is_here_already_comes_from_the_library(text, here):
+    assert bool(HERE.search(text)) == here
+    _, _, seen = run(("find_films", {"kind": "popular"}), "Klaar.", page=None, text=text)
+    assert [s[1]["kind"] for s in seen] == (["library"] if here else ["popular"])
+
+
+def test_an_empty_library_falls_back_and_a_search_stays_a_search():
+    class Empty:
+        def __init__(self):
+            self.kinds = []
+
+        def look(self, what, conversation, **a):
+            self.kinds.append(a["kind"])
+            return {"rows": []}
+    for kind, asked in (("popular", ["library", "popular"]), ("search", ["search"])):
+        empty = Empty()
+        list(Talk(Pretend(("find_films", {"kind": kind, "words": "x"}), "Niets."), empty, downloads(), Line("")).ask(CHAT, "nl", [{"role": "user", "content": "iets voor vanavond"}], None))
+        assert empty.kinds == asked
