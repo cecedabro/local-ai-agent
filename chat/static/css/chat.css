@@ -418,6 +418,10 @@ body.admin>header{padding-top:max(12px,env(safe-area-inset-top));padding-left:ma
   .composer textarea{max-height:30vh}
   .cbar .seg label{padding:6px 11px}
 }
+/* iOS starts the home-screen app one status bar short and draws nothing below that (WebKit 301994, 313800). It grows the
+   app to the whole screen when the page itself is 100vh tall: the app is pinned (fixed), so the empty <html> has to be.
+   Never push things below the short edge instead: iOS cuts them off. Not in a browser tab, where 100vh is too tall. */
+@media (max-width:760px) and (display-mode:standalone),(max-width:760px) and (display-mode:fullscreen){html:has(body.app){height:100vh}}
 /* source cards that open: the quote and an Open link (stream.js sourcesHtml) */
 .ai .sources{align-items:start}
 .ai details.src{display:block;padding:0;border-radius:14px;background:var(--chip);border:1px solid var(--stroke-soft);transition:border-color .3s,box-shadow .3s}

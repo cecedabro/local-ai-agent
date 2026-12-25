@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
   packages: write
+# One run at a time per branch: two merges shortly after each other must not finish in the wrong order, or the older code
+# gets the newest version number and goes live (0.1.35, 2026-12-25).
+concurrency:
+  group: chat-image-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   # Not on agent/* branch pushes: the contract suite is built up task by task, so it only has
   # to be fully green on a PR and on main.
