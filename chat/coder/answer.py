@@ -12,7 +12,7 @@ import json
 import time
 from typing import Any, AsyncIterator, Callable
 
-from . import context, files, gateway, profiles, research, tools, webroute
+from . import context, files, gateway, openable, profiles, research, tools, webroute
 
 MAX_ROUNDS = 4
 
@@ -140,6 +140,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     sources: list[dict] = []
     rounds = 0
     web = webroute.for_profile(chat["profile"], settings)          # Uncensored: through the VPN or not at all
+    may_open = openable.for_chat(db, chat, cfg)                    # only addresses the user or a search gave
     text = ""
     count = 0
     t0 = None
@@ -276,6 +277,8 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
 
                     if web.problem:
                         result, found = f"Error: {web.problem}.", []
+                    elif name == "open_page" and not may_open.allows(openable.url_in(arguments)):
+                        result, found = openable.REFUSED, []
                     else:
                         result, found = await run_tool(name, arguments, cfg, web.client, web.searxng, **web.options)
                     if isinstance(found, dict):
@@ -293,8 +296,10 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                         else:
                             src = {**src, "n": len(sources) + 1}
                             sources.append(src)
+                    may_open.add(s.get("url") for s in found)
                     if found:
                         new_urls = {s.get("url") for s in found}
+                        result += "\n\n" + openable.UNTRUSTED
                         result += "\n\nCite these as:\n" + "\n".join(
                             f"[{s['n']}] {s['url']}" for s in sources if s.get("url") in new_urls
                         )

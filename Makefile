@@ -18,6 +18,7 @@ test:
 	python3 -m unittest discover -q -s pc/gpu-gate/tests
 	python3 -m unittest discover -q -s pc/power/tests
 	python3 -m unittest discover -q -s pc/model-switch/tests
+	python3 -m unittest discover -q -s pc/tls-front/tests
 	harness/tests/selftest.sh
 
 # The agent loop's project check (CHECK_CMD=make check): fast, and no packages the devbox lacks.

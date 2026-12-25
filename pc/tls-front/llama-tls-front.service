@@ -1,0 +1,25 @@
+[Unit]
+Description=TLS in front of llama-server (port 8080 -> 127.0.0.1:8081)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+# PLAIN=local once every client on the network uses https
+Environment=LISTEN=0.0.0.0:8080 TARGET=127.0.0.1:8081 PLAIN=all
+EnvironmentFile=-/etc/llama/tls-front.env
+# root keeps the key; the service gets its own copy in memory
+LoadCredential=cert.pem:/etc/llama/tls/cert.pem
+LoadCredential=key.pem:/etc/llama/tls/key.pem
+ExecStart=/bin/sh -c 'CERT="$CREDENTIALS_DIRECTORY/cert.pem" KEY="$CREDENTIALS_DIRECTORY/key.pem" exec /usr/bin/python3 /opt/llama-tls-front/front.py'
+Restart=always
+RestartSec=2
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

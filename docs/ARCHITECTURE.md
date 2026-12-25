@@ -39,7 +39,10 @@ through External Secrets; nothing secret is in this repo.
 | Devbox | `devbox/` | StatefulSet `devbox-0` (+ Postgres sidecar) | The agent's workplace: repos in `~/repos`, OpenCode, toolchains, Chromium |
 | agent-queue | `harness/worker.py` | tmux window `agent:queue` in the devbox | Polls the queue, checks out the job's branch, runs agent-loop; lists repos and plans for the page |
 | agent-loop | `harness/loop.py`, `harness/prompt.md` | started by the worker per job | Works through `PLAN.md` one task at a time (below) |
-| Dewdrop | `chat/` (FastAPI) | its own image and pod (namespace `dewdrop`), public via Cloudflare Tunnel | The chat app: invite-only accounts with passkeys, chats and folders, streaming, web search, Clear Source (`docs/DEWDROP.md`) |
+| Dewdrop | `chat/` (FastAPI) | its own image and pod (namespace `dewdrop`), public via Cloudflare Tunnel | The chat app: invite-only accounts with passkeys, chats and folders, streaming, web search, Clear Source, Uncensored, encryption (`docs/DEWDROP.md`) |
+| Model switch | `pc/model-switch/` | systemd unit in WSL2 on the PC | Asks agent-status which model is wanted and swaps `coder` and `uncensored` |
+| TLS front | `pc/tls-front/` | systemd unit in WSL2 on the PC (not installed yet) | Encrypts the connection from the gateway to llama-server |
+| Homelab assistant | `assistant/` | several pods, Tailscale only | [assistant/README.md](../assistant/README.md) |
 | devbox-rollout | homelab CronJob | every 5 min | Restarts `devbox-0` on a new image, only when the status service says it is idle |
 
 ## Path 1: an agent loop
@@ -106,8 +109,9 @@ jobs, events, token samples, daily totals, imported history (`status/backfill.py
 ## Security boundaries
 
 - The status page and the devbox are reachable over Tailscale only. Dewdrop is the only public part,
-  with invite-only accounts (argon2 passwords, rate-limited login, CSRF header, strict CSP) and
-  Cloudflare Access in front.
+  with its own gate (without an invited device every address shows "this page is private") and invite-only accounts
+  (argon2 passwords, passkeys, rate-limited login, CSRF header, strict CSP). There is no Cloudflare Access in front.
+- Dewdrop's chats are encrypted in the database and its backups; the model reads them while it answers (`chat/ENCRYPTION.md`).
 - The devbox has no Kubernetes token, egress is limited (internet on 80/443, the PC, the waker), and
   its GitHub token can push branches and open PRs but the agent never merges.
 - The agent cannot edit protected paths, cannot switch the model off (only you can, `ai off`), and the

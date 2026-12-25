@@ -58,6 +58,9 @@ chat/coder/gate.py
 chat/coder/cli.py
 chat/coder/webroute.py
 chat/coder/lock.py
+chat/coder/openable.py
+chat/coder/pdfread.py
+chat/tests/test_openable.py
 chat/static/js/lock.js
 chat/tests/test_lock.py
 chat/tests/test_webroute.py
@@ -67,6 +70,7 @@ chat/tests/conftest.py
 chat/static/js/model.js
 chat/tests/test_uncensored.py
 status/tests/test_unit_switch.py
+status/tests/test_unit_tls.py
 # encryption: never written by the local agent
 chat/ENCRYPTION.md
 chat/static/js/keycheck.js

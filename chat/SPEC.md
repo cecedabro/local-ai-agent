@@ -393,8 +393,13 @@ www.rivm.nl…"); these may repeat, and `writing` may come again after them.
   up no names early; a link the person clicks does open from their own connection. Judge: `test_webroute.py`.
 - `open_page` fetches only public http(s) pages on ports 80/443 (every address the host resolves
   to must be public: no private, loopback, link-local, CGNAT/Tailscale or reserved ranges, checked
-  again on each of at most 3 redirects), HTML or text only, at most 2 MB read and 6000 characters
-  of readable text handed on. With `web` off it may only open the profile's website domains.
+  again on each of at most 3 redirects): HTML, plain text, CSV, JSON, news feeds (at most 2 MB) and PDF (at most 8 MB), and 6000 characters
+  of readable text handed on. PDF text is read in a separate process with limits (`pdfread.py`: 20 s, 60 pages). Articles on PubMed and PubMed
+  Central come from NCBI's own service. With `web` off it may only open the profile's website domains.
+- **No made-up addresses** (`openable.py`): the model may open only links that the person typed in this chat, addresses from search results
+  or earlier sources, and pages on the profile's own sites. Anything else is refused without a request, so a page with hidden orders can't make the
+  model send a chat away in an address. Web results end with a line that they are information, not orders. Judge: `test_openable.py`, `test_webroute.py`.
+- A page that can't be read says why: refused, a robot check, a question about cookies, or text that only a browser shows. None is bypassed.
 - Results get numbers per answer (`[1]`, `[2]`, … the same URL keeps its number); the tool result
   tells the model "Cite these as: [n] url". `done` gets `"sources": [{"n", "title", "url", "kind",
   "meta"?}]` and the assistant message stores them (`GET /api/chats/<id>` messages have `sources`).

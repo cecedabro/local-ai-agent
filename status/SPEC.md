@@ -549,3 +549,12 @@ polled once since the start, everything works as if this section did not exist, 
   answer `{"job": null, "hold": "uncensored model in use"}`.
 
 Judge: `status/tests/test_unit_switch.py`, `pc/model-switch/tests/`.
+
+## 18. The encrypted way to the PC
+
+- `LLAMA_CA_FILE` (a PEM file with the PC's own certificate): every request to `LLAMA_BASE_URL` then goes over TLS and only that
+  certificate is accepted; the address must be in it. `LLAMA_BASE_URL` must start with `https://`, or the service does not start.
+- A wrong certificate counts as an unreachable model (**502**); nothing is sent, and there is no way back to plain.
+- Without `LLAMA_CA_FILE` everything works as before. The PC's side is `pc/tls-front`.
+
+Judge: `status/tests/test_unit_tls.py`, `pc/tls-front/tests/`.

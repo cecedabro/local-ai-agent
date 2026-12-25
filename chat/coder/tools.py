@@ -15,8 +15,10 @@ import httpx
 from webtools.errors import ToolError
 from webtools.pages import BOT_CHECK, FULL_CHARS, PAGE_CHARS, fetch_page, html_text, is_public, looks_blocked  # noqa: F401
 from webtools.pubmed import (LANGS, PUB_TYPES, STUDY_TYPES, mesh_check, ncbi_get, pmc_id, pmc_text,  # noqa: F401
-                             pubmed_search, pubmed_term, study_type)
+                             pubmed_id, pubmed_page, pubmed_search, pubmed_term, study_type)
 from webtools.search import web_search, within
+
+from . import pdfread
 
 QUOTE_CHARS = 600              # the quote a source card shows (SPEC §12.4)
 
@@ -130,11 +132,24 @@ async def run_tool(name: str, arguments: str, cfg: dict, client: httpx.AsyncClie
             if not cfg.get("web") and not sites:
                 return (f"Error: the tool {name} is not available here.", [])
             allowed = None if cfg.get("web") else (lambda h: any(within(h, d) for d in sites))
-            page = await fetch_page(client, args.get("url", ""), resolve, allowed)
+            url = str(args.get("url") or "")
+            host = urlsplit(url).hostname or ""
+            if allowed is not None and not allowed(host):
+                raise ToolError(f"{host} is not one of this profile's sources")
+            if pmc_id(url):                          # these two sites refuse programs, but have a service for them
+                page = await pmc_text(client, pmc_id(url))
+            elif pubmed_id(url):
+                page = await pubmed_page(client, pubmed_id(url))
+            else:
+                page = await fetch_page(client, url, resolve, allowed, read_pdf=pdfread.text_of)
             return (f"{page['title']}\n{page['url']}\n\n{page['text']}",
                     [{"title": page["title"], "url": page["url"], "kind": "page", "quote": _cut(page["text"])}])
     except ToolError as e:
+        if name == "open_page":
+            return (f"Error: {e}. Use the search results' own texts or open another result.", [])
         return (f"Error: {e}", [])
+    except ValueError:                               # an address that is no address at all
+        return ("Error: this is not a valid address.", [])
     return (f"Error: the tool {name} is not available here.", [])
 
 

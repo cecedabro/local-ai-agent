@@ -9,12 +9,14 @@ import datetime as dt
 import hashlib
 import hmac
 import html
+import http.client
 import json
 import os
 import re
 import select
 import socket
 import sqlite3
+import ssl
 import sys
 import threading
 import time
@@ -128,12 +130,15 @@ def clean_repos(value: list[object] | None, owners: set[str]) -> list[str]:
 class App:
     def __init__(self, *, db_path: str, token: str, llama_url: str | None, llama_key: str | None,
                  lease_ttl: float, probe_interval: float, job_ttl: float, clock: Callable[[], float],
-                 job_owners: list[str] | None = None) -> None:
+                 job_owners: list[str] | None = None, llama_ca: str | None = None) -> None:
         self.job_owners = {o.lower() for o in job_owners or []}
         self.gateway: Gateway | None = None
         self.workers: dict[str, dict] = {}
         self.token, self.lease_ttl, self.probe_interval, self.job_ttl = token, lease_ttl, probe_interval, job_ttl
         self.clock, self.llama_key = clock, llama_key
+        if llama_ca and not (llama_url or "").startswith("https://"):
+            raise ValueError("LLAMA_CA_FILE is set, so LLAMA_BASE_URL must start with https://")
+        self.llama_tls = ssl.create_default_context(cafile=llama_ca) if llama_ca else None
         self.root = None
         if llama_url:
             root = llama_url.rstrip("/")
@@ -544,13 +549,17 @@ class App:
             return 200, out
 
     # ------------------------------------------------------------------ model + metrics
+    def llama_open(self, req: str | urllib.request.Request, timeout: float) -> http.client.HTTPResponse:
+        """Every request to the PC. With LLAMA_CA_FILE it is encrypted and only that certificate is accepted (SPEC §18)."""
+        return urllib.request.urlopen(req, timeout=timeout, context=self.llama_tls)
+
     def model(self) -> dict:
         if not self.root:
             return {"state": "unknown", "checked": None}
         now = self.clock()
         if self.probe["t"] is None or now - self.probe["t"] >= self.probe_interval:
             try:
-                with urllib.request.urlopen(self.root + "/health", timeout=2) as r:
+                with self.llama_open(self.root + "/health", timeout=2) as r:
                     code = r.status
             except urllib.error.HTTPError as exc:
                 code = exc.code
@@ -568,7 +577,7 @@ class App:
         if self.llama_key:
             req.add_header("Authorization", f"Bearer {self.llama_key}")
         try:
-            with urllib.request.urlopen(req, timeout=3) as r:
+            with self.llama_open(req, timeout=3) as r:
                 text = r.read().decode(errors="replace")
         except urllib.error.HTTPError as exc:
             self.metrics_error = {501: "llama-server runs without --metrics", 401: "LLAMA_API_KEY missing or wrong",
@@ -662,7 +671,7 @@ class App:
         if self.llama_key:
             req.add_header("Authorization", f"Bearer {self.llama_key}")
         try:
-            with urllib.request.urlopen(req, timeout=2) as r:
+            with self.llama_open(req, timeout=2) as r:
                 data = json.loads(r.read().decode())
         except Exception:
             self.props_t = now
@@ -1177,7 +1186,7 @@ class Gateway:
         if self.switch.seen is None:
             return False
         try:
-            with urllib.request.urlopen(self.upstream("GET", "/v1/models", None), timeout=5) as r:
+            with self.app.llama_open(self.upstream("GET", "/v1/models", None), timeout=5) as r:
                 return json.loads(r.read())["data"][0]["id"] != req["model"]
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return req["model"] != "coder"
@@ -1197,7 +1206,7 @@ class Gateway:
             self.record(req, 503, error="another model was loaded")
             return
         try:
-            resp = urllib.request.urlopen(self.upstream("POST", req["path"], raw), timeout=900)
+            resp = self.app.llama_open(self.upstream("POST", req["path"], raw), timeout=900)
         except urllib.error.HTTPError as exc:
             data = exc.read()
             handler.send(exc.code, data, exc.headers.get("Content-Type", "application/json"))
@@ -1988,8 +1997,8 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 lease_ttl: float = 180, probe_interval: float = 30, clock=time.time,
                 llama_key: str | None = None, job_ttl: float = 900,
                 job_owners: list[str] | None = None, gateway_clients: dict[str, tuple[str, str]] | None = None,
-                gateway_concurrency: int = 1) -> ThreadingHTTPServer:
-    app = App(db_path=db_path, token=token, llama_url=llama_url, llama_key=llama_key, lease_ttl=lease_ttl,
+                gateway_concurrency: int = 1, llama_ca: str | None = None) -> ThreadingHTTPServer:
+    app = App(db_path=db_path, token=token, llama_url=llama_url, llama_key=llama_key, llama_ca=llama_ca, lease_ttl=lease_ttl,
               probe_interval=probe_interval, job_ttl=job_ttl, clock=clock, job_owners=job_owners)
     gw = Gateway(app, gateway_clients or {}, gateway_concurrency)
     app.gateway = gw
@@ -2036,7 +2045,7 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 if path != "/v1/models":
                     return self.send(404, {"error": {"message": "not found"}})
                 try:
-                    with urllib.request.urlopen(gw.upstream("GET", path, None), timeout=10) as r:
+                    with app.llama_open(gw.upstream("GET", path, None), timeout=10) as r:
                         return self.send(r.status, r.read(), r.headers.get("Content-Type", "application/json"))
                 except urllib.error.HTTPError as exc:
                     return self.send(exc.code, exc.read())
@@ -2166,6 +2175,7 @@ def main() -> None:
                       token=os.environ.get("STATUS_TOKEN", ""),
                       llama_url=os.environ.get("LLAMA_BASE_URL") or None,
                       llama_key=os.environ.get("LLAMA_API_KEY") or None,
+                      llama_ca=os.environ.get("LLAMA_CA_FILE") or None,
                       lease_ttl=float(os.environ.get("LEASE_TTL", "180")),
                       probe_interval=float(os.environ.get("PROBE_INTERVAL", "30")),
                       job_ttl=float(os.environ.get("JOB_TTL", "900")),

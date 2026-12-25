@@ -225,6 +225,33 @@ def _article(element: ET.Element) -> dict:
     }
 
 
+_PUBMED = re.compile(r"^https?://(?:pubmed\.ncbi\.nlm\.nih\.gov|(?:www\.)?ncbi\.nlm\.nih\.gov/pubmed)/(\d{1,9})(?:[/?#]|$)", re.I)
+
+
+def pubmed_id(url: str) -> str | None:
+    """The article number in a link to PubMed, or None when the link goes elsewhere."""
+    m = _PUBMED.match(url or "")
+    return m.group(1) if m else None
+
+
+async def pubmed_page(client: httpx.AsyncClient, pmid: str) -> dict:
+    """An article on PubMed as a page: {"title", "url", "text", "full"}. Through NCBI's service for programs; the website itself
+    refuses programs. Raises ToolError."""
+    try:
+        r = await ncbi_get(client, "/efetch.fcgi", {"db": "pubmed", "id": pmid, "retmode": "xml"}, timeout=30)
+        if r.status_code != 200:
+            raise ToolError(f"PubMed answered {r.status_code}")
+        element = ET.fromstring(r.content).find(".//PubmedArticle")
+        if element is None:
+            raise ToolError(f"PubMed has no article {pmid}")
+        a = _article(element)
+    except (httpx.HTTPError, KeyError, ET.ParseError) as e:
+        raise ToolError(f"PubMed failed ({type(e).__name__})") from e
+    text = "\n".join(filter(None, (a["title"], " · ".join(filter(None, (a["journal"], a["year"], ", ".join(a["types"])))),
+                                   a["abstract"] or "PubMed has no abstract for this article.")))
+    return {"title": a["title"] or f"PubMed {pmid}", "url": a["url"], "text": text, "full": text}
+
+
 _PMC = re.compile(r"^https?://(?:pmc\.ncbi\.nlm\.nih\.gov|(?:www\.)?ncbi\.nlm\.nih\.gov/pmc)/articles/(PMC\d+)", re.I)
 
 
