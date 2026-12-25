@@ -27,4 +27,4 @@ page (terminal app, passkey) --> agent --> model (llama.cpp)
 - `GET /files?path=` is for the owner's files tab: what the reader can read, plus this assistant's own instructions and tools.
 - No login of its own: only the terminal app may connect (NetworkPolicy), and that app checks the passkey.
 
-Settings: `MODEL_URL`, `READER_URL`, `WEB_URL`, `HANDS_URL` (the last two may be empty), `AGENT_DB` (default `/data/agent.db`, the last 30 conversations). `make agent-test` runs the tests.
+Settings: `MODEL_URL`, `READER_URL`, `WEB_URL`, `HANDS_URL` (the last two may be empty), `AGENT_DB` (default `/data/agent.db`, the last 30 conversations), `BUSY_PORT` (a port that only says if it is busy, for the film helper in Scopeo; off when empty). `make agent-test` runs the tests.
