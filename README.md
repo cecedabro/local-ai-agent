@@ -33,6 +33,8 @@ download and open in a browser; arrow keys, F for fullscreen, P to print).
 | `harness/` | `loop.py` and its prompt; project templates | devbox pod |
 | `status/` | Status page, job queue, model lease and `/v1` gateway (stdlib Python, `status/SPEC.md`) | k3s |
 | `chat/` | Dewdrop, the chat app (FastAPI, `chat/SPEC.md`) with Clear Source | k3s (public via Cloudflare Tunnel) |
+| `tools/` | Web search, safe page reading and PubMed, shared by Dewdrop and the assistant ([README](tools/README.md)) | inside both |
+| `assistant/` | The homelab assistant: overview, how a question travels, how to add a tool ([README](assistant/README.md)) | k3s |
 | `assistant/terminal/` | The homelab terminal: a full-rights shell in a web page, for the owner's phone ([README](assistant/terminal/README.md)) | k3s (Tailscale only) |
 | `assistant/agent/` | The homelab assistant: talks to a small local model, shown as a tab in the terminal app ([README](assistant/agent/README.md)) | k3s |
 | `assistant/reader/` | The homelab assistant's looking tools, documentation and web search ([README](assistant/reader/README.md)) | k3s |
@@ -102,11 +104,13 @@ browser and no parallel heavy jobs.
 ## Checks
 
 ```
-make lint                # shellcheck, python compile, yaml parse
+make lint                # shellcheck, python compile, yaml parse, and the boundary between Dewdrop and the assistant
 make test                # harness self-test against a throwaway repo with a fake agent
 make status-test         # the status service's contract tests
 make chat-test           # Dewdrop's tests (K="<pytest -k expr>" for a subset)
 make chat-browser-test   # Dewdrop in headless Chromium
+make -C assistant test   # the homelab assistant's tests (one part: make -C assistant reader-test)
+make -C tools test       # the shared tools
 ```
 
 ## Open items

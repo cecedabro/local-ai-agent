@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [assistant/terminal/**, .github/workflows/terminal-image.yml]
   pull_request:
-    paths: [assistant/terminal/**, Makefile, .github/workflows/terminal-image.yml]
+    paths: [assistant/terminal/**, assistant/Makefile, .github/workflows/terminal-image.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,8 +18,8 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y shellcheck tmux zsh
       - run: shellcheck assistant/terminal/image/entrypoint.sh assistant/terminal/image/terminal-passkey assistant/terminal/image/repo-status
-      - run: make terminal-test
-      - run: CHROME_BIN="$(command -v google-chrome || command -v chromium)" make terminal-browser-test
+      - run: make -C assistant terminal-test
+      - run: CHROME_BIN="$(command -v google-chrome || command -v chromium)" make -C assistant terminal-browser-test
   # A pull request builds and tries the image but does not publish it. On main it is published by commit sha only:
   # this image gets full rights on the cluster, so the homelab repo pins its digest by hand (no Flux image automation).
   build:

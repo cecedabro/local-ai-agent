@@ -1,0 +1,20 @@
+# The shared tools, and the rule that Dewdrop and the homelab assistant do not use each other's code.
+name: tools
+on:
+  push:
+    branches: [main]
+    paths: [tools/**, chat/**, assistant/**, .github/workflows/tools.yml]
+  pull_request:
+    paths: [tools/**, chat/**, assistant/**, .github/workflows/tools.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"      # the oldest version that an app uses (Dewdrop)
+      - run: python tools/check_boundaries.py
+      - run: make -C tools test

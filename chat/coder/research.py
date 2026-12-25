@@ -285,7 +285,7 @@ async def gather(plan: list[dict], cfg: dict, client: Any, searxng_url: str, t: 
           "query": q, "found": len(res), "url": None}
           for the first PAGES_PER_SEARCH results r (stop when MAX_SOURCES sources exist):
             pmc = t.pmc_id(r["url"]); page = await t.pmc_text(client, pmc) when pmc, else await t.fetch_page(client, r["url"],
-              allowed=(lambda h: tools._within(h, d)) for a site, None for web)
+              allowed=(lambda h: tools.within(h, d)) for a site, None for web)
             ToolError e -> step {"kind": "open", "title": r.get("title") or r["url"], "url": r["url"], "error": str(e)}, next result
             else step {"kind": "open", "title": page["title"], "url": page["url"]};
               add(page["title"], page["url"], "page", urlsplit(page["url"]).hostname or "", page["text"], site=d)
@@ -395,7 +395,7 @@ async def gather(plan: list[dict], cfg: dict, client: Any, searxng_url: str, t: 
                         await step({"kind": "open", "title": r.get("title") or r["url"], "url": r["url"], "error": str(e)})
                         continue
                 else:
-                    allowed = (lambda h, d=domain: tools._within(h, d)) if domain else None
+                    allowed = (lambda h, d=domain: tools.within(h, d)) if domain else None
                     try:
                         page = await t.fetch_page(client, r["url"], allowed=allowed)
                     except tools.ToolError as e:

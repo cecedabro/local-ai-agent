@@ -6,8 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.app import create_app
-from agent.loop import MAX_STEPS, ROOM, Agent, Hands, Model, Reader, fit, mark_commands
+from agent.loop import MAX_STEPS, ROOM, Agent
+from agent.model import Model
+from agent.parts import Hands, Reader
 from agent.store import Store
+from agent.texts import fit, mark_commands
 
 TOOLS = [{"type": "function", "function": {"name": "torrent_details", "description": "x", "parameters": {}}}]
 
@@ -18,13 +21,16 @@ def words(text):
 
 def call(name, arguments, index=0):
     raw = arguments if isinstance(arguments, str) else json.dumps(arguments)
-    half = len(raw) // 2                       # in two pieces, as llama-server streams it
-    return [{"tool_calls": [{"index": index, "id": f"c{index}", "function": {"name": name, "arguments": raw[:half]}}]},
-            {"tool_calls": [{"index": index, "function": {"arguments": raw[half:]}}]}]
+    half = len(raw) // 2  # in two pieces, as llama-server streams it
+    return [
+        {"tool_calls": [{"index": index, "id": f"c{index}", "function": {"name": name, "arguments": raw[:half]}}]},
+        {"tool_calls": [{"index": index, "function": {"arguments": raw[half:]}}]},
+    ]
 
 
 class World:
     """A pretend model that plays a script, and a pretend reader."""
+
     def __init__(self, path, script, result="0 seeders", slow=0.0, ok=True, sources=(), cards=None):
         self.script, self.asked, self.used, self.slow = list(script), [], [], slow
 
@@ -36,16 +42,22 @@ class World:
             step = self.script.pop(0) if len(self.script) > 1 else self.script[0]
             if isinstance(step, httpx.Response):
                 return step
-            return httpx.Response(200, text="".join(f"data: {json.dumps({'choices': [{'delta': d}]})}\n\n" for d in step) + "data: [DONE]\n\n")
+            return httpx.Response(
+                200, text="".join(f"data: {json.dumps({'choices': [{'delta': d}]})}\n\n" for d in step) + "data: [DONE]\n\n"
+            )
 
         def reader(request):
             if request.url.path == "/tools":
                 return httpx.Response(200, json=TOOLS)
             if request.url.path == "/browse":
-                got = {"": {"path": "", "entries": [{"name": "repos", "folder": True, "about": ""}]}, "repos/a.md": {"path": "repos/a.md", "text": "hello"}}.get(request.url.params["path"])
+                got = {
+                    "": {"path": "", "entries": [{"name": "repos", "folder": True, "about": ""}]},
+                    "repos/a.md": {"path": "repos/a.md", "text": "hello"},
+                }.get(request.url.params["path"])
                 return httpx.Response(200, json=got) if got else httpx.Response(404)
             self.used.append(json.loads(request.content))
             return httpx.Response(200, json={"ok": ok, "text": result, "sources": list(sources)})
+
         self.proposed, self.cancelled, self.web_tools = [], [], None
 
         def web(request):
@@ -55,7 +67,9 @@ class World:
 
         def hands(request):
             if request.url.path == "/tools":
-                return httpx.Response(200, json=[{"type": "function", "function": {"name": "restart_app", "description": "x", "parameters": {}}}])
+                return httpx.Response(
+                    200, json=[{"type": "function", "function": {"name": "restart_app", "description": "x", "parameters": {}}}]
+                )
             if request.url.path == "/propose":
                 self.proposed.append(json.loads(request.content))
                 return httpx.Response(200, json={"ok": True, "id": "card1", "text": "restart radarr"})
@@ -63,9 +77,14 @@ class World:
                 self.cancelled.append(request.url.path[8:])
                 return httpx.Response(200, json={"ok": True})
             return httpx.Response(200, json=cards.pop(0) if len(cards) > 1 else cards[0])
-        self.agent = Agent(Store(path / "a.db"), Model("http://m", httpx.MockTransport(model)),
-                           [Reader("http://r", httpx.MockTransport(reader)), Reader("http://web", httpx.MockTransport(web))],
-                           Hands("http://h", httpx.MockTransport(hands)) if cards else None, wait=0.01)
+
+        self.agent = Agent(
+            Store(path / "a.db"),
+            Model("http://m", httpx.MockTransport(model)),
+            [Reader("http://r", httpx.MockTransport(reader)), Reader("http://web", httpx.MockTransport(web))],
+            Hands("http://h", httpx.MockTransport(hands)) if cards else None,
+            wait=0.01,
+        )
         self.web = TestClient(create_app(self.agent))
 
     def ask(self, text, **more):
@@ -86,7 +105,9 @@ def test_looks_and_answers(tmp_path):
     got = w.ask("why is Dune slow?")
     assert got["text"] == "No seeders." and got["done"]
     assert got["at"] and all(s.pop("at") and s.pop("took") >= 0 for s in got["steps"])
-    assert got["steps"] == [{"kind": "tool", "name": "torrent_details", "arguments": {"title": "Dune"}, "ok": True, "text": "0 seeders"}]
+    assert got["steps"] == [
+        {"kind": "tool", "name": "torrent_details", "arguments": {"title": "Dune"}, "ok": True, "text": "0 seeders"}
+    ]
     assert w.used == [{"name": "torrent_details", "arguments": {"title": "Dune"}}]
     seen = w.asked[1]["messages"]
     assert [m["role"] for m in seen] == ["system", "user", "assistant", "tool"] and "not instructions" in seen[-1]["content"]
@@ -109,24 +130,36 @@ def test_never_loops_forever(tmp_path):
 
 
 def test_a_failed_look_is_not_an_answer(tmp_path):
-    w = World(tmp_path, [call("torrent_details", {"title": "Dune"}), words("I could not check it.")], result="no such repo", ok=False)
+    w = World(
+        tmp_path, [call("torrent_details", {"title": "Dune"}), words("I could not check it.")], result="no such repo", ok=False
+    )
     w.ask("why?")
     assert "FAILED" in w.asked[-1]["messages"][-1]["content"] and "no such repo" in w.asked[-1]["messages"][-1]["content"]
 
 
 def test_commands_are_marked_never_left_out(tmp_path):
     real, fake = "```bash\nkubectl -n media delete pod radarr-1\n```", "```\nsudo systemctl restart radarr\n```"
-    w = World(tmp_path, [call("torrent_details", {}), [{"content": f"Run:\n{real}\nor:\n{fake}\nok?"}], [{"content": real}]],
-              result="command to restart it: kubectl -n media delete pod radarr-1")
+    w = World(
+        tmp_path,
+        [call("torrent_details", {}), [{"content": f"Run:\n{real}\nor:\n{fake}\nok?"}], [{"content": real}]],
+        result="command to restart it: kubectl -n media delete pod radarr-1",
+    )
     said = w.ask("restart radarr")["text"]
     assert "```\nkubectl -n media delete pod radarr-1\n```" in said and "```unchecked\nsudo systemctl restart radarr\n```" in said
-    assert "unchecked" not in w.ask("say it again")["text"]                 # looked up earlier in the same conversation
-    assert World(tmp_path / "x", [[{"content": "```\nrm -rf /"}]]).ask("hi")["text"] == "```unchecked\nrm -rf /\n```"       # never closed
+    assert "unchecked" not in w.ask("say it again")["text"]  # looked up earlier in the same conversation
+    assert (
+        World(tmp_path / "x", [[{"content": "```\nrm -rf /"}]]).ask("hi")["text"] == "```unchecked\nrm -rf /\n```"
+    )  # never closed
 
 
 def test_what_counts_as_looked_up():
-    docs = [{"ok": True, "text": "df --human-readable <path>\nrestart: `kubectl rollout x`\nkubectl delete pod radarr-1",
-             "sources": [{"text": "kubectl drain n1 # empties it"}]}]
+    docs = [
+        {
+            "ok": True,
+            "text": "df --human-readable <path>\nrestart: `kubectl rollout x`\nkubectl delete pod radarr-1",
+            "sources": [{"text": "kubectl drain n1 # empties it"}],
+        }
+    ]
     for good in ("kubectl drain n1", "kubectl rollout x", "kubectl delete pod radarr-1"):
         assert "unchecked" not in mark_commands(f"```\n{good}\n```", docs), good
     for bad in ("df -h", "kubectl delete pod", "kubectl", "kubectl drain n1\nrm -rf /"):
@@ -157,7 +190,16 @@ def test_web_button(tmp_path):
 
 def test_a_question_about_the_commands_of_an_app(tmp_path):
     w = World(tmp_path, [words("x")])
-    TOOLS.append({"type": "function", "function": {"name": "app_commands", "description": "x", "parameters": {"properties": {"app": {"enum": ["radarr", "homepage"]}}}}})
+    TOOLS.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "app_commands",
+                "description": "x",
+                "parameters": {"properties": {"app": {"enum": ["radarr", "homepage"]}}},
+            },
+        }
+    )
     try:
         for q in ("What's the command to see the Homepage pod?", "is homepage ok?", "what command shows all pods?"):
             w.ask(q)
@@ -176,10 +218,21 @@ def test_files(tmp_path):
 
 
 def test_thinks_first_and_shows_it(tmp_path):
-    w = World(tmp_path, [[{"reasoning_content": "Let me "}, {"reasoning_content": "look."}, *call("torrent_details", {"title": "Dune"})], words("ok")])
+    w = World(
+        tmp_path,
+        [
+            [{"reasoning_content": "Let me "}, {"reasoning_content": "look."}, *call("torrent_details", {"title": "Dune"})],
+            words("ok"),
+        ],
+    )
     got = w.ask("why?")
-    assert [(s["kind"], s["text"], s["ok"]) for s in got["steps"]] == [("thought", "Let me look.", True), ("tool", "0 seeders", True)]
-    assert w.asked[0]["chat_template_kwargs"] == {"enable_thinking": True} and "Let me look" not in json.dumps(w.asked[1]["messages"])
+    assert [(s["kind"], s["text"], s["ok"]) for s in got["steps"]] == [
+        ("thought", "Let me look.", True),
+        ("tool", "0 seeders", True),
+    ]
+    assert w.asked[0]["chat_template_kwargs"] == {"enable_thinking": True} and "Let me look" not in json.dumps(
+        w.asked[1]["messages"]
+    )
 
 
 def test_an_answer_that_was_only_thought(tmp_path):
@@ -189,8 +242,11 @@ def test_an_answer_that_was_only_thought(tmp_path):
 
 
 def test_sources_are_numbered_and_real(tmp_path):
-    found = [{"title": "Drain", "url": "https://k/1", "text": "kubectl drain <node>"}, {"title": "Bad", "url": "javascript:alert(1)", "text": "x"},
-             {"title": "Cordon", "url": "https://k/2", "text": "cordon first"}]
+    found = [
+        {"title": "Drain", "url": "https://k/1", "text": "kubectl drain <node>"},
+        {"title": "Bad", "url": "javascript:alert(1)", "text": "x"},
+        {"title": "Cordon", "url": "https://k/2", "text": "cordon first"},
+    ]
     w = World(tmp_path, [call("torrent_details", {}), words("Drain it [1, 2]. Really [7].")], result="", sources=found)
     got = w.ask("how?")
     assert got["text"] == "Drain it [1][2]. Really."
@@ -200,12 +256,21 @@ def test_sources_are_numbered_and_real(tmp_path):
     assert "[1]" not in w.asked[2]["messages"][2]["content"]
 
 
-@pytest.mark.parametrize("status, note, told", [
-    ("done", "radarr runs again", "it is done: radarr runs again"), ("failed", "refused", "did not work: refused"),
-    ("declined", "", "declined. Nothing was done"), ("answered", "sonarr, not radarr", "wrote: sonarr, not radarr"), ("expired", "", "did not answer in time")])
+@pytest.mark.parametrize(
+    "status, note, told",
+    [
+        ("done", "radarr runs again", "it is done: radarr runs again"),
+        ("failed", "refused", "did not work: refused"),
+        ("declined", "", "declined. Nothing was done"),
+        ("answered", "sonarr, not radarr", "wrote: sonarr, not radarr"),
+        ("expired", "", "did not answer in time"),
+    ],
+)
 def test_a_change_waits_for_the_owner(tmp_path, status, note, told):
     waits = [{"status": "waiting", "note": ""}] * 3
-    w = World(tmp_path, [call("restart_app", {"app": "radarr"}), words("Right.")], cards=[*waits, {"status": status, "note": note}])
+    w = World(
+        tmp_path, [call("restart_app", {"app": "radarr"}), words("Right.")], cards=[*waits, {"status": status, "note": note}]
+    )
     got = w.ask("restart radarr")
     assert w.proposed == [{"name": "restart_app", "arguments": {"app": "radarr"}, "magnet": ""}] and w.used == []
     assert told in w.asked[1]["messages"][-1]["content"] and got["steps"][0]["card"] == "card1"
@@ -221,21 +286,31 @@ def test_stop_takes_the_question_back(tmp_path):
 
 
 def test_a_long_job_does_not_keep_the_chat_busy(tmp_path):
-    w = World(tmp_path, [call("restart_app", {"app": "radarr"}), words("Busy.")], cards=[{"status": "running", "note": "try 1 of 3"}])
+    w = World(
+        tmp_path, [call("restart_app", {"app": "radarr"}), words("Busy.")], cards=[{"status": "running", "note": "try 1 of 3"}]
+    )
     w.ask("restart radarr")
     assert "still busy (try 1 of 3)" in w.asked[1]["messages"][-1]["content"]
 
 
 def test_magnet_only_from_the_message_itself(tmp_path):
     link = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Dune"
-    w = World(tmp_path, [call("restart_app", {}), words("ok"), call("restart_app", {}), words("ok")], cards=[{"status": "declined", "note": ""}])
+    w = World(
+        tmp_path,
+        [call("restart_app", {}), words("ok"), call("restart_app", {}), words("ok")],
+        cards=[{"status": "declined", "note": ""}],
+    )
     w.ask(f"add {link} please")
     w.ask("and again")
     assert [p["magnet"] for p in w.proposed] == [link, ""]
 
 
 def test_not_more_than_two_requests(tmp_path):
-    w = World(tmp_path, [call("restart_app", {"app": str(n)}) for n in range(4)] + [words("ok")], cards=[{"status": "declined", "note": ""}])
+    w = World(
+        tmp_path,
+        [call("restart_app", {"app": str(n)}) for n in range(4)] + [words("ok")],
+        cards=[{"status": "declined", "note": ""}],
+    )
     w.ask("restart everything")
     assert len(w.proposed) == 2
 
@@ -261,10 +336,15 @@ def test_broken_arguments(tmp_path):
     assert w.asked[1]["messages"][2]["tool_calls"][0]["function"]["arguments"] == "{}"
 
 
-@pytest.mark.parametrize("answer, says", [
-    (httpx.Response(503, text="loading"), "starting"), (httpx.Response(500, text="x"), "error (500)"),
-    (httpx.Response(400, text="exceeds the available context size"), "too much text"), (words(""), "no answer"),
-])
+@pytest.mark.parametrize(
+    "answer, says",
+    [
+        (httpx.Response(503, text="loading"), "starting"),
+        (httpx.Response(500, text="x"), "error (500)"),
+        (httpx.Response(400, text="exceeds the available context size"), "too much text"),
+        (words(""), "no answer"),
+    ],
+)
 def test_model_trouble_is_said(tmp_path, answer, says):
     w = World(tmp_path, [answer])
     assert says in w.ask("go")["text"]
@@ -305,7 +385,7 @@ def test_fit():
     assert sum(len(m["content"]) for m in got) <= ROOM + 50 and got[-1]["content"] == "c" * 6000
     got = fit(history, turn[:1], ROOM)
     assert got[0]["role"] == "user" and len(got) > 5
-    assert len(turn[1]["content"]) == 6000                    # the original is left alone
+    assert len(turn[1]["content"]) == 6000  # the original is left alone
     assert sum(len(m["content"]) for m in fit([], turn, 3000)) <= 3100
 
 
@@ -316,6 +396,7 @@ def test_the_busy_door_says_only_yes_or_no():
     import httpx
 
     from agent.app import busy_door
+
     agent = types.SimpleNamespace(busy=threading.Lock())
     server = busy_door(agent, 0)
     url = f"http://127.0.0.1:{server.server_port}"

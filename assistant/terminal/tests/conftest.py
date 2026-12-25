@@ -39,10 +39,18 @@ class Site:
         self.clock = Clock()
         self.store = Store(tmp / "t" / "terminal.db", self.clock)
         self.agent = Fake()
-        self.settings = Settings(origin=self.origin, agent_url=self.agent.url, hands_url=self.agent.url, approve_key=KEY, db_path=tmp / "t" / "terminal.db",
-                                 command=["/bin/sh"], capture=["printf", "last lines"])
-        self.server = uvicorn.Server(uvicorn.Config(create_app(self.settings, self.store), host="127.0.0.1",
-                                                    port=self.port, log_level="warning"))
+        self.settings = Settings(
+            origin=self.origin,
+            agent_url=self.agent.url,
+            hands_url=self.agent.url,
+            approve_key=KEY,
+            db_path=tmp / "t" / "terminal.db",
+            command=["/bin/sh"],
+            capture=["printf", "last lines"],
+        )
+        self.server = uvicorn.Server(
+            uvicorn.Config(create_app(self.settings, self.store), host="127.0.0.1", port=self.port, log_level="warning")
+        )
         threading.Thread(target=self.server.run, daemon=True).start()
         while not self.server.started:
             time.sleep(0.02)

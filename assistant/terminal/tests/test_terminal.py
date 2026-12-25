@@ -11,8 +11,7 @@ def open_ws(site, cookie="", origin=None, headers=None):
     extra = dict(ME if headers is None else headers)
     if cookie:
         extra["Cookie"] = f"terminal={cookie}"
-    return connect(site.origin.replace("http", "ws") + "/ws", origin=origin or site.origin, additional_headers=extra,
-                   legacy=True)
+    return connect(site.origin.replace("http", "ws") + "/ws", origin=origin or site.origin, additional_headers=extra, legacy=True)
 
 
 def read_until(ws, text, seconds=10):

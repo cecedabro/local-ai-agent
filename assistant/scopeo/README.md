@@ -62,5 +62,17 @@ the model only sees it for `search` and `similar`).
 `talk`: `ASK_KEY`, `SCOPEO_URL`, `SCOPEO_KEY`, `COPIES_URL`, `MODEL_URL`, `OWNER_BUSY_URL`. `copies`: `ROLE=copies`, `SWITCH_KEY`, and the
 `RADARR_`, `SONARR_` and `QBITTORRENT_` settings of the reader. A key has at least 32 characters; without one the door stays shut.
 
+## Where things are
+| File | What |
+|---|---|
+| `helper/app.py` | the web services: `talk`, and the two doors of `copies` |
+| `helper/talk.py` | the line of people, and one question from start to end |
+| `helper/steps.py` | the steps the model can choose, and the form it fills in |
+| `helper/question.py` | the steps themselves, and what was found during one question |
+| `helper/copies.py` | why a download is slow, other copies, and the switch |
+| `helper/marks.py` | the marks F1 and C1: finding them and hiding them |
+| `helper/prompts.py`, `words.py` | what the model is told; the fixed sentences in Dutch and English |
+| `helper/services.py` | talks to Scopeo, `copies` and the owner's assistant |
+
 ## Trying it
-`make scopeo-test`. With the real model and pretend films: `python assistant/scopeo/tests/try_model.py <address of the model> [case numbers]`.
+`make -C assistant scopeo-test`. With the real model and pretend films: `python assistant/scopeo/tests/try_model.py <address of the model> [case numbers]`.

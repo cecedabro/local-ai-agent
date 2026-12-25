@@ -23,4 +23,11 @@ It has no internet: qBittorrent downloads, behind its own VPN.
 
 ## Settings
 `APPROVE_KEY`, `HANDS_DB` (default `/data/hands.db`), and the Radarr, Sonarr and qBittorrent settings of the
-[reader](../reader/README.md), whose code it shares. `make hands-test` runs the tests against pretend servers.
+[reader](../reader/README.md), whose code it shares. `make -C assistant hands-test` runs the tests against pretend servers.
+
+## Where things are
+| File | What |
+|---|---|
+| `hands/app.py` | the two doors and the list of actions |
+| `hands/cards.py` | the life of a card, from waiting to done, in SQLite |
+| `hands/actions.py` | for each action a `plan_…` (writes the card, changes nothing) and a `run_…` (does it after approval) |

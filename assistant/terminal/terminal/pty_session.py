@@ -1,4 +1,5 @@
 """One program on a pseudo-terminal, read and written without blocking the event loop."""
+
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +13,8 @@ import termios
 
 
 class PtySession:
+    """A pseudo-terminal makes a program think that it talks to a real screen and keyboard."""
+
     def __init__(self, command: list[str], cols: int, rows: int) -> None:
         self.master, slave = pty.openpty()
         self.resize(cols, rows)
@@ -22,8 +25,16 @@ class PtySession:
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         try:
-            self.proc = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, env=env,
-                                         cwd=os.path.expanduser("~"), start_new_session=True, preexec_fn=control_tty)
+            self.proc = subprocess.Popen(
+                command,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                env=env,
+                cwd=os.path.expanduser("~"),
+                start_new_session=True,
+                preexec_fn=control_tty,
+            )
         except BaseException:
             os.close(self.master)
             raise
@@ -32,10 +43,12 @@ class PtySession:
         os.set_blocking(self.master, False)
 
     def resize(self, cols: int, rows: int) -> None:
+        """Tells the program how large the screen is. Strange sizes are brought back to something sensible."""
         cols, rows = max(2, min(cols, 500)), max(2, min(rows, 300))
         fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     async def _ready(self, write: bool) -> None:
+        """Waits until there is something to read, or room to write."""
         loop = asyncio.get_running_loop()
         done = loop.create_future()
         add, remove = (loop.add_writer, loop.remove_writer) if write else (loop.add_reader, loop.remove_reader)
@@ -52,13 +65,13 @@ class PtySession:
                 return os.read(self.master, 65536)
             except BlockingIOError:
                 await self._ready(write=False)
-            except OSError:                      # Linux: EIO once the other side is closed
+            except OSError:  # Linux: EIO once the other side is closed
                 return b""
 
     async def write(self, data: bytes) -> None:
         while data:
             try:
-                data = data[os.write(self.master, data):]
+                data = data[os.write(self.master, data) :]
             except BlockingIOError:
                 await self._ready(write=True)
 
@@ -70,7 +83,7 @@ class PtySession:
                 break
             try:
                 os.killpg(self.proc.pid, sig)
-            except (ProcessLookupError, PermissionError):   # already gone (macOS says the second)
+            except (ProcessLookupError, PermissionError):  # already gone (macOS says the second)
                 pass
             for _ in range(20):
                 if self.proc.poll() is not None:

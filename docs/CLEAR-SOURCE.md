@@ -5,7 +5,7 @@ A visual version of this page, in the app's style: `chat/static/clear-source.htm
 Clear Source is Dewdrop's research profile (internal id `evidence`; it was called EvidenceHunt until 2026-11-19). It
 answers medical questions **only from sources it found and read**, and checks every quote word for word. The rules
 are in `chat/SPEC.md` §13–§15 (and §16.2 for attached files); the code is `chat/coder/research.py` (the flow),
-`chat/coder/verify.py` (the checker) and `chat/coder/tools.py` (PubMed, MeSH, websites).
+`chat/coder/verify.py` (the checker) and `tools/webtools/` (PubMed, MeSH, websites).
 
 ## The idea: strict by construction
 

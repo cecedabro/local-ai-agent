@@ -1,0 +1,99 @@
+"""The shared tools against pretend servers. PubMed and most of the page reading are tested in chat/tests too, through Dewdrop."""
+import asyncio
+
+import httpx
+import pytest
+
+from webtools.errors import ToolError
+from webtools.pages import fetch_page, html_text, is_public, looks_blocked
+from webtools.pubmed import pmc_id, pubmed_term, study_type
+from webtools.search import web_search, within
+
+
+def address(*ips):
+    """A name server that always gives these addresses."""
+    return lambda *_: [(0, 0, 0, "", (ip, 0)) for ip in ips]
+
+
+def ask(world, function, *args, **kwargs):
+    """Calls an async tool with a client that talks to `world` and not to the internet."""
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(world)) as client:
+            return await function(client, *args, **kwargs)
+    return asyncio.run(run())
+
+
+def page(text="<title> A  title </title><p>Hello</p>", content_type="text/html", **more):
+    return lambda request: httpx.Response(200, content=text.encode(), headers={"content-type": content_type}, **more)
+
+
+@pytest.mark.parametrize("ip, public", [
+    ("8.8.8.8", True), ("10.43.0.1", False), ("192.168.1.1", False), ("127.0.0.1", False), ("100.100.1.1", False),
+    ("169.254.169.254", False), ("::1", False), ("fd00::1", False), ("fe80::1%eth0", False)])
+def test_only_addresses_on_the_internet_are_public(ip, public):
+    assert is_public("x", address(ip)) is public
+    assert not is_public("x", address("8.8.8.8", "10.0.0.1")), "one private address is enough to refuse"
+    assert not is_public("x", address()), "a name without an address"
+
+
+def test_text_of_a_page():
+    html = "<title>T</title><script>evil()</script><nav>menu</nav><h1>Head</h1><p>One  two</p><footer>end</footer>"
+    assert html_text(html) == ("T", "Head\n\nOne two")
+    assert looks_blocked("Just a moment...", "") and looks_blocked("", "Verify you are human")
+    assert not looks_blocked("", "About captchas. recaptcha " * 100)
+
+
+def test_read_a_page():
+    got = ask(page(), fetch_page, "https://a.example/x", address("8.8.8.8"))
+    assert got == {"title": "A title", "url": "https://a.example/x", "text": "Hello", "full": "Hello"}
+
+
+@pytest.mark.parametrize("url", ["ftp://a.example/", "https://a.example:8443/", "https://a.example:port/", "https:///x", "file:///etc/passwd"])
+def test_strange_addresses_are_refused(url):
+    with pytest.raises(ToolError):
+        ask(page(), fetch_page, url, address("8.8.8.8"))
+
+
+def test_every_redirect_is_checked():
+    asked = []
+
+    def world(request):
+        asked.append(request.url.host)
+        return httpx.Response(302, headers={"location": "http://inside.example/secret"})
+    names = lambda host, _: address("192.168.1.10" if host == "inside.example" else "8.8.8.8")()  # noqa: E731
+    with pytest.raises(ToolError, match="not a public address"):
+        ask(world, fetch_page, "https://a.example/", names)
+    with pytest.raises(ToolError, match="only public https"):
+        ask(world, fetch_page, "https://a.example/", address("8.8.8.8"), https_only=True)
+    assert set(asked) == {"a.example"}, "it never went to the second address"
+    with pytest.raises(ToolError, match="too many redirects"):
+        ask(lambda r: httpx.Response(302, headers={"location": "/again"}), fetch_page, "https://a.example/", address("8.8.8.8"))
+
+
+def test_what_is_not_a_readable_page():
+    for world in (page(content_type="application/pdf"), page("<title>Just a moment...</title>"), lambda r: httpx.Response(404)):
+        with pytest.raises(ToolError):
+            ask(world, fetch_page, "https://a.example/", address("8.8.8.8"))
+    with pytest.raises(ToolError, match="not one of"):
+        ask(page(), fetch_page, "https://a.example/", address("8.8.8.8"), allowed=lambda host: host == "b.example")
+
+
+def test_search():
+    results = [{"url": "http://plain.example/", "title": "", "content": None}, {"url": "ftp://x"}, {"url": "https://www.rivm.nl/a", "title": "A"}]
+    world = lambda request: httpx.Response(200, json={"results": results})  # noqa: E731
+    assert [r["url"] for r in ask(world, web_search, "http://searx", "q")] == ["http://plain.example/", "https://www.rivm.nl/a"]
+    assert [r["url"] for r in ask(world, web_search, "http://searx", "q", https_only=True)] == ["https://www.rivm.nl/a"]
+    assert [r["title"] for r in ask(world, web_search, "http://searx", "q", site="rivm.nl")] == ["A"]
+    for broken in (lambda r: httpx.Response(500), lambda r: httpx.Response(200, text="not json")):
+        with pytest.raises(ToolError):
+            ask(broken, web_search, "http://searx", "q")
+    with pytest.raises(ToolError, match="not set up"):
+        ask(world, web_search, "", "q")
+    assert within("www.rivm.nl", "rivm.nl") and not within("notrivm.nl", "rivm.nl")
+
+
+def test_pubmed_words():
+    assert pubmed_term("x", {"years": 5, "humans": True, "types": ["rct", "unknown"]}) == \
+        '(x) AND (randomized controlled trial[pt]) AND "last 5 years"[dp] AND humans[mh]'
+    assert study_type(["Review", "Clinical Trial, Phase III"]) == "Clinical trial" and study_type(None) is None
+    assert pmc_id("https://pmc.ncbi.nlm.nih.gov/articles/pmc12/") == "PMC12" and pmc_id("https://example.org") is None

@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [assistant/hands/**, assistant/reader/reader/**, .github/workflows/hands-image.yml]
   pull_request:
-    paths: [assistant/hands/**, assistant/reader/reader/**, Makefile, .github/workflows/hands-image.yml]
+    paths: [assistant/hands/**, assistant/reader/reader/**, assistant/Makefile, .github/workflows/hands-image.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: make hands-test
+      - run: make -C assistant hands-test
   # published by commit sha on main only; the homelab repo pins the digest by hand
   build:
     needs: test

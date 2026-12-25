@@ -1,25 +1,101 @@
 """A pretend Scopeo and pretend downloads, for the tests and for trying the real model (try_model.py)."""
+
 import json
 
 import httpx
 
-from helper.talk import Downloads, Scopeo
+from helper.services import Downloads, Scopeo
 
-FILMS = [{"media_type": "movie", "tmdb_id": 101, "title": "The Quiet Harbour", "year": 2026, "genres": "thriller, drama", "score": 7.4, "state": "none", "runtime": 112,
-          "overview": "A lighthouse keeper finds a boat without a crew and starts to doubt his own memory."},
-         {"media_type": "movie", "tmdb_id": 102, "title": "Paper Moons", "year": 2026, "genres": "comedy", "score": 6.8, "state": "here"},
-         {"media_type": "tv", "tmdb_id": 103, "title": "North Line", "year": 2025, "genres": "crime, thriller", "score": 8.1, "state": "none"},
-         {"media_type": "movie", "tmdb_id": 104, "title": "Glass Winter", "year": 2026, "genres": "thriller", "score": 6.9, "state": "requested"}]
+FILMS = [
+    {
+        "media_type": "movie",
+        "tmdb_id": 101,
+        "title": "The Quiet Harbour",
+        "year": 2026,
+        "genres": "thriller, drama",
+        "score": 7.4,
+        "state": "none",
+        "runtime": 112,
+        "overview": "A lighthouse keeper finds a boat without a crew and starts to doubt his own memory.",
+    },
+    {
+        "media_type": "movie",
+        "tmdb_id": 102,
+        "title": "Paper Moons",
+        "year": 2026,
+        "genres": "comedy",
+        "score": 6.8,
+        "state": "here",
+    },
+    {
+        "media_type": "tv",
+        "tmdb_id": 103,
+        "title": "North Line",
+        "year": 2025,
+        "genres": "crime, thriller",
+        "score": 8.1,
+        "state": "none",
+    },
+    {
+        "media_type": "movie",
+        "tmdb_id": 104,
+        "title": "Glass Winter",
+        "year": 2026,
+        "genres": "thriller",
+        "score": 6.9,
+        "state": "requested",
+    },
+]
+AMELIE = {
+    "media_type": "movie",
+    "tmdb_id": 194,
+    "title": "Amélie",
+    "year": 2001,
+    "genres": "comedy, romance",
+    "score": 7.9,
+    "state": "none",
+    "runtime": 122,
+    "overview": "A shy waitress in Montmartre secretly changes the lives of the people around her.",
+}
 SLOW = {"media_type": "movie", "tmdb_id": 5, "title": "Lantern Street", "year": 2007, "genres": "drama", "state": "downloading"}
 DEAD = {"media_type": "movie", "tmdb_id": 6, "title": "Old Bridge", "year": 1961, "genres": "drama", "state": "downloading"}
 GOOD = {"media_type": "movie", "tmdb_id": 7, "title": "Red Kite", "year": 2024, "genres": "action", "state": "downloading"}
 MINE = [SLOW, DEAD, GOOD]
-ROW = {"percent": 2, "speed": 45000, "sharers": 3, "sharers_listed": 27, "size": 2100000000, "seconds_left": 21600, "running": 3000, "quality": "1080p", "season": None,
-       "finished": False, "why": "few_sharers", "other_copy_helps": True}
-STATUS = {5: ROW, 6: ROW | {"percent": 0, "speed": 0, "sharers": 0, "sharers_listed": 0, "seconds_left": None, "why": "nobody_shares"},
-          7: ROW | {"percent": 63, "speed": 4000000, "sharers": 40, "sharers_listed": 210, "seconds_left": 600, "why": "normal", "other_copy_helps": False}}
-COPIES = {5: [{"id": "secret-id-1", "quality": "1080p", "size": 5400000000, "sharers": 41, "languages": ["English"]},
-              {"id": "secret-id-2", "quality": "1080p", "size": 4500000000, "sharers": 12, "languages": ["Italian", "English"]}], 6: []}
+ROW = {
+    "percent": 2,
+    "speed": 45000,
+    "sharers": 3,
+    "sharers_listed": 27,
+    "size": 2100000000,
+    "seconds_left": 21600,
+    "running": 3000,
+    "quality": "1080p",
+    "season": None,
+    "finished": False,
+    "why": "few_sharers",
+    "other_copy_helps": True,
+}
+STATUS = {
+    5: ROW,
+    6: ROW | {"percent": 0, "speed": 0, "sharers": 0, "sharers_listed": 0, "seconds_left": None, "why": "nobody_shares"},
+    7: ROW
+    | {
+        "percent": 63,
+        "speed": 4000000,
+        "sharers": 40,
+        "sharers_listed": 210,
+        "seconds_left": 600,
+        "why": "normal",
+        "other_copy_helps": False,
+    },
+}
+COPIES = {
+    5: [
+        {"id": "secret-id-1", "quality": "1080p", "size": 5400000000, "sharers": 41, "languages": ["English"]},
+        {"id": "secret-id-2", "quality": "1080p", "size": 4500000000, "sharers": 12, "languages": ["Italian", "English"]},
+    ],
+    6: [],
+}
 
 
 def scopeo(seen: list | None = None) -> Scopeo:
@@ -33,8 +109,22 @@ def scopeo(seen: list | None = None) -> Scopeo:
             return httpx.Response(200, json={"mine": body["tmdb_id"] in (5, 6, 7)})
         if body["kind"] == "similar":
             return httpx.Response(200, json={"rows": [FILMS[0], FILMS[3]]})
+        if "amélie" in body.get("words", "").lower() or "amelie" in body.get("words", "").lower():
+            return httpx.Response(200, json={"rows": [AMELIE]})
         words, genre = body.get("words", "").lower(), body.get("genre", "").lower()
-        return httpx.Response(200, json={"rows": [f for f in FILMS + MINE if words in f["title"].lower() and genre in f["genres"]][:10] if body["kind"] != "library" else [FILMS[1]]})
+        return httpx.Response(
+            200,
+            json={
+                "rows": [
+                    f
+                    for f in FILMS + MINE
+                    if words in f["title"].lower()
+                    and genre in f["genres"]
+                    and (body["kind"] != "library" or f["state"] == "here")
+                ][:10]
+            },
+        )
+
     return Scopeo("http://scopeo", "k", httpx.MockTransport(answer))
 
 
@@ -45,5 +135,11 @@ def downloads(seen: list | None = None) -> Downloads:
             seen.append((what, int(tmdb)))
         if int(tmdb) not in STATUS:
             return httpx.Response(409, json={"code": "not_here"})
-        return httpx.Response(200, json={"downloads": [STATUS[int(tmdb)]], "in_library": False} if what == "status" else {"copies": COPIES.get(int(tmdb), []), "replaces": True})
+        return httpx.Response(
+            200,
+            json={"downloads": [STATUS[int(tmdb)]], "in_library": False}
+            if what == "status"
+            else {"copies": COPIES.get(int(tmdb), []), "replaces": True},
+        )
+
     return Downloads("http://copies", httpx.MockTransport(answer))
