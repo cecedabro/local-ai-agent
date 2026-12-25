@@ -33,7 +33,7 @@ browser opens. It logs no addresses and no names.
 
 - The limits are in the code and not in the prompt, because a web page can try to talk the model into something.
 - Chromium's own sandbox does not start in a pod without extra rights (tried 2026-12-25), so it is off. The pod has to be the wall: no rights, a read-only
-  disk, no Kubernetes token, no way into the home network or the cluster. Someone who breaks out of a page gets the logins of the browsers that are
+  disk, no Kubernetes token, a user namespace of its own (`hostUsers: false`), no way into the home network or the cluster. Someone who breaks out of a page gets the logins of the browsers that are
   open in that pod, and nothing else.
 - It says honestly what it is and does not go around robot checks. A site that refuses it stays closed.
 

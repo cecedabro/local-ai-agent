@@ -35,7 +35,7 @@ download and open in a browser; arrow keys, F for fullscreen, P to print).
 | `harness/` | `loop.py` and its prompt; project templates | devbox pod |
 | `status/` | Status page, job queue, model lease and `/v1` gateway (stdlib Python, `status/SPEC.md`) | k3s |
 | `chat/` | Dewdrop, the chat app (FastAPI, `chat/SPEC.md`) with Clear Source | k3s (public via Cloudflare Tunnel) |
-| `browser/` | Dewdrop's browser: Chromium the model uses and you can take over ([README](browser/README.md)) | k3s (not deployed yet) |
+| `browser/` | Dewdrop's browser: Chromium the model uses and you can take over ([README](browser/README.md)) | k3s |
 | `tools/` | Web search, safe page reading and PubMed, shared by Dewdrop and the assistant ([README](tools/README.md)) | inside both |
 | `assistant/` | The homelab assistant: overview, how a question travels, how to add a tool ([README](assistant/README.md)) | k3s |
 | `assistant/terminal/` | The homelab terminal: a full-rights shell in a web page, for the owner's phone ([README](assistant/terminal/README.md)) | k3s (Tailscale only) |

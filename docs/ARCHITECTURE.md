@@ -40,7 +40,7 @@ through External Secrets; nothing secret is in this repo.
 | agent-queue | `harness/worker.py` | tmux window `agent:queue` in the devbox | Polls the queue, checks out the job's branch, runs agent-loop; lists repos and plans for the page |
 | agent-loop | `harness/loop.py`, `harness/prompt.md` | started by the worker per job | Works through `PLAN.md` one task at a time (below) |
 | Dewdrop | `chat/` (FastAPI) | its own image and pod (namespace `dewdrop`), public via Cloudflare Tunnel | The chat app: invite-only accounts with passkeys, chats and folders, streaming, web search, Clear Source, Uncensored, encryption (`docs/DEWDROP.md`) |
-| Dewdrop's browser | `browser/` (FastAPI, Playwright) | two pods, one out from home and one through the VPN (not deployed yet) | Chromium that Dewdrop's model uses and the user can take over ([README](../browser/README.md)) |
+| Dewdrop's browser | `browser/` (FastAPI, Playwright) | `browser-home` and `browser-vpn` in namespace `dewdrop` | Chromium that Dewdrop's model uses and the user can take over ([README](../browser/README.md)) |
 | Model switch | `pc/model-switch/` | systemd unit in WSL2 on the PC | Asks agent-status which model is wanted and swaps `coder` and `uncensored` |
 | TLS front | `pc/tls-front/` | systemd unit in WSL2 on the PC (not installed yet) | Encrypts the connection from the gateway to llama-server |
 | Homelab assistant | `assistant/` | several pods, Tailscale only | [assistant/README.md](../assistant/README.md) |
@@ -104,7 +104,7 @@ jobs, events, token samples, daily totals, imported history (`status/backfill.py
 |---|---|
 | agent-status | Merge to main → CI tests → image `X.Y.Z` (git tag `status-vX.Y.Z`) → Flux rolls it in ~3 min |
 | Dewdrop | Same pattern (`chat-vX.Y.Z`, image `local-ai-agent-chat`, ImagePolicy `dewdrop`) |
-| Dewdrop's browser | Same pattern (`browser-vX.Y.Z`, image `local-ai-agent-browser`); the homelab side is still to be made |
+| Dewdrop's browser | Same pattern (`browser-vX.Y.Z`, image and ImagePolicy `local-ai-agent-browser` / `dewdrop-browser`) |
 | devbox | Merge to main (devbox/ or harness/) → image `X.Y.Z` (`devbox-vX.Y.Z`) → Flux writes it into the StatefulSet (`OnDelete`) → devbox-rollout restarts the pod at the next idle moment; the queue starts no new job while an update waits (SPEC §15). Roll back by pinning an older tag in the homelab repo |
 | the PC | By hand: `pc/llama/build-llama.sh`, unit and flags in `pc/llama/` |
 
