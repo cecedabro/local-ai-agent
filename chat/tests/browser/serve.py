@@ -2,6 +2,8 @@
 at a realistic pace. Usage: serve.py <port> <data dir>. Protected (human-owned)."""
 from __future__ import annotations
 
+import base64
+import os
 import sys
 import time
 from pathlib import Path
@@ -92,7 +94,8 @@ def main() -> None:
     app = create_app({"DATA_DIR": data, "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url,
                       "ADMIN_USER": "cedric", "ADMIN_PASSWORD": "browser-test-password", "SECURE_COOKIES": "0",
                       "RP_ID": "localhost", "ORIGIN": f"http://localhost:{port}", "SEARXNG_URL": gw.url,
-                      "DEVICE_GATE": "0", "WEB_ADMIN": "1"})      # the gate has its own tests (test_gate.py)
+                      "DEVICE_GATE": "0", "WEB_ADMIN": "1",
+                      "VAULT_KEY": os.environ.get("VAULT_KEY") or base64.b64encode(os.urandom(32)).decode()})      # the gate has its own tests (test_gate.py)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

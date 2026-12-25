@@ -11,12 +11,15 @@ import base64
 import binascii
 import json
 import os
+from contextvars import ContextVar
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 PREFIX = "dv1:"
 _B = PREFIX.encode()
@@ -24,6 +27,15 @@ _B = PREFIX.encode()
 
 class VaultError(Exception):
     """A key is missing or wrong, or a value was changed. The message never contains the value."""
+
+
+class Locked(VaultError):
+    """The chats of this account need the owner's passkey or recovery code first."""
+
+
+# The keys of passkey-locked accounts that this request may use: {username: key}. The app sets it per request from the
+# session; an answer that is being written keeps a copy until it is done (a new task copies the context).
+UNLOCKED: ContextVar[dict[str, bytes]] = ContextVar("unlocked", default={})
 
 
 def parse_key(text: str) -> bytes:
@@ -70,6 +82,44 @@ class Vault:
 
     def unwrap(self, username: str, wrapped: bytes) -> bytes:
         return _open(self._wrap, bytes(wrapped), _aad("account_keys", username))
+
+
+def two_part_key(server_part: bytes, device_part: bytes) -> bytes:
+    """The key of a passkey-locked account. The server part is stored under VAULT_KEY, the device part only under the
+    owner's passkeys and recovery code: without both there is no key."""
+    return _derive(server_part + device_part, "server part + device part")
+
+
+def new_proof(key: bytes, username: str) -> bytes:
+    """A stored value that only opens with the right account key."""
+    return _seal(key, b"dewdrop", _aad("proof", username))
+
+
+def proves(key: bytes, username: str, proof: bytes) -> bool:
+    try:
+        return _open(key, bytes(proof), _aad("proof", username)) == b"dewdrop"
+    except VaultError:
+        return False
+
+
+class Courier:
+    """Takes the device part in: the browser encrypts it to this key pair, so it does not pass Cloudflare readable.
+    The pair is new at every start and never stored."""
+
+    def __init__(self) -> None:
+        self._key = ec.generate_private_key(ec.SECP256R1())
+        self.public = base64.b64encode(self._key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)).decode()
+
+    def open(self, text: Any, username: str) -> bytes:
+        """base64(the browser's public key, 65 bytes + nonce, 12 + the encrypted 32 bytes, 48) -> the 32 bytes."""
+        try:
+            raw = base64.b64decode(text, validate=True)
+            if len(raw) != 125:
+                raise ValueError
+            shared = self._key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw[:65]))
+        except (TypeError, ValueError):
+            raise VaultError("the key did not arrive in one piece") from None
+        return _open(_derive(shared, "device part to server"), raw[65:], _aad("device part", username))
 
 
 def seal(account_key: bytes, username: str, scope: str, place: str, row: Any, value: Any) -> Any:

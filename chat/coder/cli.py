@@ -163,7 +163,9 @@ def _vault_table(db: DB) -> None:
 
 def cmd_vault_status(a, s: Settings) -> int:
     print("New text is encrypted." if s.VAULT_KEY else "Encryption is off (no VAULT_KEY).")
-    _vault_table(_db(s))
+    db = _db(s)
+    print(f"{sum(db.lock_info(u['username'])['on'] for u in db.list_users())} account(s) locked with a passkey.")
+    _vault_table(db)
     return 0
 
 

@@ -24,6 +24,7 @@ import hashlib
 
 from . import answer, context, files, gateway, passkeys, profiles
 from . import gate as gatemod
+from . import lock
 from .config import Settings
 from .db import DB
 
@@ -40,7 +41,14 @@ async def _lifespan(app: FastAPI):
         db.seed_admin(s.ADMIN_USER, s.ADMIN_PASSWORD)
     if not s.DEVICE_GATE:
         log.warning("DEVICE_GATE is off: anyone who can reach Dewdrop sees the sign-in page (SPEC §18)")
+
+    async def sweep():                              # keys of idle sessions leave memory, also when nobody visits
+        while True:
+            await asyncio.sleep(60)
+            app.state.keys.sweep()
+    sweeper = asyncio.create_task(sweep())
     yield
+    sweeper.cancel()
     db.close()
 
 
@@ -126,6 +134,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
             # a mix of new and 4-hour-old scripts (Cloudflare's default when the app says nothing).
             response.headers["cache-control"] = "no-cache"
         return response
+
+    lock.install(app, _require_session)              # the passkey lock (chat/ENCRYPTION.md)
 
     @app.middleware("http")
     async def csrf_middleware(request: Request, call_next):
@@ -232,12 +242,21 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if not s:
             return RedirectResponse("/login", status_code=303)
         username, user = s
+        if lock.is_locked(app, username):
+            return RedirectResponse("/unlock", status_code=303)
         me = {"username": username, "rights": sorted(user.get("rights", []))}
         return templates.TemplateResponse(request, "chat.html", {"me": me, "settings": app.state.settings})
 
     @app.get("/login", response_class=HTMLResponse)
     async def login_page(request: Request):
         return templates.TemplateResponse(request, "login.html", {})
+
+    @app.get("/unlock", response_class=HTMLResponse)
+    async def unlock_page(request: Request):
+        s = _session_from_cookie(request, app.state.db)
+        if not s:
+            return RedirectResponse("/login", status_code=303)
+        return templates.TemplateResponse(request, "unlock.html", {"me": {"username": s[0]}})
 
     @app.get("/invite", response_class=HTMLResponse)
     async def invite_page(request: Request):
@@ -307,6 +326,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if session:
             username, _ = session
             app.state.db.delete_user_sessions(username)
+            app.state.keys.drop(username)
         resp = Response(status_code=204)
         resp.delete_cookie("coder_session", path="/")
         return resp
@@ -375,6 +395,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         import hashlib
         keep = hashlib.sha256(request.cookies.get("coder_session", "").encode()).hexdigest()
         ended = app.state.db.delete_other_sessions(username, keep)
+        app.state.keys.drop(username, keep)
         return JSONResponse({"ok": True, "other_sessions_ended": ended})
 
     @app.get("/manifest.json")
@@ -629,6 +650,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if not s:
             return RedirectResponse("/login", status_code=303)
         username, user = s
+        if lock.is_locked(app, username):
+            return RedirectResponse("/unlock", status_code=303)
         rights = user.get("rights", [])
         profiles_list = [
             {"id": p, "name": profiles.NAMES[p]}
@@ -944,6 +967,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if isinstance(r, Response):
             return r
         username, _ = r
+        app.state.db.require_open(username)
         live = app.state.live.get(chat_id)
         if live is None or live.username != username:
             return Response(status_code=204)
@@ -1191,6 +1215,11 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if not s:
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         username, _ = s
+        info = app.state.db.lock_info(username)
+        gone = {bytes(p["credential_id"]) for p in app.state.db.list_passkeys(username) if p["id"] == passkey_id}
+        left = [x for x in info["locks"] if x["kind"] == "passkey" and bytes(x["credential_id"]) not in gone]
+        if info["on"] and gone and not left:
+            return JSONResponse({"error": "This is the only passkey that opens your chats. Let another one unlock them first."}, status_code=409)
         if not app.state.db.delete_passkey(passkey_id, username):
             return JSONResponse({"error": "not found"}, status_code=404)
         return Response(status_code=204)

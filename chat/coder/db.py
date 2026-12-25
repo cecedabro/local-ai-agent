@@ -165,6 +165,15 @@ CREATE TABLE IF NOT EXISTS account_keys (
     wrapped  BLOB NOT NULL,
     created  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS locks (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL REFERENCES users(username),
+    kind          TEXT NOT NULL,
+    credential_id BLOB,
+    box           TEXT NOT NULL,
+    created       TEXT NOT NULL
+);
 """
 
 # What people write, per table: (table, id column, encrypted columns). Everything else stays readable (ENCRYPTION.md).
@@ -252,6 +261,9 @@ class DB:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
             if "device_id" not in cols:      # SPEC §18: NULL = a session from before the gate
                 conn.execute("ALTER TABLE sessions ADD COLUMN device_id INTEGER DEFAULT NULL")
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(account_keys)")}
+            if "proof" not in cols:          # set while holder = 'device': shows that an account key is the right one
+                conn.execute("ALTER TABLE account_keys ADD COLUMN proof BLOB DEFAULT NULL")
             self._check_keys(conn)
             conn.commit()
 
@@ -279,10 +291,112 @@ class DB:
 
     def _key(self, conn: sqlite3.Connection, username: str) -> bytes:
         # read every time, never kept: another process may have deleted the account and made it again
-        row = conn.execute("SELECT wrapped FROM account_keys WHERE username = ?", (username,)).fetchone()
+        row = conn.execute("SELECT holder, wrapped, proof FROM account_keys WHERE username = ?", (username,)).fetchone()
         if row is None or self._vault is None:
             raise vault.VaultError("this account has no key")
+        if row["holder"] == "device":
+            key = vault.UNLOCKED.get().get(username)
+            if key is None or not vault.proves(key, username, row["proof"]):      # a key from before a change never writes
+                raise vault.Locked("this account is locked")
+            return key
         return self._vault.unwrap(username, row["wrapped"])
+
+    # ── The passkey lock (chat/ENCRYPTION.md) ────────────────────────────
+    def lock_info(self, username: str) -> dict[str, Any]:
+        """{"available", "on", "locks": [{"kind", "credential_id", "box"}]}. A box is the device part, encrypted in the browser."""
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute("SELECT holder FROM account_keys WHERE username = ?", (username,)).fetchone()
+            locks = conn.execute("SELECT kind, credential_id, box FROM locks WHERE username = ? ORDER BY id", (username,)).fetchall()
+            return {"available": self._vault is not None and row is not None, "on": row is not None and row["holder"] == "device",
+                    "locks": [dict(r) for r in locks]}
+
+    def require_open(self, username: str) -> None:
+        """Raises vault.Locked when this request may not read the account's chats."""
+        if self._vault is not None:
+            with self._lock:
+                self._key(self._connect(), username)
+
+    def lock_open(self, username: str, device_part: bytes) -> bytes:
+        """The account key, when the device part is the right one."""
+        with self._lock:
+            row = self._connect().execute("SELECT holder, wrapped, proof FROM account_keys WHERE username = ?", (username,)).fetchone()
+        if self._vault is None or row is None or row["holder"] != "device":
+            raise vault.VaultError("this account has no passkey lock")
+        key = vault.two_part_key(self._vault.unwrap(username, row["wrapped"]), device_part)
+        if not vault.proves(key, username, row["proof"]):
+            raise vault.VaultError("this key does not open the account")
+        return key
+
+    def lock_on(self, username: str, device_part: bytes, credential_id: bytes, box: str, recovery: str) -> bytes:
+        """Give the account a new two-part key and encrypt everything again with it. Returns that key."""
+        if self._vault is None or self.lock_info(username)["on"]:
+            raise vault.VaultError("the passkey lock can't be switched on")
+        wrapped = self._vault.new_wrapped_key(username)            # a new server part: old backups can hold the old one
+        key = vault.two_part_key(self._vault.unwrap(username, wrapped), device_part)
+        self._change_key(username, key, wrapped, "device", vault.new_proof(key, username),
+                         [("passkey", credential_id, box), ("recovery", None, recovery)])
+        return key
+
+    def lock_off(self, username: str, device_part: bytes) -> None:
+        """Back to a key that the server holds on its own."""
+        key = self.lock_open(username, device_part)
+        wrapped = self._vault.new_wrapped_key(username)
+        token = vault.UNLOCKED.set({username: key})
+        try:
+            self._change_key(username, self._vault.unwrap(username, wrapped), wrapped, "server", None, [])
+        finally:
+            vault.UNLOCKED.reset(token)
+
+    def lock_add(self, username: str, kind: str, credential_id: bytes | None, box: str) -> None:
+        """One more passkey that opens the account, or a new recovery code in place of the old one."""
+        with self._lock:
+            conn = self._connect()
+            if kind == "recovery":
+                conn.execute("DELETE FROM locks WHERE username = ? AND kind = 'recovery'", (username,))
+            conn.execute("INSERT INTO locks (username, kind, credential_id, box, created) VALUES (?, ?, ?, ?, ?)",
+                         (username, kind, credential_id, box, _now_iso()))
+            conn.commit()
+
+    def _change_key(self, username: str, new: bytes, wrapped: bytes, holder: str, proof: bytes | None, locks: list[tuple]) -> None:
+        """Everything of this account from its old key to `new`, in one transaction: all or nothing."""
+        with self._lock:
+            conn = self._connect()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                old = self._key(conn, username)
+                for table, id_col, cols in SEALED:
+                    msg = table == "messages"
+                    rows = conn.execute(f"SELECT t.{id_col} AS row, {'t.chat_id' if msg else 'NULL'} AS chat_id FROM {table} t "
+                                        + ("JOIN chats c ON c.id = t.chat_id WHERE c.username = ?" if msg else "WHERE t.username = ?"),
+                                        (username,)).fetchall()
+                    for r in rows:
+                        row, scope = r["row"], self._scope(table, r["row"], r["chat_id"])
+                        where, args = (f"{id_col} = ? AND username = ?", (row, username)) if not msg else (f"{id_col} = ?", (row,))
+                        values = conn.execute(f"SELECT {', '.join(cols)} FROM {table} WHERE {where}", args).fetchone()
+                        done = {}
+                        for c in cols:
+                            place = f"{table}.{c}"
+                            plain = vault.unseal(old, username, scope, place, row, values[c])
+                            done[c] = vault.seal(new, username, scope, place, row, plain)
+                            if vault.unseal(new, username, scope, place, row, done[c]) != plain:
+                                raise vault.VaultError("a value did not come back the same")
+                        conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in done)} WHERE {where}", (*done.values(), *args))
+                conn.execute("UPDATE account_keys SET holder = ?, wrapped = ?, proof = ?, created = ? WHERE username = ?",
+                             (holder, wrapped, proof, _now_iso(), username))
+                conn.execute("DELETE FROM locks WHERE username = ?", (username,))
+                conn.executemany("INSERT INTO locks (username, kind, credential_id, box, created) VALUES (?, ?, ?, ?, ?)",
+                                 [(username, *x, _now_iso()) for x in locks])
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            # The change is made. Tidying up (no old ciphertext or old wrapped key in free pages or the log) may wait.
+            try:
+                conn.execute("VACUUM")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            except sqlite3.OperationalError:
+                pass
 
     @staticmethod
     def _scope(table: str, row: Any, chat_id: Any = None) -> str:
@@ -350,11 +464,16 @@ class DB:
             conn = self._connect()
             conn.execute("BEGIN IMMEDIATE")
             try:
+                locked = {r["username"] for r in conn.execute("SELECT username FROM account_keys WHERE holder = 'device'")}
+                if locked and not encrypt:
+                    raise vault.VaultError(f"{len(locked)} account(s) are locked with a passkey; their owners must switch that off first")
                 for table, id_col, cols in SEALED:
                     own = ("t.username, NULL AS chat_id FROM %s t" if table != "messages"
                            else "c.username, t.chat_id FROM %s t JOIN chats c ON c.id = t.chat_id") % table
                     ids = conn.execute(f"SELECT t.{id_col} AS row, {own}").fetchall()
                     for i in ids:
+                        if i["username"] in locked:                # already encrypted, and not ours to open
+                            continue
                         user, row, scope = i["username"], i["row"], self._scope(table, i["row"], i["chat_id"])
                         key, where = self._key(conn, user), f"{id_col} = ? AND username = ?" if table != "messages" else f"{id_col} = ? AND chat_id = ?"
                         args = (row, user if table != "messages" else i["chat_id"])
@@ -817,6 +936,7 @@ class DB:
             conn.execute("DELETE FROM folders WHERE username = ?", (username,))
             conn.execute("DELETE FROM profile_settings WHERE username = ?", (username,))
             conn.execute("DELETE FROM sources WHERE username = ?", (username,))
+            conn.execute("DELETE FROM locks WHERE username = ?", (username,))
             conn.execute("DELETE FROM account_keys WHERE username = ?", (username,))
             conn.execute("DELETE FROM users WHERE username = ?", (username,))
             conn.commit()
@@ -896,6 +1016,8 @@ class DB:
     def delete_passkey(self, passkey_id: int, username: str) -> bool:
         with self._lock:
             conn = self._connect()
+            conn.execute("DELETE FROM locks WHERE username = ? AND credential_id = "
+                         "(SELECT credential_id FROM passkeys WHERE id = ? AND username = ?)", (username, passkey_id, username))
             cur = conn.execute(
                 "DELETE FROM passkeys WHERE id = ? AND username = ?",
                 (passkey_id, username),

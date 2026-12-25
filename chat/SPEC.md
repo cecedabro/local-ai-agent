@@ -269,9 +269,8 @@ Pages: the sign-in page has "Sign in with a passkey"; the invite page offers "Us
 ID next time" right after the account is made; `GET /account` (session) lists your passkeys with
 "Add a passkey" and "Remove". The browser side is `chat/static/js/webauthn.js` (human-owned).
 
-**Encryption check** (`/account`, `static/js/keycheck.js`): asks for a passkey with the WebAuthn PRF extension and shows a
-six-digit key code and passkey code, to compare between devices. It posts nothing and stores nothing. The design it is for:
-`chat/ENCRYPTION.md`.
+**The passkey lock** (`/account`, `/unlock`, `static/js/lock.js`): locks the stored chats with the passkey (WebAuthn PRF) and the
+server's key together; see §20 and `chat/ENCRYPTION.md`. What a passkey makes is taken out of everything that is posted.
 
 ## 11. Round 2: phases, stop, folders, code blocks
 
@@ -824,3 +823,9 @@ Off unless `VAULT_KEY` (32 random bytes, base64) is set. Then everything people 
 database, with a key per account made together with the account. Design, limits, switching on and undo: `chat/ENCRYPTION.md`.
 Admin commands (counts only, never text): `vault-status`, `vault-encrypt --yes`, `vault-decrypt --yes`. A new text column must
 be added to `db.SEALED`; `test_vault.py` fails otherwise.
+
+**The passkey lock** (`coder/lock.py`): `GET /api/lock` → `{available, on, unlocked, username, server_key, locks: [{kind, credential,
+name, box}]}`. `POST /api/lock/open|on|off|add` with `main` (the device part, encrypted to `server_key`); `on` also takes
+`credential`, `box` and `recovery`; `add` takes `box` and, for a passkey, `credential`. While an account is locked for this session,
+everything that reads or writes its text answers **423** `{"error": "locked"}` and `/` and `/profiles` go to `/unlock`.
+Polling `/api/model` and `/api/lock` does not count as use.

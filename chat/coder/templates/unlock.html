@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Locked · Dewdrop{% endblock %}
+{% block body %}
+<body class="login">
+<div class="card">
+  <span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span>
+  <h1>Your chats are locked</h1>
+  <p class="muted small">Signed in as <b>{{ me.username }}</b>. Dewdrop locks your chats after 15 minutes without use.</p>
+  <form id="unlock-form" autocomplete="off">
+    <button type="button" class="primary" id="unlock-passkey">Unlock with your passkey</button>
+    <input id="unlock-code" placeholder="Or type your recovery code" aria-label="Recovery code" autocapitalize="characters" autocorrect="off" spellcheck="false">
+    <button>Unlock with the code</button>
+    <p id="unlock-msg" class="small bad" role="alert"></p>
+  </form>
+  <button type="button" class="link small" id="unlock-out">Sign out</button>
+</div>
+<script type="module" src="/static/js/lock.js"></script>
+</body>
+{% endblock %}

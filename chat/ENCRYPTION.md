@@ -1,6 +1,7 @@
 # Encrypted chats: the design
 
-Status: **account keys are built, off until `VAULT_KEY` is set**. The passkey does not hold the key yet.
+Status: **account keys are on since 2026-12-25** (all accounts). **The passkey lock is built**; every person switches it on for
+their own account under Settings. The parts of "the end goal" that it does not do yet are listed there.
 Decided by Cédric on 2026-12-25: everything that can be encrypted is, existing chats too; every account gets its own key by
 itself, new accounts when they are made; the account's passkey takes that key over later (no passphrase).
 
@@ -22,7 +23,39 @@ Switching on (needs Cédric's yes: a new secret, and it changes every stored cha
    One transaction; each value is opened again and compared before it replaces the old one.
 3. Undo: `vault-decrypt --yes`, then remove `VAULT_KEY` and restart. An older Dewdrop version can't read an encrypted database.
 
-# The end goal: the passkey holds the key
+## The passkey lock: two keys for one account
+
+Cédric's wish (2026-12-25): stored chats open only with the person's passkey **and** the server's master key together.
+
+- Switching it on gives the account a new key, made from two parts: a **server part** (random, stored wrapped with `VAULT_KEY`)
+  and a **device part** (32 random bytes made in the browser). Everything of the account is encrypted again with it, in one
+  transaction, each value opened and compared. The old key, which older backups still hold, opens nothing any more in new data.
+- The server stores the device part only in **boxes** (table `locks`): one per passkey, encrypted with what that passkey makes
+  (WebAuthn PRF), and one for the **recovery code** (160 random bits, shown once, typed back before anything changes).
+- **Unlocking:** the browser opens a box and hands the device part over, encrypted to a key pair the server makes at every start,
+  so it does not pass Cloudflare readable. The server makes the account key and keeps it **in memory only**, for that signed-in
+  session, until sign-out, a restart or 15 minutes without use. A running answer keeps it until it is done.
+- One Face ID signs in and unlocks. After a password sign-in the chats stay locked: every read gives 423, the pages go to `/unlock`.
+- An older key (from before a switch) is noticed by the account's `proof` and never used to write.
+- Code: `coder/lock.py`, `coder/vault.py`, `coder/db.py` (`lock_*`, `_change_key`), `static/js/lock.js`. Tests: `test_lock.py`,
+  `tests/js/lock.test.mjs`, the browser test "passkey lock".
+
+| Someone who has... | can read the stored chats of a locked account? |
+|---|---|
+| the database, a new backup, and `VAULT_KEY` (an admin) | no |
+| the person's passkey or recovery code, but not the server | no |
+| the person's password | no |
+| a backup from before the lock was switched on, and `VAULT_KEY` | yes, until that backup expires |
+| control of the running Dewdrop pod while the person has it unlocked | **yes, all chats of that account**, not only the open one |
+| the power to change Dewdrop's code | yes, from the next time the person unlocks |
+
+Passkey and recovery code both lost, or `VAULT_KEY` lost = that account's chats are gone. Nobody can bring them back.
+An admin can still delete an account, not read it. `vault-decrypt` refuses while an account is locked.
+
+# The end goal: the server gets the key of one chat at a time
+
+What the lock above does not do yet: hand over only the key of the open chat, and send the text itself encrypted past Cloudflare.
+Where this part and the section above differ, the section above is how it works today.
 
 ## What it protects against, and what it does not
 
@@ -90,9 +123,8 @@ wiped at sign-out and after 15 minutes without use. A password sign-in opens the
 
 ## Steps, each its own pull request
 
-1. Done: the passkey check on the settings page. It is needed before step 4 is switched on for a real account, not to build it:
-   tests use pretend passkeys. Different key codes on two devices: each gets its own passkey and wrapped copy.
+1. Done: the passkey check (Cédric's iPhone and MacBook give the same codes, 2026-12-25: one passkey opens both). Replaced by the lock.
 2. Done: account keys held by the server, encrypting what exists, undo.
-3. The browser's side of the same format, with test vectors both sides must agree on.
-4. Passkey and recovery code take over the key, for one made-up account first, then per account when its owner chooses.
+3. Done: the passkey lock with a recovery code.
+4. The browser's side of the same format, with test vectors both sides must agree on.
 5. The link to the PC, the model's memory, the search log.
