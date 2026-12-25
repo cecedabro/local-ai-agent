@@ -63,3 +63,5 @@ status/tests/test_unit_switch.py
 # encryption: never written by the local agent
 chat/ENCRYPTION.md
 chat/static/js/keycheck.js
+chat/coder/vault.py
+chat/tests/test_vault.py

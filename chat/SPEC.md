@@ -807,3 +807,10 @@ A third profile, `uncensored`, answers with another model: the gateway runs it o
   switch hides; leaving the profile brings your own theme back. Nothing about the theme is saved.
 
 Judge: `chat/tests/test_uncensored.py`, `chat/tests/js/model.test.mjs`.
+
+## 20. Encryption at rest
+
+Off unless `VAULT_KEY` (32 random bytes, base64) is set. Then everything people write is encrypted before it reaches the
+database, with a key per account made together with the account. Design, limits, switching on and undo: `chat/ENCRYPTION.md`.
+Admin commands (counts only, never text): `vault-status`, `vault-encrypt --yes`, `vault-decrypt --yes`. A new text column must
+be added to `db.SEALED`; `test_vault.py` fails otherwise.

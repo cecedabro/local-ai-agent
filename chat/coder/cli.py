@@ -14,12 +14,13 @@ from datetime import datetime, timezone
 from . import gate
 from .config import Settings
 from .db import DB
+from .vault import VaultError
 
 RIGHTS = ("chat", "evidence", "uncensored", "admin")
 
 
 def _db(settings: Settings) -> DB:
-    db = DB(settings.DATA_DIR)
+    db = DB(settings.DATA_DIR, settings.VAULT_KEY)
     db.init_schema()
     return db
 
@@ -156,6 +157,32 @@ def cmd_link_revoke(a, s: Settings) -> int:
     return 1
 
 
+def _vault_table(db: DB) -> None:
+    _table([[t, n["encrypted"], n["readable"]] for t, n in db.vault_status().items()], ["table", "encrypted", "readable"])
+
+
+def cmd_vault_status(a, s: Settings) -> int:
+    print("New text is encrypted." if s.VAULT_KEY else "Encryption is off (no VAULT_KEY).")
+    _vault_table(_db(s))
+    return 0
+
+
+def cmd_vault_convert(a, s: Settings) -> int:
+    encrypt = a.cmd == "vault-encrypt"
+    if not a.yes:
+        print("This encrypts every chat, file and setting that is still readable. Make a backup first and keep VAULT_KEY safe: "
+              "without it everything is lost." if encrypt else
+              "This makes every chat, file and setting readable in the database again.", "Run again with --yes to do it.",
+              file=sys.stderr)
+        return 2
+    db = _db(s)
+    print(f"{db.vault_convert(encrypt)} values {'encrypted' if encrypt else 'decrypted'}.")
+    _vault_table(db)
+    if not encrypt:
+        print("Now remove VAULT_KEY and restart Dewdrop: until then it can't open or save chats.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m coder.cli", description="Dewdrop admin (SPEC §18.4)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -191,12 +218,21 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("link-revoke")
     c.add_argument("id", type=int)
     c.set_defaults(fn=cmd_link_revoke)
+    sub.add_parser("vault-status", help="how much is encrypted (counts only)").set_defaults(fn=cmd_vault_status)
+    for name, text in (("vault-encrypt", "encrypt what is still readable"), ("vault-decrypt", "undo: make everything readable again")):
+        c = sub.add_parser(name, help=text)
+        c.add_argument("--yes", action="store_true")
+        c.set_defaults(fn=cmd_vault_convert)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
-    return int(a.fn(a, Settings()))
+    try:
+        return int(a.fn(a, Settings()))
+    except VaultError as e:
+        print(f"Encryption: {e}.", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
