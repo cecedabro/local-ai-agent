@@ -8,6 +8,8 @@ ConditionPathExists=!/var/lib/ai/hold
 
 [Service]
 User=REPLACE_ME
+# Defaults; llama-server.env may change them (HOST=127.0.0.1, PORT=8081 behind pc/tls-front).
+Environment=HOST=0.0.0.0
 EnvironmentFile=/etc/llama/llama-server.env
 # The model switch (pc/model-switch): present only while the uncensored model is chosen; gone after a reboot.
 EnvironmentFile=-/run/ai-model/override.env
@@ -15,8 +17,11 @@ EnvironmentFile=-/run/ai-model/override.env
 ExecStart=/home/REPLACE_ME/src/llama.cpp/current/bin/llama-server \
   -m ${MODEL} --alias ${ALIAS} --jinja -ngl 99 --n-cpu-moe ${N_CPU_MOE} \
   -c ${CTX} -np 1 -fa on -ctk q8_0 -ctv q8_0 \
-  --host 0.0.0.0 --port ${PORT} --api-key-file ${API_KEY_FILE} \
+  --host ${HOST} --port ${PORT} --api-key-file ${API_KEY_FILE} \
   $EXTRA_ARGS
+# Prompts are private: no crash dumps on disk, and nothing of this process in the swap file.
+LimitCORE=0
+MemorySwapMax=0
 Restart=on-failure
 RestartSec=5
 # Model load from NVMe can take a while on first start.

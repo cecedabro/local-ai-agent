@@ -6,7 +6,7 @@ import pytest
 
 from webtools.errors import ToolError
 from webtools.pages import fetch_page, html_text, is_public, looks_blocked
-from webtools.pubmed import pmc_id, pubmed_term, study_type
+from webtools.pubmed import pmc_id, pubmed_id, pubmed_term, study_type
 from webtools.search import web_search, within
 
 
@@ -97,3 +97,41 @@ def test_pubmed_words():
         '(x) AND (randomized controlled trial[pt]) AND "last 5 years"[dp] AND humans[mh]'
     assert study_type(["Review", "Clinical Trial, Phase III"]) == "Clinical trial" and study_type(None) is None
     assert pmc_id("https://pmc.ncbi.nlm.nih.gov/articles/pmc12/") == "PMC12" and pmc_id("https://example.org") is None
+
+
+def test_feeds_and_data_are_readable():
+    got = ask(page("<rss><channel><title>News</title><item><description>Hello</description></item></channel></rss>", "application/rss+xml"),
+              fetch_page, "https://a.example/", address("8.8.8.8"))
+    assert got["title"] == "News" and "Hello" in got["text"]
+    assert ask(page('{"a": 1}', "application/json"), fetch_page, "https://a.example/", address("8.8.8.8"))["text"] == '{"a": 1}'
+
+
+def test_a_page_without_text_says_why():
+    scripts = "<title>App</title><script>" + "x" * 6000 + "</script><p>Loading</p>"
+    with pytest.raises(ToolError, match="only in a browser"):
+        ask(page(scripts), fetch_page, "https://a.example/", address("8.8.8.8"))
+
+    def cookies(request):
+        if request.url.host == "news.example":
+            return httpx.Response(302, headers={"location": "https://myprivacy.group.example/consent?back=x"})
+        return httpx.Response(200, text="<p>We value your privacy</p>", headers={"content-type": "text/html"})
+    with pytest.raises(ToolError, match="cookies"):
+        ask(cookies, fetch_page, "https://news.example/", address("8.8.8.8"))
+
+
+def test_pdf_only_with_a_reader(monkeypatch):
+    async def reader(data):
+        return " text of " + data.decode()
+    world = page("a pdf", "application/pdf")
+    got = ask(world, fetch_page, "https://a.example/my%20report.pdf", address("8.8.8.8"), read_pdf=reader)
+    assert (got["title"], got["text"]) == ("my report.pdf", "text of a pdf")
+    with pytest.raises(ToolError, match="cannot read application/pdf"):
+        ask(world, fetch_page, "https://a.example/x.pdf", address("8.8.8.8"))
+    monkeypatch.setattr("webtools.pages.MAX_PDF_BYTES", 3)
+    with pytest.raises(ToolError, match="too large"):
+        ask(world, fetch_page, "https://a.example/x.pdf", address("8.8.8.8"), read_pdf=reader)
+
+
+def test_pubmed_links():
+    assert pubmed_id("https://pubmed.ncbi.nlm.nih.gov/32887691/") == pubmed_id("http://www.ncbi.nlm.nih.gov/pubmed/32887691?x=1") == "32887691"
+    assert pubmed_id("https://pubmed.ncbi.nlm.nih.gov/?term=x") is None and pubmed_id("https://evil.example/pubmed/1") is None

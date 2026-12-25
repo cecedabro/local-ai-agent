@@ -3,6 +3,9 @@
 Newest first. Every change here reaches both Dewdrop and the homelab assistant.
 
 ## 2026-12-25
+- `fetch_page` also reads news feeds, CSV and JSON, and PDFs when the caller gives a `read_pdf` function (Dewdrop does, the assistant not).
+  A cookie question or an empty page is now an error that says so.
+- New in `pubmed.py`: `pubmed_id` and `pubmed_page`, the article behind a PubMed link, from NCBI's own service.
 - New folder. `web_search`, `fetch_page` and the PubMed functions came from Dewdrop's `chat/coder/tools.py`. The assistant had its
   own copy of the first two; that copy is gone.
 - `fetch_page` has two new options that the assistant uses: `https_only` and `user_agent`. Dewdrop works as before.

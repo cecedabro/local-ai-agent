@@ -8,9 +8,9 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
@@ -19,19 +19,24 @@ from .errors import ToolError
 # The name we give to websites. An app that wants another name passes `user_agent`.
 USER_AGENT = "Dewdrop/1.0 (private research assistant)"
 MAX_BYTES = 2_000_000          # a page larger than this is cut
+MAX_PDF_BYTES = 8_000_000      # a larger PDF is refused: half a PDF cannot be read
 MAX_REDIRECTS = 3
 PAGE_CHARS = 8_000             # "text": enough of a page for a model
 FULL_CHARS = 60_000            # "full": for a caller that picks the relevant part itself
 
 REDIRECTS = (301, 302, 303, 307, 308)
 HTML_TYPES = ("text/html", "application/xhtml+xml", "")        # "" = the site did not say; almost always HTML
-PLAIN_TYPES = ("text/plain", "text/markdown")
+PLAIN_TYPES = ("text/plain", "text/markdown", "text/csv", "application/json", "application/ld+json")
+FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/xml", "text/xml")      # read like HTML
 
 # Bot checks and consent walls that are sent instead of the page. Such a "page" is never a source.
 BOT_CHECK = re.compile(
     r"checking your browser|just a moment\.\.\.|verify (that )?you are (a )?human|are you a robot|"
     r"beveiligingscontrole|recaptcha|hcaptcha|attention required|access denied|"
     r"enable javascript and cookies|ddos protection", re.I)
+# The site shows a cookie question first and sends us to it. We do not answer it for the user.
+CONSENT = re.compile(r"^(consent|myprivacy|privacy-?gate|cookiewall)\.|/(consent|cookie-?wall)(/|$)", re.I)
+EMPTY_TEXT, EMPTY_BODY = 100, 5_000     # this little text in this much HTML: the page is built by scripts, in a browser
 SHORT_PAGE = 1500              # a longer page may talk about captchas without being one
 
 # HTML elements without readable content, and elements that start a new line.
@@ -126,14 +131,15 @@ def _check_address(url: str, resolve: Callable, allowed: Callable[[str], bool] |
 
 async def fetch_page(client: httpx.AsyncClient, url: str, resolve: Callable = socket.getaddrinfo,
                      allowed: Callable[[str], bool] | None = None, *, https_only: bool = False,
-                     user_agent: str = USER_AGENT) -> dict:
+                     user_agent: str = USER_AGENT, read_pdf: Callable[[bytes], Awaitable[str]] | None = None) -> dict:
     """Read a public page: {"title", "url", "text", "full"}. "url" is the address after redirects.
 
     allowed: says per host if it may be opened, for a profile with a fixed list of sites.
     https_only: refuse http, also after a redirect.
+    read_pdf: makes text of a PDF, or raises ToolError. Without it PDFs are refused.
     Raises ToolError with a short reason.
     """
-    headers = {"User-Agent": user_agent, "Accept": "text/html,text/plain;q=0.9"}
+    headers = {"User-Agent": user_agent, "Accept": "text/html,text/plain;q=0.9,*/*;q=0.5"}
     for _ in range(MAX_REDIRECTS + 1):
         host = _check_address(url, resolve, allowed, https_only)
         try:
@@ -145,18 +151,29 @@ async def fetch_page(client: httpx.AsyncClient, url: str, resolve: Callable = so
                 if response.status_code != 200:
                     raise ToolError(f"the page answered {response.status_code}")
                 content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
-                if content_type not in HTML_TYPES + PLAIN_TYPES:
+                pdf = content_type == "application/pdf" and read_pdf is not None
+                if not pdf and content_type not in HTML_TYPES + PLAIN_TYPES + FEED_TYPES:
                     raise ToolError(f"cannot read {content_type} pages")
-                raw = b""
+                raw, limit = bytearray(), MAX_PDF_BYTES if pdf else MAX_BYTES
                 async for chunk in response.aiter_bytes():
                     raw += chunk
-                    if len(raw) >= MAX_BYTES:
+                    if len(raw) >= limit:
                         break
-                body = raw[:MAX_BYTES].decode(response.encoding or "utf-8", errors="replace")
+                if pdf and len(raw) >= limit:
+                    raise ToolError("this PDF is too large to read")
+                body = "" if pdf else bytes(raw[:limit]).decode(response.encoding or "utf-8", errors="replace")
         except (httpx.HTTPError, LookupError) as e:             # LookupError: a character set that does not exist
             raise ToolError(f"could not load the page ({type(e).__name__})") from e
+        if pdf:
+            text = (await read_pdf(bytes(raw))).strip()
+            name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])[:120]
+            return {"title": name or host, "url": url, "text": text[:PAGE_CHARS], "full": text[:FULL_CHARS]}
         title, text = ("", body.strip()) if content_type in PLAIN_TYPES else html_text(body)
+        if CONSENT.search(host) or CONSENT.search(urlsplit(url).path):
+            raise ToolError("the site first asks a question about cookies, which only the user can answer in a browser")
         if looks_blocked(title, text):
             raise ToolError("blocked by a bot check")
+        if content_type in HTML_TYPES and len(text) < EMPTY_TEXT and len(body) > EMPTY_BODY:
+            raise ToolError("this page shows its text only in a browser")
         return {"title": title or host, "url": url, "text": text[:PAGE_CHARS], "full": text[:FULL_CHARS]}
     raise ToolError("too many redirects")

@@ -47,7 +47,11 @@ first within each group. Settled decisions are also summarised for coding agents
 | Name **Dewdrop**, the dewdrop orb as logo; Aero / Liquid Glass look with a pink **Blossom** theme | Chosen in design rounds 1–3. | — |
 | **Web search through a self-hosted SearXNG** | No API keys, no tracking; results stay in the homelab. | — |
 | **Page fetching only to public addresses** (`tools.fetch_page`: no LAN, no cluster, size and time limits) | The model must not be able to reach internal services (SSRF). | — |
-| **Bot-check pages are refused, never bypassed** | We respect sites that block automated readers (NHG, GGZ). | — |
+| **Bot-check pages are refused, never bypassed** | We respect sites that block automated readers (NHG, GGZ). Also not by looking like a browser. | — |
+| **The model opens only addresses it was given** (2026-12): typed by the person, found by a search, or on the profile's sites | A page with hidden orders could otherwise make the model send a chat away inside an address. | — |
+| **Encryption with a key per account, and a lock that needs passkey and master key together** (2026-12), not end-to-end | The model must read a message to answer it. This way neither the admin nor the person's passkey alone opens stored chats. | The model runs on the person's own device |
+| **Uncensored uses the web through the VPN or not at all** (2026-12); the other profiles from home | Privacy for that profile; many sites refuse VPN addresses, which would hurt the others. | — |
+| **TLS to the PC by a small program in front of llama-server** (2026-12), same port, certificate pinned | llama-server is built without TLS. Same port means no change to Windows, and other clients can move over one by one. | llama-server is rebuilt with TLS |
 
 ## The homelab assistant and the shared tools
 

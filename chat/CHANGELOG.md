@@ -3,6 +3,9 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-25
+- **A web page can no longer trick the model into sending your chat away.** It opens only links you typed, search results and the
+  profile's own sites (`coder/openable.py`, SPEC §12.3).
+- Opens more: PDFs, news feeds, CSV and JSON, and PubMed articles. When a page can't be read, the answer knows why.
 - **Lock your chats with your passkey** (Settings, off until you switch it on): your stored chats then open only with your passkey
   and the server's key together. With a recovery code. Locks itself after 15 minutes without use. (`ENCRYPTION.md`)
 - Uncensored searches the web and opens pages through the VPN, or not at all (`coder/webroute.py`, SPEC §12.3). General and

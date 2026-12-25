@@ -110,16 +110,18 @@ wiped at sign-out and after 15 minutes without use. A password sign-in opens the
 - Encrypting happens per account while it is unlocked, in one transaction, and is checked by decrypting every row on
   the device before the plain text goes. Then `secure_delete`, `VACUUM` and a WAL checkpoint, so the old text is not left in the file.
 - A fresh backup first. Deleting the plain text needs Cédric's yes at that moment.
-- Older backups stay readable until they expire: 7 days on the NAS; the off-site copy is encrypted, and how long it
-  keeps old versions depends on the bucket's setting (to check).
+- The readable backups on the NAS were deleted on 2026-12-25. The off-site bucket has no rule that removes old versions, so the readable
+  ones from before that day stay there, encrypted by the backup itself. A rule that deletes old versions needs the owner's yes.
 
 ## The rest of the path
 
-- Gateway to PC is plain HTTP on the home network today: give llama-server a certificate the gateway checks. This changes
-  the PC, so it needs its own yes.
-- llama-server keeps the last prompts in memory for speed. Clear them when the uncensored model is unloaded, and check
-  the PC's page file and crash dumps.
-- SearXNG's log lines can contain search terms and go to Loki: stop logging them.
+- Gateway to PC is plain HTTP on the home network today. The encrypted way is built (`pc/tls-front`, status/SPEC.md §18) and waits for its
+  installation on the PC.
+- llama-server keeps the last prompts in memory for speed. Swapping the model restarts it, so Uncensored's are gone after 10 minutes without use.
+  Prepared, installed together with the above: no crash dumps, no swap (WSL's; not Windows' own page file), and no cache of earlier chats for Uncensored.
+- Done 2026-12-25: SearXNG logged the search words when a search engine refused. Its log lines are now cut at the "?". Older lines leave Loki after
+  14 days.
+- Done: a web page can't make the model send a chat away in an address (SPEC §12.3).
 
 ## Steps, each its own pull request
 
@@ -127,4 +129,4 @@ wiped at sign-out and after 15 minutes without use. A password sign-in opens the
 2. Done: account keys held by the server, encrypting what exists, undo.
 3. Done: the passkey lock with a recovery code.
 4. The browser's side of the same format, with test vectors both sides must agree on.
-5. The link to the PC, the model's memory, the search log.
+5. Done: the search log. Built, to be installed on the PC: the link to the PC and the model's memory.

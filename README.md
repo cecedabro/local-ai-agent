@@ -9,9 +9,9 @@ A local LLM on a gaming PC, put to work two ways:
   **Clear Source**, a research profile that answers medical questions only from Dutch guidelines and PubMed and
   checks every quote word for word.
 
-**Status (2026-11-20):** everything runs. Model: Qwen3.6-35B-A3B at ~40 tok/s generation and ~790 tok/s prompt
-reading on an RTX 3080 Ti. Dewdrop is live with Clear Source v3; the agent is building file upload and download (loop
-D). Details and known issues: [docs/STATUS.md](docs/STATUS.md).
+**Status (2026-12-25):** everything runs. Model: Qwen3.6-35B-A3B at ~40 tok/s generation and ~790 tok/s prompt
+reading on an RTX 3080 Ti, with a second model on demand. Dewdrop's chats are encrypted in the database. The repo also holds the
+homelab assistant. Details and known issues: [docs/STATUS.md](docs/STATUS.md).
 
 **Documentation:** start at [docs/README.md](docs/README.md): architecture, decisions, Dewdrop, Clear Source,
 backend, frontend, the agent loop, the design history, and two presentations
@@ -26,6 +26,8 @@ download and open in a browser; arrow keys, F for fullscreen, P to print).
 | --- | --- | --- |
 | `pc/wsl/` | `.wslconfig`, `wsl.conf` | PC |
 | `pc/llama/` | build, bench, systemd unit, server flags | PC (WSL) |
+| `pc/model-switch/` | swaps in the `uncensored` model when Dewdrop asks for it ([README](pc/model-switch/README.md)) | PC (WSL) |
+| `pc/tls-front/` | TLS in front of llama-server ([README](pc/tls-front/README.md)) | PC (WSL) |
 | `pc/power/` | keep-awake, `ai` commands (`ai-ctl`, Windows `ai.cmd` + shortcuts), SSH forced command, setup | PC (Windows + WSL) |
 | `devbox/` | Container image for the agent pod (toolchains, QA tools, Chromium, `fetch-docs`) | k3s |
 | `mac/` | `ai`: the PC's GPU from the Mac (`ai help`); the same commands run on the PC itself (`pc/power/ai-ctl`) | Mac |

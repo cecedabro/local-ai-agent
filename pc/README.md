@@ -73,6 +73,8 @@ PC answers within ~90 s. `ssh -p 2223 <you>@<pc-ip> busy on` keeps it awake;
 | `wsl/wsl.conf` | `/etc/wsl.conf` |
 | `llama/llama-server.env` | `/etc/llama/llama-server.env` (by setup-wsl.sh) |
 | `llama/llama-server.service` | `/etc/systemd/system/` (by setup-wsl.sh) |
+| `model-switch/` | see [its README](model-switch/README.md) |
+| `tls-front/` | see [its README](tls-front/README.md) (not installed yet) |
 | `power/ai-power-remote` | `/usr/local/bin/` (by setup-wsl.sh) |
 | `power/ai-ctl` | `/usr/local/sbin/` (by setup-wsl.sh): every `ai` command, Mac and PC |
 | `power/ai.cmd`, `power/ai.ps1` | `%LOCALAPPDATA%\ai\` (by install-ai-command.ps1): `ai` on Windows, the shortcuts |

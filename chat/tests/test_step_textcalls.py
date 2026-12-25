@@ -39,7 +39,7 @@ def test_answer_runs_calls_written_as_text(tmp_path):
     db.init_schema()
     db.create_user("u", "x", ["chat"])
     c = db.create_chat("u", "general")
-    db.add_message(c["id"], "user", "boksa outcomes?")
+    db.add_message(c["id"], "user", "boksa outcomes? see boksa.example/a")
     chat = db.get_chat(c["id"], "u")
     rounds = []
 
