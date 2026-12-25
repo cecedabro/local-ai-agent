@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import pytest
 
-from coder import profiles, tools
+from coder import profiles
+from webtools import pubmed as pubmed_service
 from test_accept_core import H, client, gw, login, new_chat, send  # noqa: F401
 
 
 @pytest.fixture()
 def pubmed(gw, monkeypatch):
-    monkeypatch.setattr(tools, "PUBMED", gw.url)
+    monkeypatch.setattr(pubmed_service, "PUBMED", gw.url)
     gw.pubmed = [{"pmid": "101", "title": "Apixaban in chronic kidney disease", "journal": "Kidney Int", "year": "2022",
                   "types": ["Journal Article", "Meta-Analysis"],
                   "abstract": "In patients with eGFR 15-29, apixaban 2.5 mg twice daily caused fewer major bleeds than warfarin."}]

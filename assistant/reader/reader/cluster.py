@@ -10,6 +10,8 @@ import httpx
 from .registry import ToolError
 from .torrents import age, ago, ago_seconds
 
+SA = "/var/run/secrets/kubernetes.io/serviceaccount"        # where Kubernetes puts the account of this pod
+
 # app name -> (namespace, start of the pod names, may its logs be read). Ruilingen: status only, its logs hold other people's data.
 APPS = {
     "jellyfin": ("media", "jellyfin-", True), "sonarr": ("media", "sonarr-", True), "radarr": ("media", "radarr-", True),

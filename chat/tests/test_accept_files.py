@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import io
 
-from coder import files, tools
+from coder import files
+from webtools import pubmed as pubmed_service
 from test_accept_core import H, client, gw, invite_user, login, make_client, new_chat, send  # noqa: F401
 
 
@@ -106,7 +107,7 @@ class TestFilesInOut:
 
     def test_a_file_is_a_source_in_clear_source(self, client, gw, monkeypatch):
         login(client)
-        monkeypatch.setattr(tools, "PUBMED", gw.url)
+        monkeypatch.setattr(pubmed_service, "PUBMED", gw.url)
         gw.plan = '{"about": "x", "searches": []}'
         text = "Uw eGFR is 22 ml/min en daarom krijgt u een lagere dosis apixaban."
         f = upload(client, "brief.txt", text.encode()).json()

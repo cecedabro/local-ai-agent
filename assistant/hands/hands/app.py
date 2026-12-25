@@ -13,10 +13,9 @@ import uvicorn
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from reader.app import SA, number, text
-from reader.cluster import Kube
+from reader.cluster import SA, Kube
 from reader.media import Arr, Qbit
-from reader.registry import Tool, ToolError, check, clean
+from reader.registry import Tool, ToolError, check, clean, number, text
 
 from .actions import RESTART, Hands
 from .cards import Cards

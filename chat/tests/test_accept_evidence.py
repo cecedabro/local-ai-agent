@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from coder import profiles, tools
+from coder import profiles
+from webtools import pubmed as pubmed_service
 from test_accept_core import H, client, gw, invite_user, login, new_chat, send  # noqa: F401
 
 ARTICLES = [
@@ -20,7 +21,7 @@ ARTICLES = [
 
 @pytest.fixture()
 def pubmed(gw, monkeypatch):
-    monkeypatch.setattr(tools, "PUBMED", gw.url)        # PubMed's E-utilities, faked by the gateway
+    monkeypatch.setattr(pubmed_service, "PUBMED", gw.url)        # PubMed's E-utilities, faked by the gateway
     gw.pubmed = list(ARTICLES)
     return gw
 

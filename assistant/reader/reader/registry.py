@@ -33,6 +33,17 @@ class Tool:
                            "additionalProperties": False}}}
 
 
+def text(about: str) -> dict:
+    """A text argument of a tool. The description is for the model."""
+    return {"type": "string", "description": about}
+
+
+def number(about: str, low: int, high: int) -> dict:
+    """A whole number as argument of a tool. check() moves a value outside low..high to the nearest allowed one."""
+    return {"type": "integer", "description": about, "minimum": low, "maximum": high}
+
+
+# What a secret looks like in a log or a file -> what is shown instead.
 SECRETS = [
     (re.compile(r"(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{8,}"), r"\1 [hidden]"),
     (re.compile(r"(?i)([\"']?[\w-]*(?:api[_-]?key|token|passw(?:or)?d|secret|passkey|authorization)[\"']?\s*[=:]\s*[\"']?)"

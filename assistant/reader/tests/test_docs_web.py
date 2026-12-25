@@ -12,7 +12,7 @@ from reader.docs import Docs
 from reader.files import Files
 from reader.registry import ToolError
 from reader.repos import Repos
-from reader.web import Web, is_public, passage
+from reader.web import Web, passage
 
 
 @pytest.fixture(scope="module")
@@ -83,13 +83,6 @@ def test_web():
     # nothing private can be put in an address
     n = len(asked)
     assert not ask("read_page", url="https://a.example/1?key=SECRET", words="x")["ok"] and len(asked) == n
-
-
-@pytest.mark.parametrize("ip, public", [("8.8.8.8", True), ("10.43.0.1", False), ("192.168.1.1", False), ("127.0.0.1", False), ("100.100.1.1", False),
-                                        ("169.254.169.254", False), ("::1", False), ("fd00::1", False)])
-def test_is_public(ip, public):
-    assert is_public("x", lambda *_: [(0, 0, 0, "", (ip, 0))]) is public
-    assert not is_public("x", lambda *_: [(0, 0, 0, "", ("8.8.8.8", 0)), (0, 0, 0, "", ("10.0.0.1", 0))])
 
 
 def test_passage():

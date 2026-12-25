@@ -8,24 +8,15 @@ from collections.abc import Callable
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from .cluster import APPS, Cluster, Kube, Prometheus
+from .cluster import APPS, SA, Cluster, Kube, Prometheus
 from .media import Arr, Media, Qbit
 from .docs import Docs
 from .files import Files
-from .registry import Found, Tool, ToolError, check, clean
+from .registry import Found, Tool, ToolError, check, clean, number, text
 from .repos import Repos
 from .web import Web
 
 log = logging.getLogger("uvicorn.error")
-SA = "/var/run/secrets/kubernetes.io/serviceaccount"
-
-
-def text(about: str) -> dict:
-    return {"type": "string", "description": about}
-
-
-def number(about: str, low: int, high: int) -> dict:
-    return {"type": "integer", "description": about, "minimum": low, "maximum": high}
 
 
 def tool(run: Callable[..., str | Found], about: str, params: dict | None = None, required: tuple[str, ...] | None = None) -> Tool:
