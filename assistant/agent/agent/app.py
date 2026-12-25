@@ -9,7 +9,9 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .loop import Agent, Hands, Model, ModelError, Reader
+from .loop import Agent
+from .model import Model, ModelError
+from .parts import Hands, Reader
 from .store import Store
 
 

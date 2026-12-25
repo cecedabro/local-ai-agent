@@ -6,8 +6,9 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).parents[2] / p) for p in ("scopeo", "reader", "agent", "scopeo/tests")]
 from pretend import DEAD, FILMS, GOOD, SLOW, downloads, scopeo  # noqa: E402
 
-from agent.loop import Model  # noqa: E402
-from helper.talk import Line, Talk  # noqa: E402
+from agent.model import Model  # noqa: E402
+from helper.services import Line  # noqa: E402
+from helper.talk import Talk  # noqa: E402
 
 page = lambda f: {k: f.get(k) for k in ("media_type", "tmdb_id", "title", "year", "state")}  # noqa: E731
 CASES = [("nl", "Waarom duurt dit zo lang?", SLOW), ("nl", "Is er een betere versie?", SLOW), ("nl", "Probeer de snelste andere versie", SLOW), ("nl", "Waarom gebeurt er niks?", DEAD),

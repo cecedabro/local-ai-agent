@@ -6,8 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.app import create_app
-from agent.loop import MAX_STEPS, ROOM, Agent, Hands, Model, Reader, fit, mark_commands
+from agent.loop import MAX_STEPS, ROOM, Agent
+from agent.model import Model
+from agent.parts import Hands, Reader
 from agent.store import Store
+from agent.texts import fit, mark_commands
 
 TOOLS = [{"type": "function", "function": {"name": "torrent_details", "description": "x", "parameters": {}}}]
 

@@ -15,12 +15,13 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Path
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from agent.loop import Model
+from agent.model import Model
 from reader.media import Arr, Qbit
 from reader.registry import ToolError
 
 from .copies import Copies
-from .talk import Downloads, Line, Scopeo, Talk
+from .services import Downloads, Line, Scopeo
+from .talk import Talk
 from .words import ERROR, WORDS
 
 Kind = Literal["movie", "tv"]

@@ -1,0 +1,203 @@
+"""The steps themselves. A Question remembers what was found while one question is answered: the films, the copies, the card.
+
+Every step sends the facts for the page itself and returns a text for the model. A line that starts with CONCLUSION is written
+here and must be true; the model may only say it in other words. Nothing here can change anything: a proposal is a button on the
+page, and Scopeo does the work after the person pressed it.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from reader.registry import ToolError, clean
+
+from .services import Downloads, Scopeo
+from .words import STATE, WHY, WORDS
+
+LIST = 12                     # films in one result
+LIST_WITH_TEXT = 8            # ... when each has a short description
+
+
+class Question:
+    def __init__(self, scopeo: Scopeo, downloads: Downloads, conversation: str, language: str, page: dict | None,
+                 send: Callable[[dict], None], library_first: bool = False) -> None:
+        """page: the film whose page the person has open. send: gives an event to the page."""
+        self.scopeo, self.downloads, self.conversation = scopeo, downloads, conversation
+        self.language, self.send, self.library_first = language, send, library_first
+        self.films: dict[str, dict] = {}       # F1, F2, ... -> film
+        self.copies: dict[str, dict] = {}      # C1, C2, ... -> copy
+        self.proposed = False                  # there is a card on the page
+        if page:
+            self.add_film(page)
+
+    def run(self, step: str, arguments: dict) -> str:
+        """Does one step. Raises ToolError with a code from words.ERROR."""
+        return getattr(self, "do_" + step)(**arguments)
+
+    # ---- films
+    def add_film(self, row: dict, mine: bool = False) -> str:
+        """Remembers a film and returns its mark, or "" when the row makes no sense.
+
+        Only fields that we know are taken over, each of the right kind and length. `mine` comes from the caller: what a row
+        itself says about whose request it is does not count.
+        """
+        try:
+            kind, tmdb = str(row["media_type"]), int(row["tmdb_id"])
+        except (KeyError, TypeError, ValueError):
+            return ""
+        if kind not in ("movie", "tv") or tmdb < 1:
+            return ""
+        for mark, film in self.films.items():
+            if (film["media_type"], film["tmdb_id"]) == (kind, tmdb):
+                film["mine"] = film["mine"] or mine
+                film["state"] = clean(str(row.get("state") or film["state"]), 20)
+                return mark
+
+        def field(name: str, limit: int) -> str:
+            return clean(str(row.get(name) or ""), limit).replace("\n", " ")
+        runtime = row.get("runtime")
+        mark = f"F{len(self.films) + 1}"
+        self.films[mark] = {
+            "media_type": kind, "tmdb_id": tmdb, "mine": mine,
+            "title": field("title", 100), "year": field("year", 4), "genres": field("genres", 60), "state": field("state", 20),
+            "score": field("score", 4), "overview": field("overview", 200),
+            "runtime": runtime if type(runtime) is int and 0 < runtime < 1000 else None}
+        return mark
+
+    def film_line(self, mark: str, about: bool = False) -> str:
+        """A film as one line for the model. about: with its short description."""
+        film = self.films[mark]
+        details = [
+            film["genres"],
+            f"score {film['score']}" if film["score"] else "",
+            f"{film['runtime']} minutes" if film["runtime"] else "",
+            STATE.get(film["state"], ""),
+        ]
+        kind = "film" if film["media_type"] == "movie" else "series"
+        line = ", ".join([f"{mark}: {film['title']} ({film['year'] or '?'})", kind, *filter(None, details)])
+        return line + (f"\n  about: {film['overview']}" if about and film["overview"] else "")
+
+    def _film(self, mark: str) -> dict:
+        film = self.films.get(mark.strip().strip("[]").upper())
+        if not film:
+            raise ToolError("unknown_film")
+        return film
+
+    def _my_film(self, mark: str) -> dict:
+        """The same, but only when this person may see its download. Scopeo decides that; here only its yes is remembered."""
+        film = self._film(mark)
+        if not film["mine"]:
+            answer = self.scopeo.look("mine", self.conversation, media_type=film["media_type"], tmdb_id=film["tmdb_id"])
+            film["mine"] = answer.get("mine") is True
+        if not film["mine"]:
+            raise ToolError("not_yours")
+        return film
+
+    def _add_all(self, answer: dict, mine: bool = False, most: int = LIST) -> list[str]:
+        """The marks of the films in an answer of Scopeo."""
+        marks = [self.add_film(row, mine) for row in answer.get("rows", [])[:most] if isinstance(row, dict)]
+        return list(dict.fromkeys(filter(None, marks)))
+
+    def _listed(self, marks: list[str], about: bool = False) -> str:
+        """A list for the model. The last line says what is here and what is not: in a longer list the model mixes that up."""
+        if not marks:
+            return "CONCLUSION: nothing found"
+        here = [m for m in marks if self.films[m]["state"] == "here"]
+        not_here = [m for m in marks if m not in here]
+        conclusion = [
+            WORDS[words][self.language].format(titles=", ".join(f"{self.films[m]['title']} [{m}]" for m in group))
+            for words, group in (("here_now", here), ("not_here_now", not_here)) if group]
+        return "\n".join([*(self.film_line(m, about) for m in marks), "CONCLUSION: " + " ".join(conclusion)])
+
+    def do_my_requests(self) -> str:
+        marks = self._add_all(self.scopeo.look("requests", self.conversation), mine=True)
+        return "\n".join(self.film_line(m) for m in marks) or "CONCLUSION: nothing found"
+
+    def do_find_films(self, kind: str, words: str = "", genre: str = "") -> str:
+        if kind == "search" and not words.strip():
+            raise ToolError("no_words")
+
+        def look(kind: str) -> dict:
+            return self.scopeo.look("films", self.conversation, kind=kind, words=words[:80], genre=genre[:30])
+        answer = look("library") if self.library_first and kind in ("new", "popular") else {}
+        if not answer.get("rows"):
+            answer = look(kind)
+        return self._listed(self._add_all(answer), about=kind == "search")
+
+    def do_guess_titles(self, title1: str, title2: str = "", title3: str = "") -> str:
+        guesses = dict.fromkeys(title.strip()[:80] for title in (title1, title2, title3))
+        rows = []
+        for title in filter(None, guesses):
+            rows += self.scopeo.look("films", self.conversation, kind="search", words=title, genre="").get("rows", [])[:3]
+        return self._listed(self._add_all({"rows": rows}), about=True) + (
+            "\nThese are guesses. Name only one that fits the description, and say that you are not sure; if none fits, say so.")
+
+    def do_similar_films(self, film: str) -> str:
+        like = self._film(film)
+        answer = self.scopeo.look("films", self.conversation, kind="similar", media_type=like["media_type"], tmdb_id=like["tmdb_id"])
+        return self._listed(self._add_all(answer, most=LIST_WITH_TEXT), about=True)
+
+    # ---- downloads
+    def _send_facts(self, kind: str, film: dict, items: list[dict], **more: object) -> None:
+        """Numbers for the page. They go straight from the source to the page, so the model cannot change them."""
+        self.send({"type": "facts", "kind": kind, "media_type": film["media_type"], "tmdb_id": film["tmdb_id"], "items": items, **more})
+
+    def do_why_slow(self, film: str) -> str:
+        mine = self._my_film(film)
+        got = self.downloads.get("status", mine)
+        rows, in_library = got.get("downloads", []), got.get("in_library", False)
+        self._send_facts("download", mine, rows, in_library=in_library)
+        if not rows:
+            return "CONCLUSION: " + WHY["here" if in_library else "nothing"][self.language]
+        return "\n".join(self._download_text(row) for row in rows[:5])
+
+    def _download_text(self, row: dict) -> str:
+        """One download for the model: how far it is, how long it takes, and why."""
+        season = f"season {row['season']}: " if row.get("season") else ""
+        seconds, left = row.get("seconds_left"), ""
+        if seconds:
+            left = f", about {max(1, round(seconds / 60))} minutes left" if seconds < 5400 else f", about {round(seconds / 3600)} hours left"
+        reason = WHY.get(row["why"], WHY["error"])[self.language].format(n=row["sharers"], all=row["sharers_listed"])
+        if row.get("other_copy_helps"):
+            reason += " " + WORDS["other"][self.language]
+        return f"{season}{row['percent']}% done{left}\nCONCLUSION: {reason}"
+
+    def do_other_copies(self, film: str) -> str:
+        mine = self._my_film(film)
+        found = self.downloads.get("copies", mine).get("copies", [])
+        title = (mine["media_type"], mine["tmdb_id"])
+        self.copies = {f"C{n}": {**copy, "film": title} for n, copy in enumerate(found, 1)}
+        # The page gets the id of each copy for its button. The model only gets the mark.
+        self._send_facts("copies", mine, [
+            {"copy_id": copy["id"], **{k: copy[k] for k in ("quality", "size", "sharers", "languages")}} for copy in found])
+        if not found:
+            return "CONCLUSION: " + WORDS["no_copies"][self.language]
+        lines = [f"{mark}: {copy['sharers']} sharers, {copy['size'] / 1e9:.1f} GB, {copy['quality']}, {', '.join(copy['languages'])}"
+                 for mark, copy in self.copies.items()]
+        lines.append("The copy that is downloading now is not in this list.")
+        lines.append("CONCLUSION: " + WORDS["best_copy"][self.language].format(n=found[0]["sharers"]))
+        return "\n".join(lines)
+
+    # ---- cards
+    def _propose(self, action: str, film: dict, **more: object) -> str:
+        """Puts a button on the page. One for each question, so it is always clear which one the answer is about."""
+        if self.proposed:
+            raise ToolError("one_card")
+        self.proposed = True
+        self.send({"type": "proposal", "action": action, "media_type": film["media_type"], "tmdb_id": film["tmdb_id"],
+                   "title": film["title"], **more})
+        return "CONCLUSION: " + WORDS["card"][self.language]
+
+    def do_request_film(self, film: str, season: int = 0) -> str:
+        wanted = self._film(film)
+        if wanted["state"] == "here":
+            raise ToolError("already_here")
+        if wanted["state"] in ("requested", "downloading"):
+            raise ToolError("already_requested")
+        return self._propose("request", wanted, seasons=[season] if season and wanted["media_type"] == "tv" else None)
+
+    def do_use_other_copy(self, film: str, copy: str) -> str:
+        wanted, chosen = self._film(film), self.copies.get(copy.strip().strip("[]").upper())
+        if not chosen or chosen["film"] != (wanted["media_type"], wanted["tmdb_id"]):
+            raise ToolError("unknown_copy")
+        return self._propose("try_other_copy", wanted, copy_id=chosen["id"], quality=chosen["quality"], size=chosen["size"],
+                             sharers=chosen["sharers"])

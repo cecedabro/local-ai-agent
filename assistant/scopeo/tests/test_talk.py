@@ -6,9 +6,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.loop import ModelError, TooLong
+from agent.model import ModelError, TooLong
 from helper.app import talk_app
-from helper.talk import COPIES, HERE, NO_CARD, WANT, Line, Talk, tools
+from helper.prompts import COPIES, NO_CARD
+from helper.services import Line
+from helper.steps import STEPS, WANTS_LIBRARY, cards_asked_for
+from helper.talk import Talk
 from helper.words import ERROR, WHY, WORDS
 
 from .pretend import SLOW, downloads, scopeo
@@ -85,7 +88,7 @@ def test_a_title_without_its_mark_still_gets_a_poster():
                                         ("Vraag Dune aan", {"request_film"}), ("Kun je Dune aanvragen?", {"request_film"}), ("Please request Dune", {"request_film"}),
                                         ("Probeer de snelste andere versie", {"use_other_copy"}), ("Switch to a faster one", {"use_other_copy"}), ("ja, doe maar", {"request_film", "use_other_copy"})])
 def test_a_card_only_when_asked(text, cards):
-    assert {n for n, want in WANT.items() if want.search(text)} == cards
+    assert cards_asked_for(text) == cards
     if not cards:
         events, _, _ = run(("find_films", {"kind": "new"}), ("request_film", {"film": "F2"}), ("other_copies", {"film": "F1"}), ("use_other_copy", {"film": "F1", "copy": "C1"}), "Nee.", text=text)
         assert not only(events, "proposal")
@@ -175,7 +178,7 @@ def test_errors_are_plain_words(problem, code):
 def test_every_sentence_is_there():
     for table in (WHY, WORDS, ERROR):
         assert all(set(v) == {"nl", "en"} and all(v.values()) for v in table.values())
-    assert set(tools()) <= set(WORDS)
+    assert set(STEPS) <= set(WORDS)
 
 
 # ---- the door
@@ -291,7 +294,7 @@ def test_a_list_says_what_is_here_and_what_is_not():
 @pytest.mark.parametrize("text,here", [("Kies iets wat er al is", True), ("Een thriller voor vanavond", True), ("Something in Jellyfin?", True), ("What can I watch right now?", True),
                                        ("Welke nieuwe films zijn er?", False), ("Heb je een goede thriller?", False), ("Any new films?", False)])
 def test_what_is_here_already_comes_from_the_library(text, here):
-    assert bool(HERE.search(text)) == here
+    assert bool(WANTS_LIBRARY.search(text)) == here
     _, _, seen = run(("find_films", {"kind": "popular"}), "Klaar.", page=None, text=text)
     assert [s[1]["kind"] for s in seen] == (["library"] if here else ["popular"])
 

@@ -3,7 +3,7 @@ import json
 
 import httpx
 
-from helper.talk import Downloads, Scopeo
+from helper.services import Downloads, Scopeo
 
 FILMS = [{"media_type": "movie", "tmdb_id": 101, "title": "The Quiet Harbour", "year": 2026, "genres": "thriller, drama", "score": 7.4, "state": "none", "runtime": 112,
           "overview": "A lighthouse keeper finds a boat without a crew and starts to doubt his own memory."},
