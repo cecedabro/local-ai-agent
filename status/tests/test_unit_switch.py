@@ -180,18 +180,29 @@ class SwitchTest(GatewayBase):
         self.assertEqual(self.req("POST", "/api/model/agent", {}, token=KEY)[0], 401)
         self.assertEqual(app.ModelSwitch.IDLE, 600)
 
-    # what the PC really reported on 25 December 2026 (MB in memory, one sample per second)
-    REAL = [99, 117, 1941, 3429, 5621, 5685, 6005, 6341, 6533, 6533, 6645, 6741, 6852, 7072, 7424, 7824, 8160, 8374, 8396,
-            8432, 8474, 8514, 8561, 8576, 8796, 9898, 10022, 10416, 10787, 10831, 10757, 10844]
+    # four real loads on 25 December 2026: (MB read from disk, MB in memory) every 3 seconds
+    LOADS = [
+        [(0, 97), (2132, 2436), (4636, 5910), (7389, 9728), (11314, 14843), (17815, 17843), (23168, 19008),
+         (23393, 11062), (23429, 10866), (23933, 10485), (24309, 10385)],
+        [(0, 8), (604, 612), (1132, 1140), (1596, 1604), (2204, 2209), (3512, 2750), (3940, 3539), (5700,
+         7629), (9648, 10071), (11810, 11102), (14770, 12312), (17961, 12273), (17961, 12273), (19367, 12408),
+         (20422, 12775), (22913, 12185), (25404, 4892)],
+        [(0, 76), (842, 1019), (2607, 3251), (9436, 8131), (16021, 12644), (18637, 13335), (20240, 14356),
+         (20240, 14356), (20240, 14356), (20240, 14357), (20240, 14357), (20240, 14357), (20416, 6238),
+         (22279, 6103)],
+        [(0, 78), (944, 1025), (2641, 4071), (4963, 6113), (8751, 11722), (14229, 13306), (16737, 14495),
+         (17932, 14502), (18105, 14493), (19339, 14900), (20343, 15353), (21668, 16020), (23064, 7264),
+         (25995, 7022)],
+    ]
 
-    def feed(self, seconds: float, starting: int = 8) -> list[dict]:
-        """One whole load of the uncensored model; returns what the bar saw."""
+    def feed(self, load: list, seconds: float = 3) -> list[dict]:
+        """One whole load of the uncensored model, as the PC reports it; returns what the bar saw."""
         self.pc("coder")
         self.pick()
         seen = []
-        for mb in self.REAL + [2595, 1971] + [2300] * (starting - 2):
+        for disk, rss in load:
             self.clock.t += seconds
-            self.pc(None, mb=mb)
+            self.pc(None, mb=max(disk, rss), rss=rss)
             seen.append(self.model())
         self.clock.t += seconds
         self.pc("uncensored")
@@ -201,25 +212,30 @@ class SwitchTest(GatewayBase):
         return seen
 
     def test_real_progress_follows_the_pc_not_the_clock(self) -> None:
-        first = self.feed(1)
-        self.assertTrue(all(st["progress"] is None for st in first))          # nothing to compare with yet
-        self.assertEqual((first[4]["mb"], first[-1]["stage"]), (5621, "starting"))
-        same, slow = self.feed(1), self.feed(3)
-        for run in (same, slow):
-            got = [st["progress"] for st in run]
+        first = self.feed(self.LOADS[0])
+        self.assertTrue(all(st["progress"] is None and st["mb"] is not None for st in first))    # no total yet
+        for load in self.LOADS[1:]:
+            seen = self.feed(load)
+            got = [st["progress"] for st in seen]
             self.assertEqual(got, sorted(got))
             self.assertLessEqual(got[-1], 0.97)
-            for i, share in enumerate(got[:30]):                              # three times slower: the same place
-                self.assertAlmostEqual(share, (i + 1) / 41, delta=0.06)
-            self.assertGreater(got[-1], 0.85)
-        self.assertEqual([st["stage"] for st in slow[:32]], ["loading"] * 32)
+            self.assertEqual((seen[0]["stage"], seen[-1]["stage"]), ("loading", "starting"))
+            self.assertTrue(all(st["mb"] <= st["total_mb"] for st in seen))
+            self.assertLess(max(b - a for a, b in zip(got, got[1:])), 0.35)                    # no big jumps
+
+    def test_a_slower_load_is_shown_as_slower(self) -> None:
+        self.feed(self.LOADS[1])
+        reading = [i for i, st in enumerate(self.feed(self.LOADS[1])) if st["stage"] == "loading"]
+        normal, slow = self.feed(self.LOADS[1]), self.feed(self.LOADS[1], 9)
+        self.assertEqual([normal[i]["progress"] for i in reading], [slow[i]["progress"] for i in reading])
 
     def test_odd_or_missing_numbers_leave_the_estimate(self) -> None:
-        self.feed(1)
+        self.feed(self.LOADS[0])
         self.pc("coder")
         self.pick()
         for bad in ("x", -5, True, None, 1e9, [1]):
             self.clock.t += 1
-            self.pc(None, mb=bad)
+            self.pc(None, mb=bad, rss=5)
+            self.pc(None, mb=5000, rss=bad)
             self.assertIsNone(self.model()["progress"])
         self.assertEqual(self.model()["state"], "switching")

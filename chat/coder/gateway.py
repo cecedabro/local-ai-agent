@@ -196,7 +196,7 @@ async def complete(settings: Any, messages: list[dict], model: str = "coder") ->
 
 
 MODEL_STATES = ("ready", "switching", "waiting", "blocked", "unavailable", "failed")
-MODEL_KEYS = ("model", "state", "stage", "elapsed_s", "expected_s", "detail", "progress", "mb")
+MODEL_KEYS = ("model", "state", "stage", "elapsed_s", "expected_s", "detail", "progress", "mb", "total_mb")
 
 
 async def model_state(settings: Any, pick: bool = False) -> dict:
@@ -215,7 +215,7 @@ async def model_state(settings: Any, pick: bool = False) -> dict:
     except (httpx.HTTPError, ValueError, AttributeError):
         pass
     return {"model": "coder", "state": "unavailable", "stage": "", "elapsed_s": 0, "expected_s": 0,
-            "progress": None, "mb": None, "detail": "The model can't be reached right now."}
+            "progress": None, "mb": None, "total_mb": None, "detail": "The model can't be reached right now."}
 
 
 def _unused() -> None:  # keeps the json import for the code you will write

@@ -28,7 +28,8 @@ export function label(st) {
     if (st.stage === "stopping") return "Stopping the normal model…";
     if (st.stage === "starting") return "Model loaded, starting it up…";
     const left = secondsLeft(st);
-    const read = st.mb >= 100 ? `${(st.mb / 1024).toFixed(1)} GB in memory, ` : "";
+const gb = (mb) => (mb / 1024).toFixed(1);
+    const read = st.mb >= 100 ? `${gb(st.mb)}${st.total_mb ? ` of ${gb(st.total_mb)}` : ""} GB read, ` : "";
     return `Loading the uncensored model… ${read}${left > 0 ? `about ${left} s left` : "almost there"}`;
   }
   return st.detail || "The uncensored model is not available right now.";

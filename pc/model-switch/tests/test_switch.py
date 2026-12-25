@@ -136,24 +136,31 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.a.sent[-1], {"loaded": None, "off": True, "failed": ""})
 
 
-class LoadedMbTest(unittest.TestCase):
+class ProgressTest(unittest.TestCase):
     def test_reads_the_newest_llama_server(self) -> None:
         d = Path(tempfile.mkdtemp())
         for pid, name, kb in ((7, "llama-server", 9000 * 1024), (12, "llama-server", 5 * 1024), (30, "bash", 1)):
             (d / str(pid)).mkdir()
             (d / str(pid) / "comm").write_text(name + "\n")
             (d / str(pid) / "status").write_text(f"Name:\t{name}\nRssAnon:\t 1 kB\nRssFile:\t {kb} kB\n")
-        self.assertEqual(mod.Agent(status_url="http://x", token="t", proc=d).loaded_mb(), 5)
-        self.assertIsNone(mod.Agent(status_url="http://x", token="t", proc=d / "none").loaded_mb())
+        (d / "diskstats").write_text("8 32 sdc 10 0 4096000 5 0 0 0\n8 33 sdc1 10 0 4096000 5 0 0 0\n7 0 loop0 1 0 999999 0\n")
+        a = mod.Agent(status_url="http://x", token="t", proc=d)
+        self.assertEqual((a.memory_mb(), a.disk_mb()), (5, 2000))
+        a = mod.Agent(status_url="http://x", token="t", proc=d / "none")
+        self.assertEqual((a.memory_mb(), a.disk_mb()), (None, 0))
 
     def test_only_sent_while_loading(self) -> None:
         a = FakeAgent(Path(tempfile.mkdtemp()))
-        a.loaded_mb = lambda: 1234
+        disk = [50_000]
+        a.memory_mb, a.disk_mb = lambda: 1234, lambda: disk[0]
         a.step()
         self.assertNotIn("mb", a.sent[-1])
         a.want, a.alias = "uncensored", None
         a.step()
-        self.assertEqual((a.sent[-1]["mb"], a.loading), (1234, True))
+        self.assertEqual((a.sent[-1]["mb"], a.sent[-1]["rss"], a.loading), (1234, 1234, True))
+        disk[0] = 57_000
+        a.step()
+        self.assertEqual(a.sent[-1]["mb"], 7000)
         a.alias = "uncensored"
         a.step()
         self.assertFalse(a.loading)
