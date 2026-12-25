@@ -10,6 +10,10 @@ import re
 # "[F2]" or "[F2, F5]", with the space before it
 FILM_MARK = re.compile(r" ?\[(F\d{1,2}(?:, ?F\d{1,2})*)\]")
 
+# Words after which a title has to follow. "Such as [F2] and [F3]" would become "such as and" if the marks just went away.
+TITLE_FOLLOWS = re.compile(
+    r"(?i)(?:^|[.!?:,(]|\b(?:zoals|en|of|van|met|naar|is|zijn|voor|film|serie|like|as|and|or|of|with|to|are|for|try|the|de|series))\s*$")
+
 # "(C1)" goes away. "copy C1" becomes "copy 1", and a bare "C1" becomes "copy 1" too: the page lists the copies in that order.
 COPY_WORD = r"(?:copy|copies|version|option|versies?|kopie|optie)"
 COPY_IN_BRACKETS = re.compile(r" ?[\[(]C\d(?:, ?C\d)*[\])]")
@@ -22,7 +26,20 @@ UNFINISHED = re.compile(
     r"| $")
 
 
-def without_marks(text: str, language: str) -> str:
+def _titles_for_marks(text: str, films: dict[str, dict]) -> str:
+    """Removes the marks of films. Where a mark stands alone, without its title before it, the title takes its place."""
+    out, done = "", 0
+    for found in FILM_MARK.finditer(text):
+        out += text[done:found.start()]
+        done = found.end()
+        titles = [films[mark]["title"] for mark in re.split(r", ?", found[1]) if mark in films]
+        before = out.rstrip(" ,*\"'”’").lower()
+        if titles and TITLE_FOLLOWS.search(out) and not any(before.endswith(title.lower()) for title in titles):
+            out += (" " if found[0].startswith(" ") else "") + ", ".join(titles)
+    return out + text[done:]
+
+
+def without_marks(text: str, language: str, films: dict[str, dict]) -> str:
     """The text as the person may see it."""
     def copy(mark: re.Match) -> str:
         if mark["before"]:
@@ -33,7 +50,7 @@ def without_marks(text: str, language: str) -> str:
         return (name.capitalize() if starts_sentence else name) + mark["number"]
 
     text = UNFINISHED.sub("", text)
-    text = FILM_MARK.sub("", text)
+    text = _titles_for_marks(text, films)
     text = COPY_IN_BRACKETS.sub("", text)
     return COPY_MARK.sub(copy, text).lstrip()
 
