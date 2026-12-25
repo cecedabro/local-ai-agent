@@ -14,7 +14,7 @@ from fake_gateway import FakeGateway
 
 H = {"X-Coder": "1"}
 READY = {"model": "uncensored", "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": "",
-         "progress": None, "mb": None}
+         "progress": None, "mb": None, "total_mb": None}
 
 
 @pytest.fixture()

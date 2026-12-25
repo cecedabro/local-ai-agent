@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import time
@@ -35,6 +36,7 @@ class Agent:
         self.swap_cmd = swap_cmd or ["sudo", "-n", "/usr/local/sbin/ai-model-swap"]
         self.choice, self.off_files, self.load_timeout, self.clock = choice, off_files, load_timeout, clock
         self.proc = proc
+        self.read_from = 0                     # the disks' read counter (MB) just before a load
         self.loading = False                   # a model is being loaded: poll faster, the loading bar follows it
         self.failed = ""                       # why the last switch failed; sent until the service says "coder"
         self.loading_since: float | None = None
@@ -60,8 +62,21 @@ class Agent:
             return None
         return name if name in MODELS else None
 
-    def loaded_mb(self) -> int | None:
-        """How much of the model file llama-server has in memory (RssFile): readable without root, grows while it loads."""
+    def disk_mb(self) -> int:
+        """MB read from all disks since boot. A load reads the whole model file, so this is its real progress."""
+        total = 0
+        try:
+            for line in (self.proc / "diskstats").read_text().splitlines():
+                f = line.split()
+                if re.fullmatch(r"sd[a-z]+|vd[a-z]+|nvme\d+n\d+", f[2]):       # whole disks, not their partitions
+                    total += int(f[5])                                       # sectors of 512 bytes
+        except (OSError, ValueError, IndexError):
+            return 0
+        return total // 2048
+
+    def memory_mb(self) -> int | None:
+        """How much of the model file llama-server has in memory (RssFile, readable without root). It drops once the
+        file has been read and the server starts up."""
         pids = []
         for comm in self.proc.glob("[0-9]*/comm"):
             try:
@@ -110,7 +125,11 @@ class Agent:
         body = {"loaded": None if off else loaded, "off": off, "failed": self.failed}
         self.loading = loaded is None and not off
         if self.loading:
-            body["mb"] = self.loaded_mb()
+            body["rss"] = self.memory_mb()
+            if body["rss"] is not None:                # what is in memory counts too: a file still cached is not read again
+                body["mb"] = max(body["rss"], self.disk_mb() - self.read_from)
+        else:
+            self.read_from = self.disk_mb()
         out = self.report(body)
         if out is None or out.get("want") not in MODELS:
             return                                   # service away: leave the PC as it is
@@ -119,6 +138,7 @@ class Agent:
             self.failed = ""
         if want != self.selected() and not (want == "uncensored" and self.failed):
             log(f"switching to {want}")
+            self.read_from = self.disk_mb()
             err = self.swap(want)
             self.loading = True
             self.loading_since = None
