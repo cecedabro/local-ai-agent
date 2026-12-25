@@ -5,7 +5,7 @@ the owner's assistant, but nothing else of it: no terminal, files, logs, servers
 
 | Part | Port | Who may call it | Has |
 |---|---|---|---|
-| `talk` | 8080 `POST /ask` | Scopeo, with a key | the model, Scopeo's own look-ups, the looking door of `copies` |
+| `talk` | 8080 `POST /ask` | Scopeo, with a key | the model, Scopeo's own look-ups, the looking door of `copies`, the web search of the assistant |
 | `copies` (`ROLE=copies`) | 8080 `GET /status/…`, `GET /copies/…` | `talk` | the keys of Radarr, Sonarr and qBittorrent |
 | `copies` | 8081 `POST /switch` | Scopeo, with another key | the same |
 
@@ -20,6 +20,8 @@ the owner's assistant, but nothing else of it: no terminal, files, logs, servers
 - **Another copy** is never the running one, has the same quality, and is allowed by the profile. The new one is added first; only then the old
   one is removed, so a refusal changes nothing. An id works once, for 10 minutes and one title; at most 2 switches per title in 24 hours (counted
   since the last start).
+- **The web** is searched by the assistant's own web part (`ROLE=web` of the reader), which has no keys. At most two searches for a question.
+  Only the search words go out. An answer can only name a page by a number that was really found, and a page can never cause a card.
 - **The owner goes first.** It looks at the owner's assistant (`BUSY_PORT` there) before every step. Then one question at a time, three in line.
 
 ## `POST /ask`
@@ -29,13 +31,14 @@ the owner's assistant, but nothing else of it: no terminal, files, logs, servers
  "page": {"media_type": "movie", "tmdb_id": 5, "title": "Example", "year": 2007, "state": "downloading"}}
 ```
 At most 6 messages of 1500 characters, the last one from the user. `page` may be left out. `state`: `none`, `requested`, `downloading` or `here`.
-The answer is one JSON object per line:
+Closing the connection stops the work, also in the model. The answer is one JSON object per line:
 
 | `type` | Fields |
 |---|---|
 | `status` | `code`, `text`: what it is doing; also `waiting` |
 | `facts` | `kind`: `download` or `copies`; `media_type`, `tmdb_id`, `items`. A copy has a `copy_id`, so the page can put its own button there |
-| `text` | `delta`: plain text |
+| `sources` | `items`: `n`, `title`, `url` (https) of pages from the web; sent right after a search, and the numbers count on |
+| `text` | `delta`: plain text; `[1]` in it is the number of a source |
 | `titles` | `items`: `tmdb_id`, `media_type`, `title`, `year` of the titles it named |
 | `proposal` | `action`: `request` (`seasons`: a list, or null: let the person choose) or `try_other_copy` (`copy_id`, `quality`, `size`, `sharers`); `media_type`, `tmdb_id`, `title` |
 | `error` | `code`, `text`; the last line |
@@ -59,7 +62,7 @@ the model only sees it for `search` and `similar`).
 `text` (Dutch and English).
 
 ## Settings
-`talk`: `ASK_KEY`, `SCOPEO_URL`, `SCOPEO_KEY`, `COPIES_URL`, `MODEL_URL`, `OWNER_BUSY_URL`. `copies`: `ROLE=copies`, `SWITCH_KEY`, and the
+`talk`: `ASK_KEY`, `SCOPEO_URL`, `SCOPEO_KEY`, `COPIES_URL`, `MODEL_URL`, `OWNER_BUSY_URL`, `WEB_URL` (without it there is no web search). `copies`: `ROLE=copies`, `SWITCH_KEY`, and the
 `RADARR_`, `SONARR_` and `QBITTORRENT_` settings of the reader. A key has at least 32 characters; without one the door stays shut.
 
 ## Where things are

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from agent.parts import Reader
 from reader.registry import ToolError, clean
 
 from .services import Downloads, Scopeo
@@ -15,18 +16,22 @@ from .words import STATE, WHY, WORDS
 
 LIST = 12                     # films in one result
 LIST_WITH_TEXT = 8            # ... when each has a short description
+SEARCHES = 2                  # times that one question may search the web
+PAGES = 4                     # pages that the model gets from one search
+PAGE_TEXT = 1000              # ... with this many characters of each
 
 
 class Question:
     """What is known during one question, and the steps that find more."""
 
     def __init__(self, scopeo: Scopeo, downloads: Downloads, conversation: str, language: str, page: dict | None,
-                 send: Callable[[dict], None], library_first: bool = False) -> None:
-        """page: the film whose page the person has open. send: gives an event to the page."""
+                 send: Callable[[dict], None], library_first: bool = False, web: Reader | None = None) -> None:
+        """page: the film whose page the person has open. send: gives an event to the page. web: the assistant's own web part."""
         self.scopeo, self.downloads, self.conversation = scopeo, downloads, conversation
         self.language, self.send, self.library_first = language, send, library_first
         self.films: dict[str, dict] = {}       # F1, F2, ... -> film
         self.copies: dict[str, dict] = {}      # C1, C2, ... -> copy
+        self.web, self.searches, self.sources = web, 0, 0
         self.proposed = False                  # there is a card on the page
         if page:
             self.add_film(page)
@@ -183,6 +188,32 @@ class Question:
         lines.append("The copy that is downloading now is not in this list.")
         lines.append("CONCLUSION: " + WORDS["best_copy"][self.language].format(n=found[0]["sharers"]))
         return "\n".join(lines)
+
+    # ---- the web
+    @property
+    def may_search(self) -> bool:
+        """True when there is a web part and this question has a search left."""
+        return self.web is not None and self.searches < SEARCHES
+
+    def do_search_web(self, words: str) -> str:
+        """Pages from the web, each with a number that the answer can name. The page gets the same numbers with the addresses.
+
+        The search itself is a tool of the owner's assistant. It runs in a part of its own without any keys.
+        """
+        if not self.may_search:
+            raise ToolError("web_enough")
+        self.searches += 1
+        worked, _, found = self.web.call("web_search", {"query": clean(words, 100)})
+        if not worked or not found:
+            raise ToolError("web_nothing")
+        shown, lines = [], []
+        for page in found[:PAGES]:
+            self.sources += 1
+            title = clean(page["title"], 160).replace("\n", " ")
+            shown.append({"n": self.sources, "title": title, "url": page["url"]})
+            lines.append(f"[{self.sources}] {title}\n{clean(page['text'], PAGE_TEXT)}")
+        self.send({"type": "sources", "items": shown})
+        return "\n\n".join(lines)
 
     # ---- cards
     def _propose(self, action: str, film: dict, **more: object) -> str:

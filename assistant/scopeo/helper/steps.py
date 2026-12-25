@@ -26,6 +26,10 @@ WANTS_LIBRARY = re.compile(
     r"|direct (te )?kijken|nu (te )?(kijken|zien)"
     r"|already (here|there|have)|you (already )?have|in the library|tonight|right now|right away|watch now)\b")
 
+# "Look it up online": then it has to search the web before it may answer.
+WANTS_WEB = re.compile(
+    r"(?i)\b(op (het )?(internet|web)|online|google\w*|the (web|internet))\b")
+
 
 def cards_asked_for(question: str) -> set[str]:
     """The steps with a card that this question allows."""
@@ -63,16 +67,22 @@ STEPS: dict[str, Tool] = {step.name: step for step in [
     _step("similar_films", "Films or series that are like this one.", {"film": _FILM}, ("film",)),
     _step("why_slow", "How the download of a film goes and why it is slow or stuck.", {"film": _FILM}, ("film",)),
     _step("other_copies", "Other copies of a film that is slow, which may be faster.", {"film": _FILM}, ("film",)),
+    _step("search_web",
+          "Search the web for something about a film, series, actor or maker that the other steps do not know: prizes, the cast, "
+          "reviews, how it ends, when a new season or film comes out.",
+          {"words": _text("What to search for in a few words, with the title and what the person wants to know.")}, ("words",)),
     _step("request_film", "Put a card on the page with which the person can request this film or series.",
           {"film": _FILM, "season": _SEASON}, ("film",)),
     _step("use_other_copy", "Put a card on the page with which the person can switch to another copy.",
           {"film": _FILM, "copy": _COPY}, ("film", "copy")),
 ]}
 
-# The same list as text, for the instructions of the model.
-STEPS_TEXT = "\n".join(
-    f"- {step.name}: {step.description}" + "".join(f" {name}: {about['description']}" for name, about in step.params.items())
-    for step in STEPS.values())
+
+def steps_text(web: bool) -> str:
+    """The same list as text, for the instructions of the model. web: with the step that searches the web."""
+    return "\n".join(
+        f"- {step.name}: {step.description}" + "".join(f" {name}: {about['description']}" for name, about in step.params.items())
+        for step in STEPS.values() if web or step.name != "search_web")
 
 
 def _shape(name: str, about: dict, films: list[str], copies: list[str]) -> dict:
@@ -88,8 +98,11 @@ def _shape(name: str, about: dict, films: list[str], copies: list[str]) -> dict:
     return {"type": "integer", "minimum": about["minimum"], "maximum": about["maximum"]}
 
 
-def form(films: list[str], copies: list[str], cards: set[str]) -> dict:
-    """The form for the next step, with the marks that were found so far and the cards that are allowed now."""
+def form(films: list[str], copies: list[str], cards: set[str], web: bool = False, must_search: bool = False) -> dict:
+    """The form for the next step, with the marks that were found so far and the cards that are allowed now.
+
+    web: it may search the web. must_search: the person asked for that, so it cannot answer before it did.
+    """
     def option(name: str, params: dict, required: tuple[str, ...]) -> dict:
         fields = {key: _shape(key, about, films, copies) for key, about in params.items()}
         return {"type": "object", "properties": {"step": {"const": name}, **fields},
@@ -97,8 +110,8 @@ def form(films: list[str], copies: list[str], cards: set[str]) -> dict:
 
     def possible(step: Tool) -> bool:
         return (("film" not in step.params or bool(films)) and ("copy" not in step.params or bool(copies))
-                and (step.name not in CARD_WORDS or step.name in cards))
+                and (step.name not in CARD_WORDS or step.name in cards) and (step.name != "search_web" or web))
 
-    options = [option("answer", {}, ())]
+    options = [] if web and must_search else [option("answer", {}, ())]
     options += [option(step.name, step.params, step.required) for step in STEPS.values() if possible(step)]
     return {"type": "json_schema", "json_schema": {"name": "step", "strict": True, "schema": {"anyOf": options}}}

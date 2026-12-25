@@ -3,6 +3,15 @@
 Newest first. Add a line for every change that somebody can notice, in the same pull request. "Merged" is not "live": what runs is
 decided in the homelab repo, see [Going live](README.md#going-live).
 
+## 2026-12-26
+**Film helper for Scopeo** (not live yet)
+- New: it can search the web, for prizes, the cast, reviews or a new season. It uses the web search of the owner's assistant, and the
+  answer has numbers that lead to the pages.
+- "Look it up online" always searches first.
+
+**Web search**
+- The default address of the search engine is its full name inside the cluster. With the short name the question went to the VPN gateway.
+
 ## 2026-12-25
 **The code in clear parts** (no change in what it does)
 - The web search and the safe page reader moved to [`tools/`](../tools/README.md) and are shared with Dewdrop.

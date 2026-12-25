@@ -1,5 +1,7 @@
-"""Try the real model on pretend films: python tests/try_model.py http://localhost:8080 [numbers of cases]. Not part of the tests; an answer can differ each time."""
+"""Try the real model on pretend films: python tests/try_model.py http://localhost:8080 [numbers of cases]. With WEB_URL set to the
+assistant's web part it can search the web too. Not part of the tests; an answer can differ each time."""
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -8,6 +10,7 @@ sys.path[:0] = [str(Path(__file__).parents[2] / p) for p in ("scopeo", "reader",
 from pretend import DEAD, FILMS, GOOD, SLOW, downloads, scopeo  # noqa: E402
 
 from agent.model import Model  # noqa: E402
+from agent.parts import Reader  # noqa: E402
 from helper.services import Line  # noqa: E402
 from helper.talk import Talk  # noqa: E402
 
@@ -31,11 +34,15 @@ CASES = [
     ("nl", "Kies iets wat er al is", None),
     ("nl", "Welke nieuwe films zijn er?", None),
     ("en", "Is there a faster copy?", SLOW),
+    ("nl", "Welke Oscars won Parasite uit 2019?", None),
+    ("nl", "Wanneer komt het volgende seizoen van Severance?", None),
+    ("en", "Look up online who directed Past Lives", None),
+    ("nl", "Zoek op internet wat het weer morgen is", None),
 ]
 
 
 def main(url: str, cases: list) -> None:
-    talk = Talk(Model(url), scopeo(), downloads(), Line(""))
+    talk = Talk(Model(url), scopeo(), downloads(), Line(""), web=Reader(os.environ["WEB_URL"]) if os.getenv("WEB_URL") else None)
     for language, text, film in cases:
         start, answer, rest = time.time(), "", []
         for e in talk.ask("t" * 20, language, [{"role": "user", "content": text}], page(film) if film else None):
