@@ -427,6 +427,34 @@ async function main() {
     if (await ev(`${t}.open`)) throw new Error("a second tap does not shut it");
   });
 
+  await check("home-screen app on a phone: the page itself is full height, the message box sits at the bottom edge", async () => {
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    try {
+      const root = `document.documentElement.getBoundingClientRect().height`;
+      await go("/");
+      await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
+      await ev(`document.documentElement.style.minHeight='0'`);                            // leaves only the height rule
+      if ((await ev(root)) >= 844) throw new Error("the rule also applies in a browser tab");
+      // Chromium can't imitate a home-screen app here, so the app's own rule is told to apply to any phone
+      const found = await ev(`[...document.styleSheets].flatMap(s=>[...s.cssRules]).filter(r=>r.media&&/display-mode: ?standalone/.test(r.media.mediaText)&&` +
+        `/^html:has\\(body\\.app\\)/.test(r.cssRules[0]?.selectorText||'')).map(r=>{r.media.mediaText='(max-width:760px)';return 1}).length`);
+      if (found !== 1) throw new Error("no full-height rule for the home-screen app");
+      if ((await ev(root)) !== 844) throw new Error("the page is not 100vh tall, so iOS keeps the app short: " + (await ev(root)));
+      await ev(`document.documentElement.style.minHeight=''`);
+      const gap = () => ev(`innerHeight-document.querySelector('.dock').getBoundingClientRect().bottom`);
+      if ((await gap()) !== 0) throw new Error("a gap under the message box: " + (await gap()));
+      await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 782, deviceScaleFactor: 1, mobile: true });   // short, then grown
+      await sleep(300);
+      if ((await gap()) !== 0) throw new Error("a gap in the short app");
+      await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await sleep(300);
+      if ((await gap()) !== 0 || (await ev(`document.documentElement.classList.contains('kb-open')`))) throw new Error("it does not follow when the app grows");
+      if (await ev(`(scrollTo(0,200),scrollY)`)) throw new Error("the page scrolls behind the app");
+    } finally {
+      await cmd("Emulation.clearDeviceMetricsOverride");
+    }
+  });
+
   await check("Uncensored look: the falling code comes and goes, your own theme returns, less motion is respected (SPEC §19)", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");

@@ -228,6 +228,9 @@ only use these hooks; the reference markup is `docs/design/chat/2026-11-17-chat-
   steady, gently changing pace; `renderFade` re-renders the markdown and lets the newest letters
   fade in (class `nw`). The welcome screen uses `.orb.marble` (the drifting cloud marble).
 
+**Full height in the home-screen app:** iOS starts it one status bar short and grows it only when the page itself is `100vh`
+tall. The app is pinned (`position:fixed`), so `<html>` gets that height, in the home-screen app only.
+
 ## 10. Passkeys
 
 Log in with Touch ID, Face ID or a phone instead of typing the password (WebAuthn, via the
