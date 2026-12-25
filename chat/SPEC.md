@@ -458,7 +458,8 @@ searching` (its label) and a `trail` event `{"step": {...}}` → `phase reading`
 - The page (stream.js helpers, app.js wiring): `trailHtml(steps)` → `<details class="trail">` with
   "Searched PubMed for "x" · 5 found ↗" lines; `thoughtHtml(text, secs)` → `<details class="thought">
   <summary>Thought for N s</summary>`; `markVerify(bub, report)` gives each quote a ✓ or ⚠ and adds a note
-  under the answer for sentences without a source.
+  under the answer for sentences without a source. While the model thinks, the page adds words to the open
+  `.thought` block and never rebuilds it: one tap opens it, and it stays open when the answer is done.
 
 ### 13.4 PubMed strictness (design C) and the app icon
 - A PubMed card's filters may carry `"preset": "strict" | "balanced" | "broad" | "custom"`.

@@ -393,6 +393,40 @@ async function main() {
     await waitFor(() => ev(`location.pathname==='/'`), 10000, "signing in again");
   });
 
+  await check("thinking opens with one tap while the model still thinks, and stays open (SPEC §13.3)", async () => {
+    await go("/");
+    await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
+    await ev(`document.documentElement.dataset.profile='uncensored'`);                    // where it was reported
+    await ev(`(()=>{document.getElementById('mode-think').click();document.getElementById('input').value='ponder this';document.getElementById('composer').requestSubmit()})()`);
+    const t = "[...document.querySelectorAll('.ai')].pop()?.querySelector('.thought')";
+    await waitFor(() => ev(`/thought3 /.test(${t}?.textContent||'')`), 10000, "the thinking block");
+    await sleep(600);                                                                     // the page has glided into place
+    const tap = async () => {                                                             // a finger takes ~150 ms
+      const [x, y] = await ev(`(()=>{const r=${t}.querySelector('summary').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+        if (type === "mousePressed") await sleep(150);
+      }
+    };
+    await tap();
+    await sleep(700);
+    if (!(await ev(`${t}.open`))) throw new Error("it is shut again while the model thinks");
+    const before = await ev(`${t}.querySelector('.thought-text').textContent.length`);
+    await sleep(500);
+    if (!((await ev(`${t}.querySelector('.thought-text').textContent.length`)) > before)) throw new Error("the open block does not grow");
+    if (await ev(`[...document.querySelectorAll('.ai')].pop().querySelector('.bub').textContent.trim()!==''`)) throw new Error("the answer had already begun: the test is too late");
+    await waitFor(() => ev(`/Copy/.test([...document.querySelectorAll('.ai .meta2')].pop()?.textContent||'')`), 30000, "the finished answer");
+    if (!(await ev(`${t}.open`))) throw new Error("it shut when the answer was done");
+    if (!/^Thought for \d+ s$/.test(await ev(`${t}.querySelector('summary').textContent`))) throw new Error("no thinking time in the title");
+    const words = await ev(`${t}.querySelector('.thought-text').textContent.trim().split(/\\s+/)`);
+    if (words.length !== 60 || words[0] !== "thought0" || words[59] !== "thought59") throw new Error("thinking lost or doubled: " + words.length);
+    await ev(`${t}.querySelector('summary').scrollIntoView({block:'center'})`);
+    await sleep(400);
+    await tap();
+    await sleep(200);
+    if (await ev(`${t}.open`)) throw new Error("a second tap does not shut it");
+  });
+
   await check("Uncensored look: the falling code comes and goes, your own theme returns, less motion is respected (SPEC §19)", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");

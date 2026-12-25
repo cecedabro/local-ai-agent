@@ -30,7 +30,8 @@ CODE = "Here it is:\n\n```html page.html\n<!doctype html>\n<title>Hi</title>\n<p
 
 
 class Script(dict):
-    """The fake's answer depends on the last message: "long" -> 14 paragraphs, "html" -> a file."""
+    """The fake's answer depends on the last message: "long" -> 14 paragraphs, "html" -> a file,
+    "ponder" -> 60 words of thinking, about 5 s."""
     def __init__(self, gw):
         super().__init__(usage={"prompt_tokens": 500, "completion_tokens": 40})
         self.gw = gw
@@ -50,7 +51,7 @@ class Script(dict):
             text = LONG if "long" in last else CODE if "html" in last else ANSWER
             return [w + " " for w in text.split(" ")]
         if key == "reasoning":
-            return ["hmm"]
+            return [f"thought{i} " for i in range(60)] if "ponder" in str(msgs[-1]["content"]) else ["hmm"]
         return super().get(key, default)
 
 
@@ -66,7 +67,7 @@ def main() -> None:
 
         def slow(b: bytes):
             if b.startswith(b"data: ") and b'"reasoning_content"' in b:
-                time.sleep(0.9)                   # the model reads the prompt first
+                time.sleep(0.08 if b"thought" in b and b"thought0 " not in b else 0.9)   # it reads the prompt first
             if b.startswith(b"data: ") and b'"content"' in b:
                 time.sleep(0.04)
             return write(b)
