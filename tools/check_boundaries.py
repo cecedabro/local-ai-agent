@@ -27,6 +27,7 @@ def imports(source: str) -> list[tuple[int, str]]:
 
 
 def problems(root: Path = ROOT) -> list[str]:
+    """One line for every import that crosses a boundary."""
     out = []
     for folder, forbidden in FORBIDDEN.items():
         for path in sorted((root / folder).rglob("*.py")):

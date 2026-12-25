@@ -33,6 +33,8 @@ MAGNET = re.compile(r"magnet:\?xt=urn:btih:[^\s<>\"']+")
 
 
 class Agent:
+    """What lasts longer than one question: the chat, the model, the parts with tools, and the stop button."""
+
     def __init__(self, store: Store, model: Model, readers: list[Reader], hands: Hands | None = None, wait: float = 1.0) -> None:
         """readers: the first is the reader itself, which must be there; the others may be away. wait: seconds between two looks
         at a card, shorter in tests."""
@@ -113,6 +115,7 @@ class Turn:
         self.shown_at = 0.0
 
     def answer(self) -> str:
+        """The whole loop: ask the model, run the tools it picks, ask again, until it answers in words."""
         self.tools, self.where = self.agent.tools()
         if self.web and "web_search" not in self.where:
             raise ModelError("the web search does not answer")

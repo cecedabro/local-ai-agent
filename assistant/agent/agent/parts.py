@@ -78,6 +78,7 @@ class Hands(Reader):
             return {"status": "waiting", "note": ""}
 
     def cancel(self, card: str) -> None:
+        """Takes a card back that still waits, after the owner pressed stop."""
         try:
             self.http.post(f"/cancel/{card}", timeout=5)
         except httpx.HTTPError:

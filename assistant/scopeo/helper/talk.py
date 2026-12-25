@@ -33,6 +33,8 @@ Send = Callable[[dict], None]
 
 
 class Talk:
+    """The line of people, and the work on one question."""
+
     def __init__(self, model: Model, scopeo: Scopeo, downloads: Downloads, line: Line, wait: float = 60, limit: float = 120,
                  pause: float = 2) -> None:
         """In seconds. wait: how long a question may stand in line. limit: after this it takes no new steps.
@@ -119,6 +121,7 @@ class Talk:
 
     # ---- one question
     def _answer(self, conversation: str, language: str, messages: list[dict], page: dict | None, send: Send, stop: Event) -> None:
+        """Prepares what the model gets, takes the steps and writes the answer."""
         text = messages[-1]["content"]
         question = Question(self.scopeo, self.downloads, conversation, language, page, send, bool(WANTS_LIBRARY.search(text)))
         on_page = f" The person is on the page of {question.film_line('F1')}." if question.films else ""

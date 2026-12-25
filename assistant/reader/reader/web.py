@@ -4,6 +4,7 @@ Searching and reading come from tools/webtools, which Dewdrop uses too. This fil
 be opened only when a search found it, so a made-up address with private data in it goes nowhere. It runs in its own pod without
 keys, so a page can never make it leak one.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,10 +21,10 @@ from webtools.errors import ToolError as WebToolError
 from .registry import Found, ToolError, clean
 
 USER_AGENT = "Mozilla/5.0 (compatible; private-assistant/1.0)"
-NEEDS_BROWSER = re.compile(r"enable javascript", re.I)      # a short page with this has no text for us
-RESULTS = 6                 # search results that the model gets
-READ = 3                    # ... of which this many pages are opened
-REMEMBERED = 300            # pages of earlier searches that may still be opened
+NEEDS_BROWSER = re.compile(r"enable javascript", re.I)  # a short page with this has no text for us
+RESULTS = 6  # search results that the model gets
+READ = 3  # ... of which this many pages are opened
+REMEMBERED = 300  # pages of earlier searches that may still be opened
 
 
 def passage(text: str, words: str, room: int) -> str:
@@ -43,21 +44,26 @@ def passage(text: str, words: str, room: int) -> str:
         totals.append(total)
     first = totals.index(max(totals))
     same = next((n for n, t in enumerate(totals[first:]) if t < totals[first]), 1)
-    return "\n".join(paragraphs[first + (same - 1) // 2:])[:room]             # the middle one: some text before and after
+    return "\n".join(paragraphs[first + (same - 1) // 2 :])[:room]  # the middle one: some text before and after
 
 
 class Web:
-    def __init__(self, searxng: str, transport: httpx.AsyncBaseTransport | None = None,
-                 resolve: Callable = socket.getaddrinfo) -> None:
+    """The two tools of the web part."""
+
+    def __init__(
+        self, searxng: str, transport: httpx.AsyncBaseTransport | None = None, resolve: Callable = socket.getaddrinfo
+    ) -> None:
         self.searxng, self.transport, self.resolve = searxng, transport, resolve
-        self.found: OrderedDict[str, str] = OrderedDict()       # address -> title, of the pages that may be opened
+        self.found: OrderedDict[str, str] = OrderedDict()  # address -> title, of the pages that may be opened
 
     # The shared tools are async and the reader's tools are not: FastAPI runs each call in a thread of its own, without an event
     # loop, so asyncio.run is safe here.
     def web_search(self, query: str) -> Found:
+        """The best results. The first few pages are opened, and the model gets the part that fits the question."""
         return asyncio.run(self._search(clean(query, 200)))
 
     def read_page(self, url: str, words: str) -> Found:
+        """More of a page that was found, chosen by what to look for."""
         if url not in self.found:
             raise ToolError("only a page that web_search found can be opened")
         return asyncio.run(self._read(url, words))
@@ -76,8 +82,13 @@ class Web:
             self._remember(hits)
             texts = await asyncio.gather(*(self._text_or_snippet(client, hit, query) for hit in hits[:READ]))
         texts += [hit["snippet"] for hit in hits[READ:]]
-        return Found("", [{"title": self.found[hit["url"]], "url": hit["url"], "text": text or "(no text)"}
-                          for hit, text in zip(hits, texts, strict=True)])
+        return Found(
+            "",
+            [
+                {"title": self.found[hit["url"]], "url": hit["url"], "text": text or "(no text)"}
+                for hit, text in zip(hits, texts, strict=True)
+            ],
+        )
 
     async def _read(self, url: str, words: str) -> Found:
         async with self._client() as client:
@@ -85,10 +96,11 @@ class Web:
         return Found("", [{"title": self.found[url], "url": url, "text": passage(text, words, 4000)}])
 
     def _remember(self, hits: list[dict]) -> None:
+        """Only addresses that are remembered here can be opened by read_page."""
         for hit in hits:
             self.found[hit["url"]] = hit["title"][:160]
         while len(self.found) > REMEMBERED:
-            self.found.popitem(last=False)                      # the oldest
+            self.found.popitem(last=False)  # the oldest
 
     async def _text_or_snippet(self, client: httpx.AsyncClient, hit: dict, query: str) -> str:
         """The part of the page that is about the question, or the search engine's own summary when the page does not open."""
@@ -98,6 +110,7 @@ class Web:
             return hit["snippet"]
 
     async def _page(self, client: httpx.AsyncClient, url: str) -> str:
+        """The text of a page, or a ToolError."""
         try:
             page = await pages.fetch_page(client, url, self.resolve, https_only=True, user_agent=USER_AGENT)
         except WebToolError as e:

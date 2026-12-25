@@ -18,6 +18,8 @@ LIST_WITH_TEXT = 8            # ... when each has a short description
 
 
 class Question:
+    """What is known during one question, and the steps that find more."""
+
     def __init__(self, scopeo: Scopeo, downloads: Downloads, conversation: str, language: str, page: dict | None,
                  send: Callable[[dict], None], library_first: bool = False) -> None:
         """page: the film whose page the person has open. send: gives an event to the page."""
@@ -77,6 +79,7 @@ class Question:
         return line + (f"\n  about: {film['overview']}" if about and film["overview"] else "")
 
     def _film(self, mark: str) -> dict:
+        """The film that belongs to a mark."""
         film = self.films.get(mark.strip().strip("[]").upper())
         if not film:
             raise ToolError("unknown_film")
@@ -113,6 +116,7 @@ class Question:
         return "\n".join(self.film_line(m) for m in marks) or "CONCLUSION: nothing found"
 
     def do_find_films(self, kind: str, words: str = "", genre: str = "") -> str:
+        """A list from Scopeo. When the person wants something that is here already, the library goes first."""
         if kind == "search" and not words.strip():
             raise ToolError("no_words")
 
@@ -124,6 +128,7 @@ class Question:
         return self._listed(self._add_all(answer), about=kind == "search")
 
     def do_guess_titles(self, title1: str, title2: str = "", title3: str = "") -> str:
+        """Searches for each title the model thinks of. What it made up is not found and disappears."""
         guesses = dict.fromkeys(title.strip()[:80] for title in (title1, title2, title3))
         rows = []
         for title in filter(None, guesses):
@@ -142,6 +147,7 @@ class Question:
         self.send({"type": "facts", "kind": kind, "media_type": film["media_type"], "tmdb_id": film["tmdb_id"], "items": items, **more})
 
     def do_why_slow(self, film: str) -> str:
+        """Only for the person's own request, or for an administrator."""
         mine = self._my_film(film)
         got = self.downloads.get("status", mine)
         rows, in_library = got.get("downloads", []), got.get("in_library", False)
@@ -162,6 +168,7 @@ class Question:
         return f"{season}{row['percent']}% done{left}\nCONCLUSION: {reason}"
 
     def do_other_copies(self, film: str) -> str:
+        """Copies that may be faster, the best one first."""
         mine = self._my_film(film)
         found = self.downloads.get("copies", mine).get("copies", [])
         title = (mine["media_type"], mine["tmdb_id"])

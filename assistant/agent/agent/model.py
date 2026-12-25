@@ -20,10 +20,13 @@ class TooLong(Exception):
 
 
 class Model:
+    """The model server."""
+
     def __init__(self, url: str, transport: httpx.BaseTransport | None = None) -> None:
         self.http = httpx.Client(base_url=url, timeout=httpx.Timeout(180, connect=5), transport=transport)
 
     def ready(self) -> bool:
+        """True when the model is loaded and can answer."""
         try:
             return self.http.get("/health", timeout=3).status_code == 200
         except httpx.HTTPError:

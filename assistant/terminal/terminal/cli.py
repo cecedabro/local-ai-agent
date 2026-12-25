@@ -1,4 +1,5 @@
 """terminal-passkey: add, list and remove passkeys. The only way to make a setup code."""
+
 from __future__ import annotations
 
 import sys

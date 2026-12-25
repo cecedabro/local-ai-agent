@@ -49,7 +49,10 @@ def test_cards_only_for_the_owner(site):
     site.settings.approve_key = "wrong"
     assert c.get("/api/ai").json()["cards"] == []
     site.settings.hands_url = ""
-    assert "cards" not in c.get("/api/ai").json() and c.post("/api/ai/decide", json={"id": "c1", "answer": "approve"}).status_code == 503
+    assert (
+        "cards" not in c.get("/api/ai").json()
+        and c.post("/api/ai/decide", json={"id": "c1", "answer": "approve"}).status_code == 503
+    )
 
 
 def test_agent_away_or_not_there(site):
@@ -66,6 +69,7 @@ def test_agent_away_or_not_there(site):
 def test_redirects_are_not_followed():
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
+
     seen = []
 
     class Away(BaseHTTPRequestHandler):
@@ -77,6 +81,7 @@ def test_redirects_are_not_followed():
             self.send_response(302)
             self.send_header("Location", "/secret")
             self.end_headers()
+
     server = HTTPServer(("127.0.0.1", 0), Away)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     assert ai.call(f"http://127.0.0.1:{server.server_port}", "GET", "/chat")[0] == 502 and seen == ["/chat"]
@@ -88,7 +93,10 @@ def test_files(site):
     c = site.signed_in()
     assert c.get("/api/files").json()["entries"][0]["name"] == "repos"
     assert "Title" in c.get("/api/files", params={"path": "repos/homelab/it's here.md"}).json()["text"]
-    assert c.get("/api/files", params={"path": "../x?y=1&path=repos"}).status_code == 404 and site.agent.paths[-1] == "../x?y=1&path=repos"
+    assert (
+        c.get("/api/files", params={"path": "../x?y=1&path=repos"}).status_code == 404
+        and site.agent.paths[-1] == "../x?y=1&path=repos"
+    )
     assert c.get("/api/files", params={"path": "x" * 501}).status_code == 422
 
 

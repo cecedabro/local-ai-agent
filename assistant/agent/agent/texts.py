@@ -9,6 +9,7 @@ def cut(text: str, limit: int) -> str:
 
 
 def length(messages: list[dict]) -> int:
+    """The characters in all messages together."""
     return sum(len(m.get("content") or "") for m in messages)
 
 
