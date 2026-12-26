@@ -66,7 +66,7 @@ def test_nothing_readable_on_disk_and_everything_reads_back(tmp_path):
     s = d.get_source(ids["src"], "anna")
     assert (s["note"], s["filters"], s["enabled"], s["title"]) == ("n", {"y": 1}, False, f"{SECRET} doc")
     assert not d.update_source(ids["src"], "piet", note="n") and not d.update_source(ids["src"], "anna", nope=1)
-    assert all(n["readable"] == 0 and n["encrypted"] > 0 for n in d.vault_status().values())
+    assert all(n["readable"] == 0 and (n["encrypted"] > 0 or t == "image_keys") for t, n in d.vault_status().items())     # those: test_image_rows.py
 
 
 def test_the_same_as_without_encryption(tmp_path):
@@ -187,7 +187,7 @@ def test_all_text_columns_are_covered(tmp_path):
                 "files": {"username", "created", "kind"}, "folders": {"username", "created"},
                 "profile_settings": {"username", "profile"}, "sources": {"username", "profile", "kind", "created"},
                 "browser_sites": {"username", "way", "created"}, "browser_logins": {"username", "way", "created"},
-                "images": {"username", "file", "created"}}
+                "images": {"username", "file", "created"}, "image_keys": {"username", "tag", "created"}}
     conn = make(tmp_path)._connect()
     for table, _, cols in SEALED:
         text = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})") if r["type"] in ("TEXT", "BLOB")}

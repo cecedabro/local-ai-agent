@@ -32,7 +32,7 @@ _ADMIN_PATH = re.compile(r"/admin|/api/invites(/\d+)?|/api/users(/.*)?")   # not
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    db = DB(app.state.settings.DATA_DIR, app.state.settings.VAULT_KEY)
+    db = DB(app.state.settings.DATA_DIR, app.state.settings.VAULT_KEY, app.state.settings.IMAGES_DIR)
     db.init_schema()
     app.state.db = db
     s = app.state.settings

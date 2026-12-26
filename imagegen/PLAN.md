@@ -93,7 +93,7 @@ loras = [{ file = "willem-van-aelst.safetensors", strength = 0.8 }]
 ### How an image is stored
 
 - Every image gets its own random key. The image file and its thumbnail are encrypted with that key.
-- That key, the prompt and the settings go in the database, encrypted with the account's key.
+- That key, the prompt and the settings go in `images.db` on the same volume, encrypted with a key of the account (`chat/ENCRYPTION.md`, "Pictures").
 - To open an image you need both halves, then the image key, then the file. AES-256-GCM, as in `chat/coder/vault.py`.
 - **Why a key per image:** switching the lock on or off encrypts everything of an account again in one go. Now only the small keys
   change, not gigabytes of pictures.
@@ -117,7 +117,7 @@ labels `recurring-job.longhorn.io/source: enabled` and `recurring-job.longhorn.i
 
 - a deleted image is really gone, there is no old copy anywhere;
 - a lost volume means lost images. Longhorn still keeps three copies on different machines, so one broken disk is no problem;
-- the prompts are in Dewdrop's database, and that **is** backed up, encrypted with both keys.
+- the prompts are next to the images (`images.db`), so they are not backed up either (Cédric, 2026-12-26). Before that day they were in Dewdrop's database.
 
 ### Who can read what
 

@@ -906,8 +906,8 @@ in place of the chat, with its own address `/images` (Back works). The design an
   both `no-store`. `DELETE /api/images/ID`. A locked session gets **423** on all of these.
 - `GET`/`POST /api/images/model`: as `/api/model` (§19), for the image model. Making an image loads it; opening Images doesn't, so a look costs
   nobody the chat model.
-- **Storage:** table `images` (prompt, settings and the picture's own key, encrypted like a chat) and two files per picture in `IMAGES_DIR`, encrypted with that key
-  (`imagegen/studio/store.py`). Switching the passkey lock encrypts only the rows again; the files stay as they are.
+- **Storage:** `images.db` in `IMAGES_DIR` (prompt, settings and the picture's own key, encrypted; not in the backups, see ENCRYPTION.md "Pictures") and two files per picture in `IMAGES_DIR`, encrypted with that key
+  (`imagegen/studio/store.py`). Switching the passkey lock encrypts only the key of the rows again; `images.db` and the files stay as they are.
 - **What you see:** at the top what the model on the PC does. From **Make** until the end a card with the four steps (sent, image model, drawing with the step number, saved), the
   seconds and **Stop**, and an empty frame per picture. The text stays in the box, also after a reload (sessionStorage) and after a refusal. **Make** works only when the script runs.
   The job goes on while you chat: the link says "making…", then "ready". An error stays on the card until you close it.

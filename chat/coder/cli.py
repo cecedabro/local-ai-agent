@@ -20,7 +20,7 @@ RIGHTS = ("chat", "evidence", "uncensored", "browser", "images", "admin")
 
 
 def _db(settings: Settings) -> DB:
-    db = DB(settings.DATA_DIR, settings.VAULT_KEY)
+    db = DB(settings.DATA_DIR, settings.VAULT_KEY, settings.IMAGES_DIR)
     db.init_schema()
     return db
 

@@ -25,8 +25,16 @@ Switching on (needs Cédric's yes: a new secret, and it changes every stored cha
 
 ## Pictures (chat/SPEC.md §22)
 
-Each picture has its own random key, which encrypts its two files (`imagegen/studio/store.py`). That key and the text it was made from are in the database, encrypted with the
-account key like a chat. New pictures need the passkey lock to be on. They are not in the backups; the rows are.
+Each picture has its own random key, which encrypts its two files (`imagegen/studio/store.py`). That key, the text and the settings are rows in
+`images.db`, next to the pictures: on the volume **without backups**. So a deleted picture leaves no text behind in a new backup. New pictures need the passkey lock to be on.
+
+- **The rows have their own key** (table `image_keys` in `coder.db`, encrypted with the account key). Switching the lock on or off encrypts only that key again, never `images.db`: SQLite can't
+  change two files in one all-or-nothing step, and a power cut in between would lose every picture.
+- Switching the lock on also makes a new key for the pictures after it, because a backup from before can hold the old one.
+- In the backups: the row keys, encrypted. Not in them: texts, settings, file names, how many pictures.
+- **Rows from before 2026-12-26** were in `coder.db`. They move when their owner opens Images, because the server alone can't read them. Backups from before that keep them, encrypted with both keys:
+  the daily ones for 7 days, the off-site ones until somebody deletes them there.
+- `coder.db` put back from an old backup: pictures whose row key is not in it can't be opened any more, and are left out of the list. An older Dewdrop version doesn't see `images.db`.
 
 ## On the way: from the screen to the model and back
 
