@@ -517,14 +517,15 @@ by picking a plan instead of typing a branch.
   out of `jobs.repos`, `jobs.plans` and the page's repo list; `jobs.hidden` lists them, and the card's
   Options show them with a "show" button. The card has a "hide" button next to the repo list.
 
-## 17. Two models, one GPU: `coder` and `uncensored`
+## 17. Several models, one GPU: `coder`, `uncensored` and `image`
 
-The PC holds one model at a time. `coder` is the normal one; Dewdrop's Uncensored profile asks for `uncensored`. The
+The PC holds one model at a time. `coder` is the normal one; Dewdrop's Uncensored profile asks for `uncensored`, its Images page for `image` (§19).
+What follows is written for `uncensored`; `image` goes the same way unless §19 says otherwise. The
 PC's switch service (`pc/model-switch`) polls this service, so nothing connects to the PC for it. Until it has
 polled once since the start, everything works as if this section did not exist, except that `uncensored` is refused.
 
-- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|null, "off": bool, "failed": str, "mb"?: int, "rss"?: int}` →
-  `{"want": "coder"|"uncensored"}`. Every 2 s. No poll for 15 s (120 s during a switch) = the PC is away.
+- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|"image"|null, "off": bool, "failed": str, "models"?: [str], "mb"?: int, "rss"?: int}` →
+  `{"want": "coder"|"uncensored"|"image"}`. `models` = what is set up on the PC; without it only the first two. Every 2 s. No poll for 15 s (120 s during a switch) = the PC is away.
   While a model loads: every second, with `mb` = how much it has read (from disk since the load began, or in memory if
   that is more) and `rss` = how much of the file is in memory (llama-server's `RssFile`).
 - `GET /v1/model` (any gateway key) → `{"model", "state", "stage", "elapsed_s", "expected_s", "detail",
@@ -536,7 +537,8 @@ polled once since the start, everything works as if this section did not exist, 
   `total_mb` is the median of the last 5 loads (20–24 GB, measured; memory alone peaks anywhere from 11 to 19 GB, so it
   is not used for this). `rss` below 60 % of its peak = the file is in (`starting`); that rest goes by the time it took
   before. Null without these numbers, or before the first measured load.
-- `POST /v1/model` (interactive keys, else **403**): start loading `uncensored` → **202**, or **409** when refused.
+  With `?model=image` the same, as seen by somebody who wants that model.
+- `POST /v1/model` (interactive keys, else **403**), `{"model": "uncensored"|"image"}` (default `uncensored`): start loading it → **202**, or **409** when refused.
 - A `/v1` request with `"model": "uncensored"` waits for that model; any other `model` means `coder`. The queue order
   of §11 stays: when the next request needs the other model, the PC switches once nothing runs.
   Refused or failed → **503**, type `model_unavailable`. Batch keys → **403**.
@@ -558,3 +560,19 @@ Judge: `status/tests/test_unit_switch.py`, `pc/model-switch/tests/`.
 - Without `LLAMA_CA_FILE` everything works as before. The PC's side is `pc/tls-front`.
 
 Judge: `status/tests/test_unit_tls.py`, `pc/tls-front/tests/`.
+
+## 19. Images: the third model
+
+`image` is not a chat model but the image engine (stable-diffusion.cpp's `sd-server`, `imagegen/pc/`), which takes llama-server's place on the PC. It answers
+`sd-cpp-local` on `/v1/models`, and has no `/health`.
+
+- Only the clients in `image_clients` (`dewdrop`) may ask for it or use it, else **403**. It goes back to `coder` after 10 minutes without an image.
+- `POST /v1/images`: `{"prompt", "width", "height", "seed", "steps", "model": {"recipe", "files": {part: file}}, "count"?: 1–4, "cfg"?, "sampler"?, "scheduler"?,
+  "loras"?: [{"file", "strength"}]}`, at most 64 kB. Sizes are multiples of 16 from 256 to 2048. File names are below the model folder, never absolute, never with `..`.
+  **Any other field → 400.** The engine can also read files, run scripts and take pictures in; the gateway builds the job itself, so none of that can be reached.
+- It waits in the queue of §11 like a chat, and for its model like §17. Then the answer is a stream of `data:` lines: `{"stage", "pass", "at", "of"}` twice a second,
+  one `{"image": n, "of", "png": base64}` per picture, and `{"done": true}`; or `{"error": text}`.
+- When the caller leaves, the engine is told to stop. At most 15 minutes.
+- The prompt and the engine's own error texts are never stored, logged or shown on the status page. Pictures are made without the prompt in the file.
+
+Judge: `status/tests/test_unit_images.py`.

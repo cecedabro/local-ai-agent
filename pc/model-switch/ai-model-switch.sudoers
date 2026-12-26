@@ -1,2 +1,2 @@
 # /etc/sudoers.d/ai-model-switch (root 0440, check with visudo -cf). The switch service may run its helper, nothing else.
-ai-model ALL=(root) NOPASSWD: /usr/local/sbin/ai-model-swap uncensored, /usr/local/sbin/ai-model-swap coder, /usr/local/sbin/ai-model-swap beat
+ai-model ALL=(root) NOPASSWD: /usr/local/sbin/ai-model-swap uncensored, /usr/local/sbin/ai-model-swap image, /usr/local/sbin/ai-model-swap coder, /usr/local/sbin/ai-model-swap beat

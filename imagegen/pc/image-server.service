@@ -1,0 +1,35 @@
+[Unit]
+Description=Image engine (stable-diffusion.cpp), takes the GPU while somebody makes images
+# Never next to llama-server: starting one stops the other first, and waits until it is gone.
+Conflicts=llama-server.service
+After=llama-server.service
+# Only while chosen (pc/model-switch), and never while the owner or the CV stack holds the GPU.
+ConditionPathExists=/run/ai-model/image
+ConditionPathExists=!/run/ai/paused
+ConditionPathExists=!/var/lib/ai/hold
+
+[Service]
+User=REPLACE_ME
+EnvironmentFile=/etc/llama/image.env
+RuntimeDirectory=image-server
+WorkingDirectory=/run/image-server
+# Behind pc/tls-front, on llama-server's place. No web page, no file viewer, no prompt in the image files, and a finished
+# image leaves the memory after a minute. The log level must stay `info`: `debug` writes prompts.
+ExecStart=/home/REPLACE_ME/src/stable-diffusion.cpp/current/bin/sd-server \
+  --listen-ip 127.0.0.1 --listen-port 8081 --api-key-file /etc/llama/api-key \
+  --model-dir ${MODELS} --lora-model-dir ${MODELS}/loras \
+  --no-media-view --disable-image-metadata --completed-ttl-seconds 60 --max-pending-jobs 2 --log-level info \
+  $ENGINE_ARGS
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=180
+# Prompts are private: no crash dumps on disk, and nothing of this process in the swap file.
+LimitCORE=0
+MemorySwapMax=0
+# It reads models and answers the front door. It can't reach the network, write anywhere but its own /run folder, or get more rights.
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes

@@ -1,0 +1,257 @@
+"""Images (chat/SPEC.md §22): who may, the sealed text, the rules before the engine, and pictures that need both keys. Made-up accounts and
+one-colour pictures only. Human-owned."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import re
+import time
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
+from PIL import Image
+from studio import rules
+
+from coder import cli, images, lock, vault
+from coder.app import create_app
+from fake_images import Engine, png
+from test_vault import KEY, SECRET, on_disk
+
+H = {"X-Coder": "1"}
+PART, CRED, BOX = bytes(range(32)), b"passkey-of-cedric", base64.b64encode(bytes(60)).decode()
+
+
+@pytest.fixture()
+def gw():
+    g = Engine()
+    g.start()
+    yield g
+    g.hold.set()
+    g.stop()
+
+
+@pytest.fixture()
+def app(tmp_path, gw):
+    a = create_app({"DATA_DIR": str(tmp_path / "data"), "IMAGES_DIR": str(tmp_path / "pictures"), "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k",
+                    "STATUS_URL": gw.url, "ADMIN_USER": "cedric", "ADMIN_PASSWORD": "admin-password-123", "SECURE_COOKIES": "0", "VAULT_KEY": KEY,
+                    "DEVICE_GATE": "0", "WEB_ADMIN": "0"})
+    with TestClient(a) as running:
+        a.state.portal = running.portal                                # one event loop for all clients, as in the pod: a job outlives its request
+        a.state.db.set_user_rights("cedric", ["admin", "chat", "images"])
+        yield a
+
+
+def signed_in(app, name="cedric", password="admin-password-123") -> TestClient:
+    c = TestClient(app, headers=H)
+    c.portal = getattr(app.state, "portal", None)
+    assert c.post("/api/login", json={"username": name, "password": password}).status_code == 200
+    return c
+
+
+def lock_it(app, c, name="cedric") -> bytes:
+    """The passkey lock on, and this session unlocked, as /api/lock/on does it."""
+    key = app.state.db.lock_on(name, PART, CRED, BOX, BOX)
+    app.state.keys.put(session(c), name, key)
+    return key
+
+
+def session(c) -> str:
+    return hashlib.sha256(c.cookies["coder_session"].encode()).hexdigest()
+
+
+def seal(app, form: dict, name="cedric", label=images.LABEL) -> str:
+    """What lock.js `parcel` does in the browser."""
+    mine = ec.generate_private_key(ec.SECP256R1())
+    theirs = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), base64.b64decode(app.state.courier.public))
+    box = vault._seal(vault._derive(mine.exchange(ec.ECDH(), theirs), f"{label} to server"), json.dumps(form).encode(), vault._aad(label, name))
+    return base64.b64encode(mine.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint) + box).decode()
+
+
+def make(app, c, name="cedric", **form):
+    return c.post("/api/images", json={"sealed": seal(app, {"prompt": f"{SECRET} bread", **form}, name)})
+
+
+def finished(c) -> dict:
+    for _ in range(200):
+        st = c.get("/api/images/now").json()
+        if not st["running"]:
+            return st
+        time.sleep(0.02)
+    raise AssertionError("still running")
+
+
+@pytest.fixture()
+def me(app):
+    c = signed_in(app)
+    lock_it(app, c)
+    return c
+
+
+def test_make_look_and_delete(app, me, gw, tmp_path):
+    r = make(app, me, style="dutch-masters", count=2, seed=7)
+    assert r.status_code == 202 and SECRET not in r.text
+    st = finished(me)
+    assert st["error"] == "" and len(st["made"]) == 2 and gw.picks == ["image"]
+    assert gw.jobs[0]["prompt"].startswith(f"{SECRET} bread. A 17th-century Dutch") and gw.jobs[0]["count"] == 2
+    got = me.get("/api/images").json()
+    assert [i["settings"]["seed"] for i in got["images"]] == [8, 7] and got["images"][0]["prompt"] == f"{SECRET} bread" and not got["more"]
+    assert "key" not in got["images"][0] and "file" not in got["images"][0]
+    i = st["made"][0]
+    big, small = me.get(f"/api/images/{i}/image"), me.get(f"/api/images/{i}/thumb")
+    assert big.content == png() and big.headers["content-type"] == "image/png" and big.headers["cache-control"] == "no-store"
+    assert max(Image.open(io.BytesIO(small.content)).size) == 512
+    assert me.get(f"/api/images/{i}/other").status_code == 404
+    assert len(list((tmp_path / "pictures").iterdir())) == 4
+    assert me.delete(f"/api/images/{i}").status_code == 200 and me.get(f"/api/images/{i}/image").status_code == 404
+    assert me.delete(f"/api/images/{i}").status_code == 404 and len(list((tmp_path / "pictures").iterdir())) == 2
+
+
+def test_nothing_readable_on_disk_and_both_keys_are_needed(app, me, tmp_path, caplog):
+    make(app, me)
+    i = finished(me)["made"][0]
+    disk = on_disk(tmp_path / "data") + on_disk(tmp_path / "pictures")
+    assert SECRET.encode() not in disk and b"PNG" not in disk and b"WEBP" not in disk and SECRET not in caplog.text
+    app.state.keys.drop("cedric")                                      # locked: the server has VAULT_KEY, not the passkey's part
+    for path in ("/api/images", f"/api/images/{i}/image", f"/api/images/{i}/thumb"):
+        assert me.get(path).status_code == 423, path
+    assert make(app, me).status_code == 423 and me.post("/api/images/model").status_code == 423
+    assert me.get("/images", follow_redirects=False).headers["location"] == "/unlock"
+    assert me.get("/api/images/now").status_code == 200                # says nothing about what was made
+    app.state.keys.put(session(me), "cedric", app.state.db.lock_open("cedric", PART))
+    assert me.get(f"/api/images/{i}/image").content == png()
+
+
+def test_switching_the_lock_keeps_the_pictures(app, me, tmp_path):
+    make(app, me)
+    i = finished(me)["made"][0]
+    before = {p.name: p.read_bytes() for p in (tmp_path / "pictures").iterdir()}
+    db = app.state.db
+    db.lock_off("cedric", PART)
+    app.state.keys.drop("cedric")
+    assert me.get(f"/api/images/{i}/image").content == png()           # still encrypted, with the server's key alone
+    assert make(app, me).status_code == 409                            # but no new ones without the lock
+    assert "passkey lock" in me.get("/images").text and "im-form" not in me.get("/images").text
+    lock_it(app, me)
+    assert me.get(f"/api/images/{i}/image").content == png()
+    assert {p.name: p.read_bytes() for p in (tmp_path / "pictures").iterdir()} == before
+
+
+def test_who_may(app, me, gw):
+    db = app.state.db
+    from argon2 import PasswordHasher
+    db.create_user("brother", PasswordHasher().hash("brother-password-1"), ["chat", "images", "admin"])
+    b = signed_in(app, "brother", "brother-password-1")
+    for call in (b.get("/api/images"), b.get("/api/images/now"), b.get("/api/images/model"), b.post("/api/images/model"), b.post("/api/images/stop"), make(app, b, "brother")):
+        assert call.status_code == 403                                 # OWNER_ONLY, although they have the right
+    assert b.get("/images", follow_redirects=False).headers["location"] == "/" and 'href="/images' not in b.get("/").text
+    assert 'href="/images' in me.get("/").text
+    db.set_user_rights("cedric", ["admin", "chat"])
+    assert me.get("/api/images").status_code == 403                    # an admin does not have it by itself
+    assert TestClient(app, headers=H).get("/api/images").status_code == 401
+    assert gw.picks == [] and gw.jobs == []
+
+
+def test_someone_elses_picture(app, me, monkeypatch):
+    make(app, me)
+    i = finished(me)["made"][0]
+    from argon2 import PasswordHasher
+    app.state.db.create_user("brother", PasswordHasher().hash("brother-password-1"), ["chat", "images"])
+    monkeypatch.setattr(rules, "OWNER_ONLY", False)                    # as it may be later
+    b = signed_in(app, "brother", "brother-password-1")
+    assert b.get("/api/images").json()["images"] == []
+    assert b.get(f"/api/images/{i}/image").status_code == 404 and b.delete(f"/api/images/{i}").status_code == 404
+    assert me.get(f"/api/images/{i}/image").status_code == 200
+
+
+def test_the_rules_come_before_the_engine(app, me, gw):
+    r = make(app, me, prompt="nude child")
+    assert r.status_code == 422 and "under 18" in r.json()["error"]
+    assert make(app, me, prompt=" ").status_code == 422 and make(app, me, size="Huge").status_code == 422
+    assert gw.jobs == [] and gw.picks == [] and me.get("/api/images").json()["images"] == []
+
+
+def test_a_users_own_rule_counts_todays_images(app, me, monkeypatch):
+    monkeypatch.setitem(rules.RULES, "cedric", [rules.max_per_day(1)])
+    assert make(app, me).status_code == 202
+    finished(me)
+    assert "1 images a day" in make(app, me).json()["error"]
+
+
+def test_only_sealed_text_is_taken(app, me, gw):
+    other = seal(app, {"prompt": "x"}, label="browser input")
+    for body in ({"prompt": "bread"}, {"sealed": "x"}, {"sealed": seal(app, {"prompt": "x"}, "brother")}, {"sealed": other}, [], {"sealed": None}):
+        assert me.post("/api/images", json=body).status_code == 400, body
+    assert gw.jobs == []
+
+
+def test_stop_one_at_a_time_and_the_lock_waits(app, me, gw):
+    gw.hold.clear()
+    assert make(app, me).status_code == 202
+    for _ in range(100):
+        st = me.get("/api/images/now").json()
+        if st["at"]:
+            break
+        time.sleep(0.02)
+    assert st["stage"] == "sampling" and st["of"] == 8 and SECRET not in json.dumps(st)
+    assert make(app, me).status_code == 409 and images.is_drawing(app, "cedric")
+    assert me.post("/api/images/stop").status_code == 200
+    assert finished(me)["error"] == "Stopped." and gw.left.wait(5)     # the gateway sees that we left, and stops the engine
+    assert me.get("/api/images").json()["images"] == []
+
+
+def test_a_job_goes_on_after_the_session_locked(app, me, gw):
+    gw.hold.clear()
+    make(app, me)
+    app.state.keys.drop("cedric")
+    gw.hold.set()
+    assert len(finished(me)["made"]) == 1
+
+
+def test_reasons_reach_the_person(app, me, gw):
+    gw.refuse = (503, {"error": {"message": "The PC is off."}})
+    make(app, me)
+    assert finished(me)["error"] == "The PC is off."
+    gw.model = {**gw.model, "state": "blocked", "detail": "An agent job is using the model."}
+    make(app, me)
+    assert finished(me)["error"] == "An agent job is using the model." and len(gw.jobs) == 1
+
+
+def test_looking_does_not_keep_a_session_open():
+    assert all(p.startswith(lock.PASSIVE) for p in ("/api/images/now", "/api/images/model"))
+    assert not "/api/images".startswith(lock.PASSIVE) and not "/api/images/3/image".startswith(lock.PASSIVE)
+
+
+def test_off_without_a_folder_or_a_key(tmp_path, gw):
+    for more in ({"VAULT_KEY": KEY}, {"IMAGES_DIR": str(tmp_path / "p")}):
+        a = create_app({"DATA_DIR": str(tmp_path / f"d{len(more['VAULT_KEY']) if 'VAULT_KEY' in more else 0}"), "GATEWAY_URL": gw.url + "/v1", "ADMIN_USER": "cedric",
+                        "ADMIN_PASSWORD": "admin-password-123", "SECURE_COOKIES": "0", "DEVICE_GATE": "0", **more})
+        with TestClient(a):
+            a.state.db.set_user_rights("cedric", ["images"])
+            c = signed_in(a)
+            assert c.get("/api/images").status_code == 403 and "/images#" not in c.get("/").text
+
+
+def test_deleting_the_account_deletes_the_pictures(app, me, tmp_path, monkeypatch, capsys):
+    make(app, me)
+    finished(me)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("IMAGES_DIR", str(tmp_path / "pictures"))
+    monkeypatch.setenv("VAULT_KEY", KEY)
+    assert cli.main(["user-delete", "cedric", "--yes"]) == 0
+    assert list((tmp_path / "pictures").iterdir()) == []
+    assert app.state.db._connect().execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
+
+
+def test_the_page_has_what_the_script_looks_for(app, me):
+    page = me.get("/images").text
+    js = (Path(__file__).parents[1] / "static" / "js" / "images.js").read_text()
+    wanted = set(re.findall(r'\$\("([\w-]+)"\)', js))
+    assert len(wanted) > 20 and not [i for i in wanted if f'id="{i}"' not in page]
+    assert "Dutch master, painting" in page and "style=" not in page     # the CSP forbids inline styles
+    options = json.loads(re.search(r"data-options='([^']*)'", page)[1].replace("\\u0027", "'"))
+    assert options["models"][0]["id"] == "z-image-turbo"

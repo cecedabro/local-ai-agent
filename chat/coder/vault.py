@@ -117,9 +117,9 @@ class Courier:
             raise VaultError("the key did not arrive in one piece")
         return part
 
-    def open_text(self, text: Any, username: str) -> bytes:
-        """The same parcel with what the user typed in the browser (browse.py), at most 100 kB."""
-        return self._open(text, username, "browser input")
+    def open_text(self, text: Any, username: str, label: str = "browser input") -> bytes:
+        """The same parcel with what the user typed, at most 100 kB: in the browser (browse.py) or for an image (images.py)."""
+        return self._open(text, username, label)
 
     def _open(self, text: Any, username: str, label: str) -> bytes:
         try:

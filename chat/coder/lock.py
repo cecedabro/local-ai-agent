@@ -15,10 +15,10 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
-from . import vault
+from . import images, vault
 
 IDLE = 15 * 60                                  # seconds without use before a session is locked again
-PASSIVE = ("/api/model", "/api/lock", "/api/browser/frame", "/api/browser/now", "/healthz", "/static/", "/manifest.json", "/apple-touch-icon.png")   # not "use"
+PASSIVE = ("/api/model", "/api/lock", "/api/browser/frame", "/api/browser/now", "/api/images/now", "/api/images/model", "/healthz", "/static/", "/manifest.json", "/apple-touch-icon.png")   # not "use"
 
 
 class Keys:
@@ -124,6 +124,8 @@ def install(app: FastAPI, require_session: Callable) -> None:
                     return JSONResponse({"error": "That passkey is not one of this account. Add it to Dewdrop first."}, status_code=400)
             if action in ("on", "off") and any(v.username == username and not v.done for v in app.state.live.values()):
                 return JSONResponse({"error": "An answer is still being written. Try again when it is done."}, status_code=409)
+            if action in ("on", "off") and images.is_drawing(app, username):
+                return JSONResponse({"error": "An image is still being made. Try again when it is done."}, status_code=409)
             if action == "on":
                 key = db.lock_on(username, part, cred, _box(body.get("box")), _box(body.get("recovery")))
                 keys.drop(username)

@@ -44,6 +44,7 @@ Human-owned (the agent may not edit): this file, `chat/tests/test_accept_*.py`,
 | `WAIT_LIMIT` | `120` | Seconds to keep retrying a busy gateway before giving up |
 | `RP_ID` | `localhost` | Passkeys: the site's domain (production: `dewdrop.cedricschippers.dev`) |
 | `ORIGIN` | `http://localhost:8090` | Passkeys: the exact origin the browser shows (production: `https://dewdrop.cedricschippers.dev`) |
+| `IMAGES_DIR` | (empty) | Folder for encrypted pictures (§22). Empty, or no `VAULT_KEY`: no images |
 
 Settings values in tests are strings or numbers; treat `"0"`/`0` as false.
 
@@ -882,3 +883,26 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
 - It does not hide that it is automated and does not go around robot checks. Passkeys on other sites do not work in it.
 
 Judge: `chat/tests/test_browse.py`, the browser panel in `chat/tests/browser/run.mjs`, `browser/tests/test_browser.py`.
+
+## 22. Images
+
+A page, `/images`, that makes pictures with the image engine on the PC (status/SPEC.md §19). The design and its reasons: [imagegen/PLAN.md](../imagegen/PLAN.md).
+
+- **Who:** the right `images`, given by name (`user-rights NAME --add images`); `admin` does not include it. **And** the account of `ADMIN_USER`, as long as
+  `OWNER_ONLY` in `imagegen/studio/rules.py` is on. Everybody else: no menu entry, `/images` goes to `/`, **403** on `/api/images…`. New pictures also need the
+  passkey lock (§20) to be on, else **409**.
+- **What may be made:** `imagegen/studio/rules.py`, asked on the server with the whole text (style included) before every job. A refusal is **422** with the reason.
+  It is not stored. `ALWAYS` (no sexual images of children) has no switch.
+- **What can be chosen:** `imagegen/studio/presets.toml`: models, styles, sizes, limits. Read at the start; a mistake in it stops the start.
+- `POST /api/images` `{"sealed"}`: the form as JSON `{prompt, model?, style?, size?, count?, seed?, steps?, cfg?}`, encrypted in the browser to the server's key (`parcel`,
+  label `image prompt`), because Cloudflare is in between. **202**; the job then runs on its own, also when the page closes. One at a time per account (**409**).
+  **400** `resend`: sealed for an older key; the page asks for the new one and sends again.
+- `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error}`, never the text. `POST /api/images/stop` stops it, on the PC too.
+- `GET /api/images?before=ID` → `{images: [{id, prompt, settings, created}], more}`, 60 at a time, newest first. `GET /api/images/ID/image` (PNG) and `/thumb` (WebP, 512 px),
+  both `no-store`. `DELETE /api/images/ID`. A locked session gets **423** on all of these.
+- `GET`/`POST /api/images/model`: as `/api/model` (§19), for the image model. The menu entry (`/images#load`) loads it, like choosing Uncensored; just opening the page doesn't.
+- **Storage:** table `images` (prompt, settings and the picture's own key, encrypted like a chat) and two files per picture in `IMAGES_DIR`, encrypted with that key
+  (`imagegen/studio/store.py`). Switching the passkey lock encrypts only the rows again; the files stay as they are.
+- Asking how far a job or the model is does not count as use (§20): the session still locks after 15 minutes.
+
+Judge: `chat/tests/test_images.py`, `imagegen/tests/`, the images part of `chat/tests/browser/run.mjs`.

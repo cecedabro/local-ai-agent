@@ -1,14 +1,17 @@
-# Model switch: `coder` / `uncensored`
+# Model switch: `coder` / `uncensored` / `image`
 
-Lets Dewdrop's Uncensored profile load another model in llama-server (status/SPEC.md §17, chat/SPEC.md §19).
+Lets Dewdrop's Uncensored profile load another model in llama-server (status/SPEC.md §17, chat/SPEC.md §19), and its Images page put the image engine in
+llama-server's place (status/SPEC.md §19). The engine itself: [imagegen/pc](../../imagegen/pc/README.md).
 
 ```
 Dewdrop ─► gateway (status service) ◄─ poll every 2 s ─ agent.py (user ai-model, WSL)
-                                                          └ sudo -n ai-model-swap uncensored|coder|beat ─► llama-server
+                                                          └ sudo -n ai-model-swap uncensored|image|coder|beat ─► llama-server or image-server
 ```
 
 - Only outgoing calls from the PC: no open port, no firewall or portproxy change.
 - The choice is a file in `/run`, so a reboot always starts with `coder`. `ai off` and the CV stack win over it.
+- llama-server and image-server never run together: systemd stops one before it starts the other (`Conflicts=`).
+- A model without its file in `/etc/llama` (`uncensored.env`, `image.env`) is reported as not set up.
 - A model that fails to start (or isn't ready after 5 minutes) is replaced by `coder` again.
 
 ## Install (in WSL, as root, from the repo)

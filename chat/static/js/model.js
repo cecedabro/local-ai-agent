@@ -1,4 +1,8 @@
-// The Uncensored profile's loading bar (chat/SPEC.md §19). ES module; the texts and the maths have no DOM, for the tests.
+// The loading bar of the Uncensored profile and of Images (chat/SPEC.md §19, §22). ES module; the texts and the maths have no DOM, for the tests.
+
+/** Which model a page waits for: its name in the gateway, where to ask, and the words. */
+export const UNCENSORED = { model: "uncensored", url: "/api/model", name: "uncensored model", idle: "The uncensored model is not loaded. Your next message here loads it." };
+export const IMAGES = { model: "image", url: "/api/images/model", name: "image model", idle: "The image model is not loaded. Making an image loads it." };
 
 const real = (st) => typeof st.progress === "number";
 
@@ -47,29 +51,30 @@ export function secondsLeft(st) {
 }
 
 /** What is happening, or "" when there is nothing to show. */
-export function label(st) {
-  const un = st.model === "uncensored";
-  if (st.state === "ready") return un ? "" : "The uncensored model is not loaded. Your next message here loads it.";
+export function label(st, about = UNCENSORED) {
+  const mine = st.model === about.model;
+  if (st.state === "ready") return mine ? "" : about.idle;
   if (st.state === "waiting") return "Waiting for the current answer to finish…";
   if (st.state === "switching") {
-    if (!un) return "The normal model is coming back…";
-    if (st.stage === "stopping") return "Stopping the normal model…";
+    if (!mine) return st.model === "coder" ? "The normal model is coming back…" : "Another model is being loaded…";
+    if (st.stage === "stopping") return "Stopping the other model…";
     if (st.stage === "starting") return "Model loaded, starting it up…";
-    return "Loading the uncensored model…";
+    return `Loading the ${about.name}…`;
   }
-  return st.detail || "The uncensored model is not available right now.";
+  return st.detail || `The ${about.name} is not available right now.`;
 }
 
 const gb = (mb) => (mb / 1024).toFixed(1);
 /** The numbers behind it: they change all the time, so a screen reader doesn't get them (the bar has the same value). */
-export function numbers(st, pct, mb, left) {
-  if (st.state !== "switching" || st.model !== "uncensored") return "";
+export function numbers(st, pct, mb, left, about = UNCENSORED) {
+  if (st.state !== "switching" || st.model !== about.model) return "";
   const out = [`${pct.toFixed(1)}%`];
   if (st.stage !== "starting" && mb >= 100) out.push(st.total_mb ? `${gb(mb)} of ${gb(st.total_mb)} GB` : `${gb(mb)} GB`);
   if (st.stage === "loading") out.push(left >= 1 ? `about ${Math.round(left)} s left` : "almost there");
   return out.join(" · ");
 }
 
+let what = UNCENSORED;
 let timer = null, on = false, busy = false, run = 0;
 let last = null, frame = 0, before = 0, wrote = 0, pct = null, mb = null, left = null, leftAt = 0;
 
@@ -81,7 +86,7 @@ function show(p, m, all) {
   bar.firstElementChild.style.width = `${p.toFixed(2)}%`;
   if (!all) return;
   bar.setAttribute("aria-valuenow", String(Math.round(p)));
-  el("model-load-num").textContent = numbers(last, p, m, left ?? 0);
+  el("model-load-num").textContent = numbers(last, p, m, left ?? 0, what);
 }
 
 /** One picture of the moving bar; the numbers ten times a second. */
@@ -100,10 +105,10 @@ function draw(st) {
   if (!box) return;
   const was = last;
   last = st;
-  const bar = box.querySelector(".bar"), text = label(st);
+  const bar = box.querySelector(".bar"), text = label(st, what);
   const moving = st.state === "switching" || st.state === "waiting";
   if (!moving) {
-    if (st.state === "ready" && st.model === "uncensored" && frame && was?.state === "switching") {      // done: fill up, then go
+    if (st.state === "ready" && st.model === what.model && frame && was?.state === "switching") {      // done: fill up, then go
       still();
       last = was;                                                    // the texts stay while it fills
       bar.classList.add("full");
@@ -135,7 +140,7 @@ async function poll(pick) {
   const mine = ++run;
   let next = 15000;
   try {
-    const res = await fetch("/api/model", { method: pick ? "POST" : "GET", headers: { "X-Coder": "1" } });
+    const res = await fetch(what.url, { method: pick ? "POST" : "GET", headers: { "X-Coder": "1" } });
     if (!on || mine !== run) return;             // another profile, or a newer question, meanwhile
     if (res.ok) {
       const st = await res.json();
@@ -148,8 +153,9 @@ async function poll(pick) {
   if (on && mine === run) timer = setTimeout(() => poll(false), document.hidden ? 15000 : next);
 }
 
-/** Follow the model while the Uncensored profile is open (looking never loads it). */
-export function watchModel(want) {
+/** Follow the model while the Uncensored profile or the Images page is open (looking never loads it). */
+export function watchModel(want, about = UNCENSORED) {
+  what = about;
   if (want === on) return;
   on = want;
   busy = false;

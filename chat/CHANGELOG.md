@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Images** (SPEC §22): make pictures on the PC, with styles after the old Dutch masters. They open only with your passkey and the server's key together, and are
+  not backed up. One fixed rule: no sexual images of children. Needs the right `images`, and for now works only for the owner. See [`imagegen/`](../imagegen/README.md).
 - The loading bar of Uncensored moves smoothly, with one decimal, at the speed of the real load. Uncensored now stays loaded for an hour without use.
 - Chats keep more: pages, search results and thoughts of an answer no longer count as length of the chat, so it is compressed much later; then
   60 % of it stays word for word (was: 4 messages), and the summary of the rest is more complete.

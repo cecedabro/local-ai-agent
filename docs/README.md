@@ -16,7 +16,7 @@
 | [local-ai-setup-talk.html](local-ai-setup-talk.html) | The earlier presentation on the local agent setup and the theory behind it |
 
 The homelab assistant and the shared tools are described next to their code: [assistant/README.md](../assistant/README.md) and
-[tools/README.md](../tools/README.md). What changed and when: the change logs of [Dewdrop](../chat/CHANGELOG.md), the
+[tools/README.md](../tools/README.md). Image generation, being built: [imagegen/README.md](../imagegen/README.md). What changed and when: the change logs of [Dewdrop](../chat/CHANGELOG.md), the
 [assistant](../assistant/CHANGELOG.md) and the [shared tools](../tools/CHANGELOG.md).
 
 Specs (the contracts the tests check) live with the code: `chat/SPEC.md`, `status/SPEC.md`. Rules for coding agents:

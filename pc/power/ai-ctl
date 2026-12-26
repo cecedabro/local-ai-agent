@@ -91,6 +91,7 @@ cmd_off() {
   touch "$FLAGS/paused"                             # agent jobs see "paused" and wait
   step "Stopping coder"
   systemctl stop llama-server
+  systemctl stop image-server 2>/dev/null || true   # imagegen/pc: takes coder's place while somebody makes images
   if [[ $(gate_state) == down ]]; then
     if [[ -e "$FLAGS/gpu-gate" ]]; then step "Stopping the CV stack (gatekeeper not answering)"; "$SWAP" out >/dev/null; fi
   elif [[ $(gate_state) != idle ]]; then
@@ -181,9 +182,10 @@ cmd_logs() {
   local unit n="${2:-50}"
   case "${1:-coder}" in
     coder) unit=llama-server ;;
+    image) unit=image-server ;;
     gate)  unit=cv-gpu-gate ;;
     cv)    cmd_cv logs "$n"; return ;;
-    *) fail "unknown: ai logs ${1}. Try: ai logs coder|cv|gate [lines]" ;;
+    *) fail "unknown: ai logs ${1}. Try: ai logs coder|image|cv|gate [lines]" ;;
   esac
   [[ "$n" =~ ^[0-9]+$ ]] || fail "lines must be a number: $n"
   journalctl -u "$unit" -n "$n" --no-pager -o short-iso
@@ -199,6 +201,8 @@ cmd_status() {
     row coder "${D}●${N} off"
   elif [[ -e "$FLAGS/gpu-gate" || ( "$gst" != idle && "$gst" != down ) ]]; then
     row coder "${D}●${N} stopped while the GPU runs the CV stack"
+  elif systemctl is-active --quiet image-server; then
+    row coder "${D}●${N} stopped while somebody makes images (comes back by itself)"
   elif systemctl is-active --quiet llama-server; then
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$CODER_URL/health" 2>/dev/null || true)
     if [[ "$code" == 200 ]]; then row coder "${G}●${N} ready"; else row coder "${Y}●${N} running, model loading"; fi
@@ -244,7 +248,7 @@ ${B}CV stack${N}
   ai cv deploy <branch>   Mac only: put an AI-Engineers branch on the PC and rebuild it
 
 ${B}Logs${N}
-  ai logs coder|cv|gate [n]   last n lines of that log (default 50)
+  ai logs coder|image|cv|gate [n]   last n lines of that log (default 50)
 
 ${D}Don't switch to the CV stack while an agent loop runs: it stops the model the loop uses.
 On the PC: the Start menu and desktop have "AI off" and "AI on" shortcuts.${N}

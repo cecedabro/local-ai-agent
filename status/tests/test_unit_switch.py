@@ -178,7 +178,7 @@ class SwitchTest(GatewayBase):
         self.assertEqual(self.pick(LOOP)[0], 403)
         self.assertEqual(self.pick("nope")[0], 401)
         self.assertEqual(self.req("POST", "/api/model/agent", {}, token=KEY)[0], 401)
-        self.assertEqual(app.ModelSwitch.IDLE, 3600)
+        self.assertEqual(app.SPECIAL["uncensored"]["idle"], 3600)
 
     # four real loads on 25 December 2026: (MB read from disk, MB in memory) every 3 seconds
     LOADS = [

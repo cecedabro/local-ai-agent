@@ -8,8 +8,10 @@ COPY chat/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY chat/coder ./coder
 COPY tools/webtools ./webtools
+# Images: the rules, the models and styles, and the encrypted files (imagegen/PLAN.md)
+COPY imagegen/studio ./studio
 COPY chat/static ./static
-RUN useradd --uid 10001 --no-create-home coder && mkdir /data && chown 10001 /data
+RUN useradd --uid 10001 --no-create-home coder && mkdir /data /images && chown 10001 /data /images
 USER 10001
 ENV DATA_DIR=/data PYTHONUNBUFFERED=1
 EXPOSE 8080
