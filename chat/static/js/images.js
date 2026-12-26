@@ -156,8 +156,17 @@ function make() {
     $("im-none").hidden = shown.length > 0 || running;
   }
 
+  /** The question before deleting, in the place of the buttons: a phone's browser can hide or block its own pop-up. */
+  const ask = (on) => {
+    $("im-does").hidden = on;
+    $("im-sure").hidden = !on;
+    $("im-sure-text").textContent = on ? "Delete this image? There is no backup: it is gone for good." : "";
+    $("im-gone").disabled = false;
+    if (on) { $("im-keep").focus({ preventScroll: true }); $("im-sure").scrollIntoView({ block: "nearest" }); }
+  };
   function view(image) {
     open = image;
+    ask(false);
     const url = `/api/images/${image.id}/image`;
     $("im-big").src = url;
     $("im-big").alt = image.prompt.slice(0, 200);
@@ -309,16 +318,21 @@ function make() {
     say("The seed is filled in too: empty it for a new variation.");
     $("im-prompt").focus();
   });
-  $("im-delete").addEventListener("click", async () => {
-    if (!open || !confirm("Delete this image? There is no backup: it is gone for good.")) return;
+  $("im-delete").addEventListener("click", () => ask(true));
+  $("im-keep").addEventListener("click", () => { ask(false); $("im-delete").focus({ preventScroll: true }); });
+  $("im-gone").addEventListener("click", async () => {
+    if (!open) return;
     const id = open.id;
+    $("im-gone").disabled = true;
     try {
       await api(`/api/images/${id}`, { method: "DELETE" });
       gone.add(id);
       shown = shown.filter((x) => x.id !== id);
       draw();
-    } catch (e) { say(e.message, true); }
-    close();
+      if (open?.id === id) close();
+    } catch (e) {                                                      // still there: say so where you are looking
+      if (open?.id === id) { $("im-sure-text").textContent = `Not deleted: ${e.message}`; $("im-gone").disabled = false; } else say(e.message, true);
+    }
   });
 
   function opened() {
