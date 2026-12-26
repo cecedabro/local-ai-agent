@@ -599,7 +599,7 @@ async function main() {
     await go("/login");
     await waitFor(() => ev(`!document.getElementById('passkey-signin').hidden`), 5000, "the passkey button");
     await ev(`document.getElementById('passkey-signin').click()`);
-    await waitFor(() => ev(`location.pathname==='/'`), 10000, "being signed in");
+    await waitFor(() => ev(`location.pathname==='/'&&document.readyState==='complete'`), 10000, "being signed in");      // complete: tunnel.js has run, as for every script of the page
     const me = await ev(`fetch('/api/me').then(r=>r.json())`);
     if (me.username !== "cedric") throw new Error("signed in as " + JSON.stringify(me));
   });
