@@ -7,7 +7,7 @@
 //   round 5: MeSH chips in the trail, study-type badges, the Dutch guideline sources and #add-defaults
 //   round 6: files in and out: attach (chip with tokens, a refused file), a file the model made, "Download as" (§16)
 //   round 15: the tidy-up: no fixed badge, menu tick, context bar, phone sizes, folded sources, sign out in settings
-//   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion
+//   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion; the glitch cleans up
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
 //   images: make, look, use again, the rule, delete, phone width; the text leaves the browser sealed (§22)
@@ -516,6 +516,24 @@ async function main() {
       const c = await ev(lit); await sleep(500);
       if (!(c > 0) || c !== (await ev(lit))) throw new Error("the code moves although the device asks for less motion");
       await ev(`mx(false)`);
+    } finally { await cmd("Emulation.setEmulatedMedia", { features: [] }); }
+  });
+
+  await check("glitch: it does the change, cleans up after itself, and is skipped with less motion (SPEC §19)", async () => {
+    await go("/");
+    await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
+    await ev(`import('/static/js/matrix.js').then(m=>{window.gl=m.glitch;window.did=0})`);
+    const bars = `document.querySelectorAll('.glitch-bars').length`, busy = `document.documentElement.classList.contains('glitch')`;
+    await ev(`gl(()=>{did++})`);
+    await waitFor(() => ev(`did===1&&${bars}===1&&${busy}`), 3000, "the glitch");
+    if (!(await ev(`document.getAnimations().some(a=>a.animationName==='gl-old')`))) throw new Error("the old page does not tear");
+    await waitFor(() => ev(`${bars}===0&&!${busy}`), 3000, "the end of the glitch");
+    await ev(`(gl(()=>{did++}),gl(()=>{did++}))`);                                      // twice at once: both changes, one glitch
+    await waitFor(() => ev(`did===3&&${bars}===1`), 3000, "both changes");
+    await waitFor(() => ev(`${bars}===0&&!${busy}`), 3000, "the end of the second glitch");
+    await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    try {
+      if (!(await ev(`(gl(()=>{did++}),did===4&&${bars}===0&&!${busy})`))) throw new Error("it glitches although the device asks for less motion");
     } finally { await cmd("Emulation.setEmulatedMedia", { features: [] }); }
   });
 
