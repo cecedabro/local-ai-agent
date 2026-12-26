@@ -20,3 +20,10 @@ while read -r sum size name url; do
   fi
   echo "ok ${name}"
 done < "${LIST}"
+
+# A running engine knows only the files that were there when it started: let it look again. The key goes in over stdin, so no process list shows it.
+if [[ -r /etc/llama/api-key ]] && systemctl is-active --quiet image-server; then
+  printf 'Authorization: Bearer %s\n' "$(head -n1 /etc/llama/api-key)" |
+    curl -fsS -m 30 -o /dev/null -X POST -H @- http://127.0.0.1:8081/sdcpp/v1/models/refresh && echo "the engine knows the new files" ||
+    echo "restart image-server so it finds the new files" >&2
+fi

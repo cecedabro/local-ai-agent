@@ -14,7 +14,20 @@ PC that does the drawing. No ComfyUI, no downloaded chat interface.
 | switch from `coder` to images | 1 s (the model loads with the first image) |
 | back to `coder` | 10 s, over a minute when its file is no longer in memory |
 
-Still to do: compare FLUX 3 Klein and Krea 2 (both have a licence that Cédric has to accept first) and the automatic check of finished
+**Models** (choose one next to the style; each is a few lines in [`studio/presets.toml`](studio/presets.toml), all three Apache 2.0):
+
+| Model | Steps | 1024 × 1024, once loaded | 1536 × 1536 | Seen in our two test still lifes |
+|---|---|---|---|---|
+| Z-Image Turbo (default) | 8 | 8 s | 22 s | sharp and realistic, like a photo |
+| FLUX.2 Klein 4B | 4 | 4 s | 30 s, loading included | close to Turbo; bread a bit too shiny |
+| Z-Image, full | 25 | 28 s | 93 s | softest and darkest, the most like a painting |
+
+Another model than last time loads first: 5 to 10 s more.
+
+**A new model:** a line in [`pc/models.txt`](pc/models.txt), `pc/fetch-models.sh` on the PC (it also tells the running engine to look again), a few lines
+in `studio/presets.toml`, `make image-test`. The fixed rule in `rules.py` is asked before every job, whichever model is chosen.
+
+Still to do: FLUX 3 Klein and Krea 2 (both have a licence that Cédric has to accept first) and the automatic check of finished
 images. See PLAN.md §6.
 
 | Read this | To learn |
@@ -32,7 +45,7 @@ your browser ─► Dewdrop ─► gateway (status service) ═► PC: image eng
 ```
 
 - **Engine:** stable-diffusion.cpp. It is to pictures what llama.cpp is to text: one program, built from source, no Python.
-- **First model:** Z-Image Turbo (Apache 2.0: free for everything). A new one is a few lines in [`studio/presets.toml`](studio/presets.toml).
+- **Models:** Z-Image Turbo, FLUX.2 Klein 4B and the full Z-Image, all free for everything.
 - **Switch:** `image` becomes a third choice next to `coder` and `uncensored`.
 - **Rules:** one small file, `rules.py`. No sexual images of children, for anybody, always. Only Cédric can use it for now. See PLAN.md §5.
 - **No backups** of the images.

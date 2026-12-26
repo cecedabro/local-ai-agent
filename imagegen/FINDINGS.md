@@ -1,7 +1,8 @@
 # Findings
 
 Looked up and measured on 2026-12-26. "Measured here" = read from our own machines. "Published" = somebody else's test, with the
-source at the bottom. "Estimate" = calculated, not tested. **No image has been made on our PC yet.**
+source at the bottom. "Estimate" = calculated, not tested. What we measured on our own PC
+since then is in [README.md](README.md).
 
 ## 1. The hardware
 
