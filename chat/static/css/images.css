@@ -11,7 +11,7 @@
 .im-form select option{color:var(--ink);background:var(--menu)}
 .im-form :is(textarea,select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .im-form small{font-weight:400}
-.im-sizes{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.im-sizes{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .im-sizes legend{margin-bottom:6px}
 .im-sizes label{display:grid;justify-items:center;gap:3px;padding:8px 2px;font-size:11.5px;border:1px solid var(--stroke);border-radius:12px;background:var(--chip);cursor:pointer}
 .im-sizes input{position:absolute;opacity:0;pointer-events:none}

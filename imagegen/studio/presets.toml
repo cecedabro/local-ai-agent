@@ -11,6 +11,7 @@ max_steps = 50
 "Landscape" = [1152, 896]
 "Tall" = [768, 1344]
 "Wide" = [1344, 768]
+"Large" = [1536, 1536]        # the most that fits: 11.7 of 12 GB, 22 s
 
 # ---------------------------------------------------------------- models. The first one is the default.
 # files: below the model folder on the PC. recipe: how stable-diffusion.cpp has to run it. cfg 1.0 = off, what these fast models need.
@@ -26,6 +27,7 @@ diffusion_model = "diffusion_models/z_image_turbo_int8_convrot.safetensors"
 llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
 vae = "vae/flux1-ae.safetensors"
 
+# Don't name a camera or a lens in a style: the model then draws one on the table (tried 2026-12-26).
 # ---------------------------------------------------------------- styles. {prompt} is what you typed; the rest is added around it.
 # Optional: loras = [{ file = "name.safetensors", strength = 0.8 }]   (files in loras/ on the PC, made for `model`)
 #           model = "z-image-turbo"                                   (the style works only with this model)
@@ -42,9 +44,9 @@ craquelure. Every texture is painted with care: glass, pewter, linen, crumbs, dr
 
 [styles.dutch-masters-photo]
 label = "Dutch master, photo"
-text = """{prompt}. A realistic food photograph lit like a 17th-century Dutch still life. One soft window light from the left, deep shadows, \
-a dark background, rich muted colours. Medium format camera, 80 mm lens, sharp focus on the food, natural texture, fresh and edible, no text."""
+text = """{prompt}. A realistic food photograph lit like a 17th-century Dutch still life. One soft light from the left, deep shadows, \
+a dark background, rich muted colours. Sharp focus on the food, natural texture, fresh and edible, no text."""
 
 [styles.photo]
 label = "Food photo, daylight"
-text = """{prompt}. A realistic food photograph in soft daylight, 50 mm lens, shallow depth of field, natural colours, fresh and edible, no text."""
+text = """{prompt}. A realistic food photograph in soft daylight, shallow depth of field, natural colours, fresh and edible, no text."""
