@@ -1,8 +1,9 @@
 // The loading bar of the Uncensored profile and of Images (chat/SPEC.md §19, §22). ES module; the texts and the maths have no DOM, for the tests.
 
-/** Which model a page waits for: its name in the gateway, where to ask, and the words. */
-export const UNCENSORED = { model: "uncensored", url: "/api/model", name: "uncensored model", idle: "The uncensored model is not loaded. Your next message here loads it." };
-export const IMAGES = { model: "image", url: "/api/images/model", name: "image model", idle: "The image model is not loaded. Making an image loads it." };
+/** Which model a view waits for: its name in the gateway, where to ask, the words, and the id of the loading bar. Without a bar, `heard` gets every
+ * answer and draws it itself. */
+export const UNCENSORED = { model: "uncensored", url: "/api/model", box: "model-load", name: "uncensored model", idle: "The uncensored model is not loaded. Your next message here loads it." };
+export const IMAGES = { model: "image", url: "/api/images/model", name: "image model", idle: "The image model is not loaded. Making an image loads it.", box: "", heard: null };
 
 const real = (st) => typeof st.progress === "number";
 
@@ -101,7 +102,8 @@ function move() {
 function still() { cancelAnimationFrame(frame); frame = 0; pct = mb = left = null; }
 
 function draw(st) {
-  const box = el("model-load");
+  what.heard?.(st);
+  const box = el(what.box);
   if (!box) return;
   const was = last;
   last = st;
@@ -153,15 +155,22 @@ async function poll(pick) {
   if (on && mine === run) timer = setTimeout(() => poll(false), document.hidden ? 15000 : next);
 }
 
-/** Follow the model while the Uncensored profile or the Images page is open (looking never loads it). */
+/** Follow the model while the Uncensored profile or Images is open (looking never loads it). */
 export function watchModel(want, about = UNCENSORED) {
+  if (on && (!want || about !== what)) {                       // stop, or go on with the other one
+    on = false;
+    run++;
+    clearTimeout(timer);
+    still();
+    last = null;
+    const box = el(what.box);
+    if (box) box.hidden = true;
+  }
+  if (!want || on) return;
   what = about;
-  if (want === on) return;
-  on = want;
+  on = true;
   busy = false;
-  clearTimeout(timer);
-  if (on) poll(false);
-  else { run++; still(); last = null; const box = el("model-load"); if (box) box.hidden = true; }
+  poll(false);
 }
 
 /** The person picked the profile, or sent a message there: load the model now. */

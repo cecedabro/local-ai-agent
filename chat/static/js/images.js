@@ -1,10 +1,12 @@
-// The Images page (chat/SPEC.md §22). ES module. Human-owned. The text goes encrypted to Dewdrop's server (parcel), so Cloudflare in between can't
-// read it. A job goes on when this page closes: the page only asks how far it is.
-import { lockInfo, parcel, watchLock } from "./lock.js";
-import { IMAGES, pickModel, watchModel } from "./model.js";
+// Images in the app (chat/SPEC.md §22). ES module. Human-owned. app.js starts it; the chat stays where it is while Images is open. The text goes encrypted
+// to Dewdrop's server (parcel), so Cloudflare in between can't read it. A job goes on when the page closes: the page only asks how far it is.
+import { lockInfo, parcel } from "./lock.js";
+import { IMAGES, label, percent, pickModel, watchModel } from "./model.js";
 
 const $ = (id) => document.getElementById(id);
 const JSON_HEAD = { "Content-Type": "application/json", "X-Coder": "1" };
+const DRAFT = "dewdrop-image-draft";            // sessionStorage: gone when the tab closes
+const CHOICE = "dewdrop-image-form", CHOSEN = ["im-style", "im-model", "im-size", "im-count"];      // localStorage: the last style, model, shape and number
 
 /** The form as the server wants it: only what is filled in. */
 export function form(v) {
@@ -12,11 +14,31 @@ export function form(v) {
   for (const k of ["steps", "cfg", "seed"]) if (String(v[k]).trim() !== "") out[k] = Number(v[k]);
   return out;
 }
-const STAGES = { waiting: "Waiting for the image model…", queued: "Starting…", generating: "Starting…", sampling: "Drawing…", encoding: "Finishing…", saving: "Encrypting and saving…" };
-/** {text, pct} for the bar under the button. pct null: no number to show. */
-export function progress(st) {
-  const known = st.stage === "sampling" && st.of > 0;
-  return { text: (STAGES[st.stage] || "Working…") + (known ? ` step ${st.at} of ${st.of}` : ""), pct: known ? Math.min(100, (100 * st.at) / st.of) : null };
+
+const STAGES = {
+  loading: [1, "Loading the image model into the graphics card…", 8], preparing: [2, "Reading your text…", 12], sampling: [2, "Drawing…", 15],
+  vae_decode: [2, "Turning it into a picture…", 90], encoding: [2, "Finishing the picture…", 94], saving: [3, "Encrypting and saving…", 97],
+};
+/** What happens now: which of the four steps (sent, model, drawing, saved), the words, and how far in all (null: nobody knows). `model` is the
+ * last answer about the model on the PC. */
+export function progress(st, model) {
+  if (!STAGES[st.stage]) {                      // not with the engine yet
+    const ready = model?.model === "image" && model.state === "ready";
+    return { step: 1, text: (!ready && model && ["switching", "waiting"].includes(model.state) && label(model, IMAGES)) || "Waiting for the PC to start…", pct: null };
+  }
+  let [step, text, pct] = STAGES[st.stage];
+  if (st.stage === "sampling" && st.of > 0) {
+    text = `Drawing: step ${Math.min(st.at, st.of)} of ${st.of}`;
+    pct = 15 + 73 * Math.min(1, st.at / st.of);
+  }
+  return { step, text, pct };
+}
+/** The model on the PC in a few words, for the top of the page: [kind, text]. */
+export function pill(m) {
+  if (m.state === "ready") return m.model === "image" ? ["ok", "Image model ready"] : ["idle", "Image model sleeps · Make wakes it"];
+  if (m.state === "switching") return ["busy", m.model !== "image" ? "Chat model is coming back…" : typeof m.progress === "number" ? `Loading image model ${Math.round(percent(m))}%` : "Switching to the image model…"];
+  if (m.state === "waiting") return ["busy", "Waiting for a chat answer…"];
+  return ["bad", m.detail || "The PC can't be reached"];
 }
 /** One line about an image. */
 export function facts(image, options) {
@@ -33,11 +55,50 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function page() {
-  const options = JSON.parse(document.body.dataset.options);
-  let shown = [], open = null, timer = 0, running = false, had = 0;
+/** Wire Images. `opened` and `closed` tell app.js to put the chat's colours and model bar away, and back. Returns {isOpen, open, close}, or null without it. */
+export function setupImages({ opened, closed }) {
+  const link = $("open-images");
+  if (!link) return null;
+  const body = document.body, isOpen = () => body.dataset.view === "images";
+  const studio = $("im-form") ? make() : { opened() {}, closed() {} };
+  const show = (on) => {
+    if (on === isOpen()) return;
+    if (on) body.dataset.view = "images"; else delete body.dataset.view;
+    link.toggleAttribute("aria-current", on);
+    if (on) opened();
+    watchModel(on, IMAGES);
+    if (on) studio.opened(); else { studio.closed(); closed(); }
+  };
+  const go = (on) => { if (on !== isOpen()) { history.pushState(null, "", on ? "/images" : "/"); show(on); } };
+  IMAGES.heard = (m) => {
+    studio.model = m;
+    const [kind, text] = pill(m), p = $("im-pill");
+    p.dataset.is = kind;
+    if (p.textContent !== text) p.textContent = text;
+    p.title = text;
+  };
+  link.addEventListener("click", (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;            // a new tab, as with any link
+    e.preventDefault();
+    go(true);
+  });
+  addEventListener("popstate", () => show(location.pathname === "/images"));
+  if (isOpen()) { delete body.dataset.view; show(true); }        // the address was /images
+  return { isOpen, open: () => go(true), close: () => go(false) };
+}
+
+/** Everything inside the page. */
+function make() {
+  const options = JSON.parse($("images").dataset.options);
+  const me = { model: null, opened, closed };
+  const gone = new Set();                                               // deleted here: a list that was on its way can't bring them back
+  let shown = [], loaded = false, open = null;
+  let timer = 0, tick = 0, round = 0, running = false, had = 0, count = 1, far = 0, began = 0, sending = false;
+  const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const visible = () => document.body.dataset.view === "images";
   const say = (text, bad = false) => { $("im-msg").textContent = text || ""; $("im-msg").classList.toggle("bad", bad); };
 
+  // ---------------------------------------------------------------- the form
   /** Steps and cfg go to what the model needs, the style shows the text it adds. */
   const modelChosen = () => {
     const m = options.models.find((x) => x.id === $("im-model").value);
@@ -47,30 +108,52 @@ function page() {
   };
   const styleChosen = () => {
     const s = options.styles.find((x) => x.id === $("im-style").value), added = s.text.replace("{prompt}", "").replace(/^[.,\s]+/, "").trim();
-    $("im-style-text").textContent = added ? `Adds: ${added}` : "";
+    $("im-style-text").textContent = added ? `This style adds: ${added}` : "This style adds nothing to your text.";
     $("im-model").disabled = !!s.model;
     if (s.model && s.model !== $("im-model").value) { $("im-model").value = s.model; modelChosen(); }
   };
+  const more = (on) => { $("im-more").hidden = !on; $("im-all").setAttribute("aria-expanded", String(on)); };
+  const grow = () => { const t = $("im-prompt"); t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight + 2, innerHeight * 0.3)}px`; };
+  const keep = () => { try { sessionStorage.setItem(DRAFT, $("im-prompt").value); } catch { /* private mode */ } };
 
-  const tile = (image) => {
+  const has = (id, v) => [...$(id).options].some((o) => o.value === v);
+  const remember = () => { try { localStorage.setItem(CHOICE, JSON.stringify(CHOSEN.map((id) => $(id).value))); } catch { /* private mode */ } };
+  const recall = () => { try { (JSON.parse(localStorage.getItem(CHOICE)) || []).forEach((v, i) => { if (has(CHOSEN[i], v)) $(CHOSEN[i]).value = v; }); } catch { /* private mode */ } };
+
+  // ---------------------------------------------------------------- the pictures
+  const tile = (image, fresh) => {
     const b = document.createElement("button"), img = document.createElement("img");
     b.type = "button";
+    b.className = fresh ? "fresh" : "";
     img.loading = "lazy";
     img.alt = image.prompt.slice(0, 200);
+    img.addEventListener("load", () => b.classList.add("in"));
     img.src = `/api/images/${image.id}/thumb`;
     b.append(img);
     b.addEventListener("click", () => view(image));
     return b;
   };
+  const empty = () => { const d = document.createElement("div"); d.className = "making"; return d; };
+  /** Only what changed: pictures that are there already don't blink. */
   const draw = () => {
-    $("im-grid").replaceChildren(...shown.map(tile));
-    $("im-none").hidden = shown.length > 0;
+    const have = new Map([...$("im-grid").children].filter((x) => x.dataset.id).map((x) => [Number(x.dataset.id), x]));
+    const tiles = shown.map((image) => {
+      const t = have.get(image.id) || tile(image, loaded);
+      t.dataset.id = image.id;
+      return t;
+    });
+    $("im-grid").replaceChildren(...Array.from({ length: running ? Math.max(0, count - had) : 0 }, empty), ...tiles);
+    $("im-none").hidden = !loaded || shown.length > 0 || running;
   };
   async function load(older = false) {
     const d = await api(`/api/images${older && shown.length ? `?before=${shown.at(-1).id}` : ""}`);
-    shown = older ? [...shown, ...d.images] : d.images;
-    $("im-older").hidden = !d.more;
+    const rest = older || !shown.length ? [] : shown.filter((x) => d.images.length && x.id < d.images.at(-1).id);      // older ones that were opened stay
+    shown = older ? [...shown, ...d.images] : [...d.images, ...rest];
+    shown = shown.filter((x) => !gone.has(x.id));
+    if (older || !rest.length) $("im-older").hidden = !d.more;
     draw();
+    loaded = true;
+    $("im-none").hidden = shown.length > 0 || running;
   }
 
   function view(image) {
@@ -85,62 +168,99 @@ function page() {
     if (!$("im-view").open) $("im-view").showModal();
   }
   const close = () => $("im-view").close();
-  $("im-view").addEventListener("close", () => { open = null; $("im-big").removeAttribute("src"); });
-  $("im-view").addEventListener("click", (e) => { if (e.target === $("im-view")) close(); });
-  $("im-close").addEventListener("click", close);
-  $("im-again").addEventListener("click", () => {
-    const s = open.settings, has = (el, v) => [...el.options].some((o) => o.value === v);
-    $("im-prompt").value = open.prompt;
-    if (has($("im-style"), s.style)) $("im-style").value = s.style;
-    if (has($("im-model"), s.model)) $("im-model").value = s.model;
-    styleChosen(); modelChosen();
-    $("im-steps").value = s.steps; $("im-cfg").value = s.cfg; $("im-seed").value = s.seed;
-    const size = [...document.getElementsByName("size")].find((x) => x.value === s.size);
-    if (size) size.checked = true;
-    close();
-    say("The seed is filled in too: empty it for a new variation.");
-    $("im-prompt").focus();
-  });
-  $("im-delete").addEventListener("click", async () => {
-    if (!open || !confirm("Delete this image? There is no backup: it is gone for good.")) return;
-    const id = open.id;
-    try {
-      await api(`/api/images/${id}`, { method: "DELETE" });
-      shown = shown.filter((x) => x.id !== id);
-      draw();
-      close();
-    } catch (e) { say(e.message, true); }
-  });
+  const next = (by) => { const x = shown[shown.findIndex((i) => i.id === open?.id) + by]; if (x) view(x); };
 
-  /** How far the running job is, once a second. */
+  // ---------------------------------------------------------------- the job
+  const STEPS = [...$("im-steps-list").children];
+  /** The card: step 0–3 runs, all before it are done; 4 is finished. */
+  const card = (step, text, pct, state = "busy") => {
+    $("im-job").hidden = false;
+    $("im-job").dataset.is = state;
+    $("im-hide").hidden = state === "busy";
+    $("im-orb").dataset.phase = state === "busy" ? "writing" : "idle";
+    if ($("im-load-text").textContent !== text) $("im-load-text").textContent = text;
+    STEPS.forEach((li, i) => { li.className = i < step ? "done" : i === step ? (state === "busy" ? "now" : "failed") : ""; });
+    const bar = $("im-bar");
+    bar.hidden = state !== "busy";
+    bar.classList.toggle("unknown", pct === null);
+    if (pct !== null) { far = Math.max(far, pct); bar.firstElementChild.style.width = `${far}%`; bar.setAttribute("aria-valuenow", String(Math.round(far))); } else bar.removeAttribute("aria-valuenow");
+  };
+  const clock = () => { $("im-time").textContent = `${Math.max(0, Math.round((performance.now() - began) / 1000))} s`; };
+  const start = (elapsed = 0) => {
+    far = 0;
+    $("im-bar").firstElementChild.style.width = "0%";
+    began = performance.now() - elapsed * 1000;
+    clock();
+    clearInterval(tick);
+    tick = setInterval(clock, 1000);
+  };
+  const button = () => {
+    const b = $("im-make");
+    b.disabled = sending;
+    b.textContent = running ? "Stop" : "Make";
+    b.classList.toggle("primary", !running);
+    const side = $("im-side");
+    if (running) { side.textContent = "making…"; side.dataset.is = "busy"; } else if (side.dataset.is === "busy") {
+      side.textContent = visible() ? "" : "ready";
+      side.dataset.is = visible() ? "" : "ready";
+    }
+  };
+
+  /** How far the running job is. */
   async function follow() {
     clearTimeout(timer);
+    const mine = ++round;                                              // the newest question is the only one that goes on
     let st;
-    try { st = await api("/api/images/now"); } catch { timer = setTimeout(follow, 4000); return; }
-    const bar = $("im-load").querySelector(".bar"), p = progress(st);
-    $("im-load").hidden = !st.running;
-    $("im-load-text").textContent = st.running ? p.text : "";
-    bar.hidden = p.pct === null;
-    bar.firstElementChild.style.width = `${p.pct ?? 0}%`;
-    bar.setAttribute("aria-valuenow", String(Math.round(p.pct ?? 0)));
-    $("im-make").textContent = st.running ? "Stop" : "Make";
-    $("im-make").classList.toggle("primary", !st.running);
-    if (st.made.length > had || (running && !st.running && st.made.length)) await load().catch(() => {});
-    had = st.running ? st.made.length : 0;
-    if (running && !st.running) say(st.error || (st.made.length > 1 ? "Your images are ready." : "Your image is ready."), !!st.error && st.error !== "Stopped.");
-    if (running && !st.running && st.made.length) $("im-grid").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+    try { st = await api("/api/images/now"); } catch {
+      if (mine !== round) return;
+      if (running) { card(1, "No connection to Dewdrop. Trying again…", null); timer = setTimeout(follow, 2000); }
+      return;
+    }
+    if (mine !== round || sending) return;
+    const was = running, before = had;
     running = st.running;
-    if (running) timer = setTimeout(follow, 1000);
+    if (running) {
+      count = st.count;
+      had = st.made.length;
+      if (!was) start(st.elapsed_s);                                   // the page was opened while it runs
+      const p = progress(st, me.model);
+      card(p.step, p.text + (had ? ` · ${had} of ${count} ready` : ""), p.pct);
+      if (!was || had > before) { if (had > before) await load().catch(() => {}); else draw(); }
+      if (mine !== round) return;
+      timer = setTimeout(follow, document.hidden || !visible() ? 2500 : 500);
+    } else if (was) {
+      clearInterval(tick);
+      const made = st.made.length, took = Math.round(st.elapsed_s || 0);
+      had = 0;
+      await load().catch((e) => say(e.message, true));
+      draw();
+      if (st.error) card(Math.max(0, STEPS.findIndex((li) => li.className === "now")), st.error, null, st.error === "Stopped." ? "stopped" : "failed");
+      else {
+        $("im-job").hidden = true;
+        say(`${made > 1 ? `${made} images` : "Your image is"} ready, in ${took} seconds.`);
+      }
+      if (made) $("im-scroll").scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+    }
+    button();
   }
 
-  $("im-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (running) { await api("/api/images/stop", { method: "POST" }).catch(() => {}); return follow(); }
-    const wish = form({ prompt: $("im-prompt").value, style: $("im-style").value, model: $("im-model").value, size: document.querySelector("[name=size]:checked").value,
+  async function submit() {
+    if (sending) return;
+    if (running) { $("im-make").disabled = true; await api("/api/images/stop", { method: "POST" }).catch(() => {}); return follow(); }
+    const wish = form({ prompt: $("im-prompt").value, style: $("im-style").value, model: $("im-model").value, size: $("im-size").value,
       count: $("im-count").value, steps: $("im-steps").value, cfg: $("im-cfg").value, seed: $("im-seed").value });
     if (!wish.prompt) { say("Describe the image first.", true); $("im-prompt").focus(); return; }
     say("");
-    $("im-make").disabled = true;
+    more(false);
+    remember();
+    sending = true;
+    count = wish.count;
+    had = 0;
+    $("im-job-prompt").textContent = wish.prompt;
+    start();
+    card(0, "Encrypting and sending your text…", null);
+    $("im-scroll").scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+    button();
     try {
       for (let again = 0; ; again++) {
         const info = await lockInfo();
@@ -150,22 +270,71 @@ function page() {
         } catch (err) { if (err.status !== 400 || again) throw err.message === "resend" ? new Error("That did not arrive. Try again.") : err; }   // a restart: seal it again
       }
       running = true;
-      had = 0;
-      pickModel();
+      sending = false;
+      draw();
+      button();
+      if (visible()) pickModel();
       await follow();
-    } catch (err) { say(err.message, true); }
-    $("im-make").disabled = false;
-  });
+    } catch (err) {                                                    // your text stays in the box
+      sending = false;
+      clearInterval(tick);
+      $("im-job").hidden = true;
+      say(err.message, true);
+      if (err.status === 409) follow();                                // one is being made already, on another device
+    }
+    button();
+  }
+
+  // ---------------------------------------------------------------- wiring
+  $("im-form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+  $("im-prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); if (!running) submit(); } });
+  $("im-prompt").addEventListener("input", () => { keep(); grow(); });
   $("im-model").addEventListener("change", modelChosen);
   $("im-style").addEventListener("change", styleChosen);
+  $("im-all").addEventListener("click", () => more($("im-more").hidden));
+  $("im-hide").addEventListener("click", () => { $("im-job").hidden = true; });
   $("im-older").addEventListener("click", () => load(true).catch((e) => say(e.message, true)));
+  $("im-view").addEventListener("close", () => { open = null; $("im-big").removeAttribute("src"); });
+  $("im-view").addEventListener("click", (e) => { if (e.target === $("im-view")) close(); });
+  $("im-view").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") next(1); else if (e.key === "ArrowLeft") next(-1); });
+  $("im-close").addEventListener("click", close);
+  $("im-again").addEventListener("click", () => {
+    const s = open.settings;
+    $("im-prompt").value = open.prompt;
+    for (const [id, v] of [["im-style", s.style], ["im-model", s.model], ["im-size", s.size]]) if (has(id, v)) $(id).value = v;
+    styleChosen(); modelChosen();
+    $("im-steps").value = s.steps; $("im-cfg").value = s.cfg; $("im-seed").value = s.seed;
+    close();
+    keep(); grow(); more(true);
+    say("The seed is filled in too: empty it for a new variation.");
+    $("im-prompt").focus();
+  });
+  $("im-delete").addEventListener("click", async () => {
+    if (!open || !confirm("Delete this image? There is no backup: it is gone for good.")) return;
+    const id = open.id;
+    try {
+      await api(`/api/images/${id}`, { method: "DELETE" });
+      gone.add(id);
+      shown = shown.filter((x) => x.id !== id);
+      draw();
+    } catch (e) { say(e.message, true); }
+    close();
+  });
 
+  function opened() {
+    const side = $("im-side");
+    if (side.dataset.is === "ready") { side.textContent = ""; side.dataset.is = ""; }
+    grow();
+    if (!loaded) load().catch((e) => say(e.message, true));
+    follow();
+    if (matchMedia("(pointer:fine)").matches) $("im-prompt").focus();
+  }
+  function closed() { if ($("im-view").open) close(); }
+
+  try { $("im-prompt").value = sessionStorage.getItem(DRAFT) || ""; } catch { /* private mode */ }
+  recall();
   modelChosen(); styleChosen();
-  watchLock();
-  watchModel(true, IMAGES);
-  if (location.hash === "#load") { history.replaceState(null, "", "/images"); pickModel(); }      // chosen from the menu, like Uncensored
-  load().catch((e) => say(e.message, true));
-  follow();
+  button();                                                            // from here on Make works
+  follow();                                                            // a job of before a reload shows in the sidebar too
+  return me;
 }
-
-if (typeof document !== "undefined" && $("im-form")) page();

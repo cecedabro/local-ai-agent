@@ -56,7 +56,7 @@
     const cred = await navigator.credentials.get({ publicKey: { ...requestOptions(opts), extensions: { prf: { eval: { first } } } } });
     const res = await post("/api/passkeys/login/verify", { credential: toJSON(cred) });
     const secret = cred.getClientExtensionResults().prf?.results?.first;
-    if (res.ok && secret) await (await import("/static/js/lock.js")).unlockAfterSignIn(bufToB64u(cred.rawId), secret);
+    if (res.ok && secret) await (await import("./lock.js")).unlockAfterSignIn(bufToB64u(cred.rawId), secret);
     return res;
   }
   function deviceName() {

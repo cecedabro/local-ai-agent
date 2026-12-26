@@ -15,7 +15,7 @@
     <section class="card pf-about">
       <span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span>
       <div><h2 id="pf-name">Profile</h2><p class="small muted" id="pf-desc"></p>
-        <a class="small pf-how" id="pf-how" href="/static/clear-source.html" hidden>How Clear Source works →</a></div>
+        <a class="small pf-how" id="pf-how" href="{{ v }}/static/clear-source.html" hidden>How Clear Source works →</a></div>
     </section>
 
     <section class="card">
@@ -47,6 +47,6 @@
     <div id="pf-sources" class="pf-sources"></div>
   </section>
 </main>
-<script type="module" src="/static/js/profiles.js"></script>
+<script type="module" src="{{ v }}/static/js/profiles.js"></script>
 </body>
 {% endblock %}

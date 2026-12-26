@@ -19,7 +19,7 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
   // picking a chat, starting a new one or a folder action closes the drawer
   side.addEventListener("click", (e) => {
-    if (e.target.closest(".conv:not(.more), #new-chat") && !e.target.closest(".more")) open(false);
+    if (e.target.closest(".conv:not(.more), #new-chat, #open-images") && !e.target.closest(".more")) open(false);
   });
   // move the theme switch into the drawer on narrow screens, and back on wide ones
   const theme = document.querySelector(".top .seg.theme");

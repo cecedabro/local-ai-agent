@@ -1,63 +1,50 @@
-{% extends "base.html" %}
-{% block title %}Images · Dewdrop{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/images.css">{% endblock %}
-{% block body %}
-<body class="admin images" data-username="{{ me.username }}" data-options='{{ options | tojson }}'>
-<header class="pf-head">
-  <a class="back" href="/" title="Back to the chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Chat</a>
-  <h1>Images</h1>
-</header>
-<main class="im">
-  {% if not lock_on %}
-  <section class="card" id="im-nolock"><h2>Switch the passkey lock on first</h2>
-    <p>Images are kept only when both the server's key and your passkey are needed to open them. <a href="/account">Go to Settings</a> and switch the lock on.</p></section>
+{# Images (chat/SPEC.md §22): the part of the app that shows instead of the chat when it is open. Included by chat.html. Human-owned. #}
+<section class="im" id="images" aria-label="Images" data-options='{{ images.options | tojson }}'>
+  {% if not images.lock_on %}
+  <div class="im-scroll"><section class="card" id="im-nolock"><h2>Switch the passkey lock on first</h2>
+    <p>Images are kept only when both the server's key and your passkey are needed to open them. <a href="/account">Go to Settings</a> and switch the lock on.</p></section></div>
   {% else %}
-  <form class="card im-form" id="im-form" autocomplete="off">
-    <label for="im-prompt">What do you want to see?</label>
-    <textarea id="im-prompt" rows="5" maxlength="{{ options.prompt_max }}" placeholder="Bread, a wedge of old cheese and a pewter jug on a white cloth"></textarea>
-    <label for="im-style">Style</label>
-    <select id="im-style">{% for s in options.styles %}<option value="{{ s.id }}">{{ s.label }}</option>{% endfor %}</select>
-    <p class="small muted" id="im-style-text"></p>
-    <fieldset class="im-sizes" id="im-sizes"><legend>Shape</legend>
-      {% for s in options.sizes %}<label title="{{ s.width }} × {{ s.height }}"><input type="radio" name="size" value="{{ s.id }}"{% if loop.first %} checked{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="{{ 12 - 10 * s.width / [s.width, s.height] | max }}" y="{{ 12 - 10 * s.height / [s.width, s.height] | max }}" width="{{ 20 * s.width / [s.width, s.height] | max }}" height="{{ 20 * s.height / [s.width, s.height] | max }}" rx="2"/></svg>{{ s.id }}</label>{% endfor %}
-    </fieldset>
-    <label for="im-count">How many</label>
-    <select id="im-count">{% for n in range(1, options.limits.max_images + 1) %}<option>{{ n }}</option>{% endfor %}</select>
-    <details><summary>All settings</summary>
-      <div class="im-more">
-        <label for="im-model">Model</label>
-        <select id="im-model">{% for m in options.models %}<option value="{{ m.id }}">{{ m.label }}</option>{% endfor %}</select>
-        <p class="small muted" id="im-model-about"></p>
-        <label for="im-steps">Steps <small class="muted">more is slower, not always better</small></label>
-        <input id="im-steps" type="number" inputmode="numeric" min="1" max="{{ options.limits.max_steps }}">
-        <label for="im-cfg">Follow the text <small class="muted">cfg; 1 is right for fast models</small></label>
-        <input id="im-cfg" type="number" inputmode="decimal" min="0" max="20" step="0.1">
-        <label for="im-seed">Seed <small class="muted">empty is random; the same number gives the same image</small></label>
-        <input id="im-seed" type="number" inputmode="numeric" min="0" max="2147483640" placeholder="random">
-      </div>
-    </details>
-    <button class="primary" id="im-make" type="submit">Make</button>
-    <p id="im-msg" class="small" role="status"></p>
-    <div class="model-load" id="model-load" hidden><span id="model-load-text" role="status"></span> <span id="model-load-num" aria-hidden="true"></span>
-      <div class="bar" role="progressbar" aria-label="Loading the model" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
-    <div class="model-load" id="im-load" hidden><span id="im-load-text" role="status"></span>
-      <div class="bar" role="progressbar" aria-label="Making the image" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
-  </form>
-  <section class="im-all" aria-label="Your images">
-    <p class="muted" id="im-none" hidden>Your images appear here. Only you can open them.</p>
+  <div class="im-scroll" id="im-scroll"><div class="im-col">
+    <section class="im-job" id="im-job" aria-label="The image being made" hidden>
+      <div class="im-job-top"><span class="orb" id="im-orb" data-phase="writing"><i></i><i></i><i></i><i></i></span>
+        <div><b id="im-load-text" role="status"></b><p id="im-job-prompt"></p></div>
+        <span class="im-time" id="im-time" aria-hidden="true"></span></div>
+      <div class="im-bar" id="im-bar" role="progressbar" aria-label="Making the image" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <ol class="im-steps" id="im-steps-list"><li>Sent</li><li>Image model</li><li>Drawing</li><li>Saved</li></ol>
+      <button type="button" id="im-hide" hidden>Close</button>
+    </section>
+    <p class="muted im-none" id="im-none" hidden>Your images appear here. Only you can open them.</p>
     <div class="im-grid" id="im-grid"></div>
     <button type="button" id="im-older" hidden>Show older images</button>
-  </section>
-  {% endif %}
-</main>
-<dialog class="im-view" id="im-view" aria-label="Image">
-  <img id="im-big" alt="">
-  <div class="im-info">
-    <p id="im-text"></p><p class="small muted" id="im-facts"></p>
-    <div class="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-again">Use these settings</button>
-      <button type="button" id="im-delete">Delete</button><button type="button" class="primary" id="im-close">Close</button></div>
+  </div></div>
+  <div class="im-dock">
+    <p id="im-msg" class="small" role="status"></p>
+    <form class="composer im-form" id="im-form" autocomplete="off">
+      <textarea id="im-prompt" rows="2" maxlength="{{ images.options.prompt_max }}" placeholder="Describe an image: bread, a wedge of old cheese and a pewter jug" aria-label="What do you want to see?"></textarea>
+      <div class="im-more" id="im-more" hidden>
+        <p class="small muted" id="im-style-text"></p>
+        <label>Model <select id="im-model">{% for m in images.options.models %}<option value="{{ m.id }}">{{ m.label }}</option>{% endfor %}</select><small id="im-model-about"></small></label>
+        <label>Steps <input id="im-steps" type="number" inputmode="numeric" min="1" max="{{ images.options.limits.max_steps }}"><small>More is slower, not always better.</small></label>
+        <label>Follow the text <input id="im-cfg" type="number" inputmode="decimal" min="0" max="20" step="0.1"><small>cfg; 1 is right for fast models.</small></label>
+        <label>Seed <input id="im-seed" type="number" inputmode="numeric" min="0" max="2147483640" placeholder="random"><small>The same number gives the same image.</small></label>
+      </div>
+      <div class="cbar im-cbar">
+        <select id="im-style" aria-label="Style" title="Style">{% for s in images.options.styles %}<option value="{{ s.id }}">{{ s.label }}</option>{% endfor %}</select>
+        <select id="im-size" aria-label="Shape" title="Shape">{% for s in images.options.sizes %}<option value="{{ s.id }}" title="{{ s.width }} × {{ s.height }}">{{ s.id }}</option>{% endfor %}</select>
+        <select id="im-count" aria-label="How many" title="How many">{% for n in range(1, images.options.limits.max_images + 1) %}<option value="{{ n }}">{{ n }}×</option>{% endfor %}</select>
+        <button type="button" class="iconbtn" id="im-all" title="All settings" aria-label="All settings" aria-expanded="false" aria-controls="im-more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M20 7h0M4 17h2M12 17h8"/><circle cx="17" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg></button>
+        <span class="spacer"></span>
+        <button class="primary" id="im-make" type="submit" disabled>Make</button>
+      </div>
+    </form>
   </div>
-</dialog>
-<script type="module" src="/static/js/images.js"></script>
-</body>
-{% endblock %}
+  <dialog class="im-view" id="im-view" aria-label="Image">
+    <img id="im-big" alt="">
+    <div class="im-info">
+      <p id="im-text"></p><p class="small muted" id="im-facts"></p>
+      <div class="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-again">Use these settings</button>
+        <button type="button" id="im-delete">Delete</button><button type="button" class="primary" id="im-close">Close</button></div>
+    </div>
+  </dialog>
+  {% endif %}
+</section>

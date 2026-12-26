@@ -58,10 +58,15 @@ class Engine(FakeGateway):
             def line(obj):
                 h.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
                 h.wfile.flush()
+            pause = me.pause * (4 if "slowly" in body["prompt"] else 1)
             try:
-                for at in range(1, 9) if me.pause else (3,):
+                if pause:
+                    for stage in ("queued", "loading", "preparing"):
+                        line({"stage": stage})
+                        time.sleep(pause * (5 if stage == "loading" else 1))
+                for at in range(1, 9) if pause else (3,):
                     line({"stage": "sampling", "pass": 1, "at": at, "of": 8})
-                    time.sleep(me.pause)
+                    time.sleep(pause)
                 while not me.hold.wait(0.05):
                     line({"stage": "sampling", "pass": 1, "at": 4, "of": 8})
                 for n in range(body["count"]):

@@ -886,10 +886,11 @@ Judge: `chat/tests/test_browse.py`, the browser panel in `chat/tests/browser/run
 
 ## 22. Images
 
-A page, `/images`, that makes pictures with the image engine on the PC (status/SPEC.md §19). The design and its reasons: [imagegen/PLAN.md](../imagegen/PLAN.md).
+A part of the app that makes pictures with the image engine on the PC (status/SPEC.md §19). Its link is right below **New chat**. It opens in the same page,
+in place of the chat, with its own address `/images` (Back works). The design and its reasons: [imagegen/PLAN.md](../imagegen/PLAN.md).
 
 - **Who:** the right `images`, given by name (`user-rights NAME --add images`); `admin` does not include it. **And** the account of `ADMIN_USER`, as long as
-  `OWNER_ONLY` in `imagegen/studio/rules.py` is on. Everybody else: no menu entry, `/images` goes to `/`, **403** on `/api/images…`. New pictures also need the
+  `OWNER_ONLY` in `imagegen/studio/rules.py` is on. Everybody else: no link, `/images` goes to `/`, **403** on `/api/images…`. New pictures also need the
   passkey lock (§20) to be on, else **409**.
 - **What may be made:** `imagegen/studio/rules.py`, asked on the server with the whole text (style included) before every job. A refusal is **422** with the reason.
   It is not stored. `ALWAYS` (no sexual images of children) has no switch.
@@ -897,12 +898,22 @@ A page, `/images`, that makes pictures with the image engine on the PC (status/S
 - `POST /api/images` `{"sealed"}`: the form as JSON `{prompt, model?, style?, size?, count?, seed?, steps?, cfg?}`, encrypted in the browser to the server's key (`parcel`,
   label `image prompt`), because Cloudflare is in between. **202**; the job then runs on its own, also when the page closes. One at a time per account (**409**).
   **400** `resend`: sealed for an older key; the page asks for the new one and sends again.
-- `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error}`, never the text. `POST /api/images/stop` stops it, on the PC too.
+- `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error, elapsed_s}`, never the text. `POST /api/images/stop` stops it, on the PC too.
 - `GET /api/images?before=ID` → `{images: [{id, prompt, settings, created}], more}`, 60 at a time, newest first. `GET /api/images/ID/image` (PNG) and `/thumb` (WebP, 512 px),
   both `no-store`. `DELETE /api/images/ID`. A locked session gets **423** on all of these.
-- `GET`/`POST /api/images/model`: as `/api/model` (§19), for the image model. The menu entry (`/images#load`) loads it, like choosing Uncensored; just opening the page doesn't.
+- `GET`/`POST /api/images/model`: as `/api/model` (§19), for the image model. Making an image loads it; opening Images doesn't, so a look costs
+  nobody the chat model.
 - **Storage:** table `images` (prompt, settings and the picture's own key, encrypted like a chat) and two files per picture in `IMAGES_DIR`, encrypted with that key
   (`imagegen/studio/store.py`). Switching the passkey lock encrypts only the rows again; the files stay as they are.
+- **What you see:** at the top what the model on the PC does. From **Make** until the end a card with the four steps (sent, image model, drawing with the step number, saved), the
+  seconds and **Stop**, and an empty frame per picture. The text stays in the box, also after a reload (sessionStorage) and after a refusal. **Make** works only when the script runs.
+  The job goes on while you chat: the link says "making…", then "ready". An error stays on the card until you close it.
 - Asking how far a job or the model is does not count as use (§20): the session still locks after 15 minutes.
 
-Judge: `chat/tests/test_images.py`, `imagegen/tests/`, the images part of `chat/tests/browser/run.mjs`.
+Judge: `chat/tests/test_images.py`, `chat/tests/js/images.test.mjs`, `imagegen/tests/`, the images part of `chat/tests/browser/run.mjs`.
+
+## 23. Scripts and styles after a release
+
+The pages ask for `/v-<hash of chat/static>/static/…` (`coder/assets.py`; `{{ v }}` in a template). Cloudflare lets browsers keep scripts and styles for 4 hours, whatever the
+app says, so with plain `/static/…` a browser could run a new script with an old module. A release has its own address, so it can't; that address may be kept for a year. Scripts
+import each other with `./name.js`. Another release's address gets the current file with `no-store`. Judge: `chat/tests/test_step_live_fixes.py`, and the images part of `run.mjs`.
