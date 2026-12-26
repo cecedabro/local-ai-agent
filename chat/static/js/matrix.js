@@ -100,10 +100,11 @@ function calm() {
   root.classList.remove("glitch");
 }
 
-/** Do `change` (it puts the page in the Uncensored look) with a glitch: the old page tears away in strips. A browser that
- * can't keep a picture of the old page only shakes the new one. Nothing extra with reduced motion or in a hidden page. */
+/** Do `change` (it opens an Uncensored chat) with a glitch: the old page tears away in strips. The promise is done when
+ * `change` is. A browser that can't keep a picture of the old page only shakes the new one. Nothing extra with reduced
+ * motion or in a hidden page. */
 export function glitch(change) {
-  if (still.matches || document.hidden) { change(); return; }
+  if (still.matches || document.hidden) { change(); return Promise.resolve(); }
   const go = () => {
     calm();
     change();
@@ -112,9 +113,10 @@ export function glitch(change) {
     root.classList.add("glitch");
     over = setTimeout(calm, GLITCH);
   };
-  if (!document.startViewTransition) { go(); return; }
+  if (!document.startViewTransition) { go(); return Promise.resolve(); }
   const t = document.startViewTransition(go);
   t.ready.catch(() => {});                                // skipped (hidden meanwhile, another one started): `go` still runs
+  return t.updateCallbackDone;
 }
 
 addEventListener("resize", size);

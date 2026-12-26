@@ -11,7 +11,7 @@
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -518,6 +518,42 @@ async function main() {
     } finally { await cmd("Emulation.setEmulatedMedia", { features: [] }); }
   });
 
+  await check("glitch: every way to open an Uncensored chat has it, other chats don't (SPEC §19)", async () => {
+    const rights = (sql) => execFileSync(PY, ["-c", "import sqlite3,sys;d=sqlite3.connect(sys.argv[1],timeout=10);d.execute(sys.argv[2]);d.commit()", join(data, "coder.db"), sql]);
+    rights("UPDATE users SET rights = rights || ',uncensored' WHERE username = 'cedric'");              // only here: the other checks count profiles
+    const mk = (p) => ev(`fetch('/api/chats',{method:'POST',headers:{'X-Coder':'1','Content-Type':'application/json'},body:JSON.stringify({profile:'${p}'})}).then(r=>r.json()).then(c=>c.id)`);
+    await go("/");
+    await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
+    const normal = await mk("general"), a = await mk("uncensored"), b = await mk("uncensored");
+    if (!normal || !a || !b) throw new Error("no test chats");
+    // counts the glitches from the very first moment of a page
+    const count = (await cmd("Page.addScriptToEvaluateOnNewDocument", { source: `window.gls=0;document.addEventListener('DOMContentLoaded',()=>new MutationObserver(l=>l.forEach(m=>m.addedNodes.forEach(n=>{if(n.className==='glitch-bars')gls++}))).observe(document.body,{childList:true}))` })).identifier;
+    const is = async (n, what) => { await waitFor(() => ev(`gls===${n}`), 4000, `${what}: glitch ${n}`); await sleep(150); if ((await ev(`gls`)) !== n) throw new Error(`${what}: glitched more than once`); };
+    const open = (id) => ev(`document.querySelector('.conv[data-id="${id}"]').click()`);
+    try {
+      await go("/");
+      await is(1, "starting in an Uncensored chat");
+      await waitFor(() => ev(`!!document.querySelector('.conv[data-id="${a}"]')`), 5000, "the sidebar");
+      await open(a); await is(2, "from one Uncensored chat to another");
+      await open(normal);
+      await waitFor(() => ev(`document.documentElement.dataset.profile==='general'`), 4000, "the normal chat");
+      await is(2, "a normal chat");
+      await ev(`document.getElementById('new-chat').click()`); await is(2, "a new normal chat");
+      await open(b); await is(3, "from a normal chat to an Uncensored one");
+      if (!(await ev(`document.documentElement.dataset.profile==='uncensored'&&!!document.querySelector('.welcome')`))) throw new Error("the chat did not open");
+      await ev(`document.getElementById('new-chat').click()`); await is(4, "a new Uncensored chat");
+      if ((await ev(`document.getElementById('chat-title').textContent`)) !== "New chat") throw new Error("no new chat");
+      await open(b);
+      await ev(`document.querySelector('.conv[data-id="${normal}"]').click()`);          // quickly on: the last click wins
+      await sleep(900);
+      if (!(await ev(`document.documentElement.dataset.profile==='general'&&!document.querySelector('canvas.rain')`))) throw new Error("the wrong chat is open after two quick clicks");
+    } finally {
+      await cmd("Page.removeScriptToEvaluateOnNewDocument", { identifier: count });
+      for (const id of [normal, a, b]) await ev(`fetch('/api/chats/${id}',{method:'DELETE',headers:{'X-Coder':'1'}}).then(r=>r.status)`);
+      rights("UPDATE users SET rights = replace(rights, ',uncensored', '') WHERE username = 'cedric'");
+    }
+  });
+
   await check("glitch: it does the change, cleans up after itself, and is skipped with less motion (SPEC §19)", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
@@ -525,7 +561,7 @@ async function main() {
     const bars = `document.querySelectorAll('.glitch-bars').length`, busy = `document.documentElement.classList.contains('glitch')`;
     await ev(`gl(()=>{did++})`);
     await waitFor(() => ev(`did===1&&${bars}===1&&${busy}`), 3000, "the glitch");
-    if (!(await ev(`document.getAnimations().some(a=>a.animationName==='gl-old')`))) throw new Error("the old page does not tear");
+    await waitFor(() => ev(`document.getAnimations().some(a=>a.animationName==='gl-old')`), 600, "the old page tearing");
     await waitFor(() => ev(`${bars}===0&&!${busy}`), 3000, "the end of the glitch");
     await ev(`(gl(()=>{did++}),gl(()=>{did++}))`);                                      // twice at once: both changes, one glitch
     await waitFor(() => ev(`did===3&&${bars}===1`), 3000, "both changes");
