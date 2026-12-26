@@ -106,7 +106,7 @@ class ImageTest(Base):
         self.assertEqual((self.model()["model"], self.model()["state"]), ("image", "ready"))
         code, seen = self.draw()
         self.assertEqual(code, 200)
-        self.assertEqual(seen[0], {"stage": "sampling", "pass": 1, "at": 1, "of": 8})
+        self.assertEqual(seen[0], {"stage": "sampling", "pass": 1, "at": 1, "of": 8, "pc": None})
         self.assertEqual(seen[-2:], [{"image": 0, "of": 1, "png": "UE5H"}, {"done": True}])
         self.clock.t += 590
         self.assertEqual(self.pc("image"), "image")

@@ -25,6 +25,7 @@ from studio import engine, rules
 from studio.store import Damaged, Store
 
 from . import gateway, inside, vault
+from .howfar import HowFar
 
 log = logging.getLogger("dewdrop.images")
 RIGHT = "images"                               # given by name; an admin does not have it by itself
@@ -51,14 +52,22 @@ def for_page(app: FastAPI, username: str, rights: list[str]) -> dict[str, Any] |
 class Drawing:
     """One job. It goes on when the page closes; the page asks how far it is."""
 
-    def __init__(self, count: int, video: bool = False, passes: int = 1) -> None:
-        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "video": video, "pass": 1, "passes": passes, "made": [], "error": ""}
+    def __init__(self, count: int, video: bool = False, far: HowFar | None = None) -> None:
+        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "count": count, "video": video, "pc": None, "made": [], "error": ""}
         self.task: asyncio.Task | None = None
+        self.far = far
+        self.like: tuple = ()
         self.began = time.monotonic()
         self.ended: float | None = None
 
     def now(self) -> dict[str, Any]:
-        return {**self.state, "elapsed_s": round((self.ended or time.monotonic()) - self.began, 1)}
+        t = self.ended or time.monotonic()
+        return {**self.state, **(self.far.now(t) if self.far else {}), "elapsed_s": round(t - self.began, 1)}
+
+    def heard(self, event: dict[str, Any]) -> None:
+        self.state.update(stage=event["stage"], pc=event.get("pc"))
+        if self.far:
+            self.far.heard(event, time.monotonic())
 
 
 def is_drawing(app: FastAPI, username: str) -> bool:
@@ -136,6 +145,7 @@ def public(row: dict[str, Any]) -> dict[str, Any]:
 def install(app: FastAPI, require_session: Callable) -> None:
     settings = app.state.settings
     app.state.drawings = {}
+    app.state.image_times = {}                                                    # how long jobs took, for the progress bar; in memory only
     presets = app.state.image_presets = engine.presets()                       # a mistake in presets.toml stops the start, not the first image
     store = Store(settings.IMAGES_DIR) if settings.IMAGES_DIR and settings.VAULT_KEY else None
 
@@ -212,7 +222,11 @@ def install(app: FastAPI, require_session: Callable) -> None:
             job["photo"] = await asyncio.to_thread(for_engine, photo, job["width"], job["height"])
         if is_drawing(app, u):                                                    # another one began while the photo was opened
             return JSONResponse({"error": "Something is already being made."}, status_code=409)
-        d = app.state.drawings[u] = Drawing(job.get("count", 1), "frames" in job, 2 if "high_steps" in job else 1)
+        # one picture after another, and Wan 2.2 draws with two models, one after the other
+        like = (remember["model"], job["width"], job["height"], job.get("frames"), job.get("count", 1), photo is not None)
+        far = HowFar(app.state.image_times.get(like) or engine.takes(presets, remember, job), job["steps"], 2 if "high_steps" in job else job.get("count", 1))
+        d = app.state.drawings[u] = Drawing(job.get("count", 1), "frames" in job, far)
+        d.like = like
         d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
         return JSONResponse(d.now(), status_code=202)
 
@@ -233,7 +247,9 @@ def install(app: FastAPI, require_session: Callable) -> None:
                 raise engine.Failed(model.get("detail") or "The image model is not available right now.")
             async for event in engine.draw(settings.GATEWAY_URL, settings.GATEWAY_KEY, job, verify=inside.verify(settings)):
                 if "png" in event or "mp4" in event:
-                    st["stage"] = "saving"
+                    d.heard({"stage": "saving"})
+                    if d.far and (took := d.far.learned(time.monotonic())):
+                        app.state.image_times[d.like] = took                      # the next one like it is estimated better
                     saving = asyncio.ensure_future(asyncio.to_thread(keep, username, event, prompt, {**remember, "seed": remember["seed"] + event["n"]}))
                     try:
                         st["made"].append(await asyncio.shield(saving))
@@ -241,7 +257,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
                         st["made"].append(await saving)
                         raise
                 else:
-                    st.update(event)
+                    d.heard(event)
         except asyncio.CancelledError:
             st["error"] = "Stopped." if len(st["made"]) < d.state["count"] else ""
         except engine.Failed as e:

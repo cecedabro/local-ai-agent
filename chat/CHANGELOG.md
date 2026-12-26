@@ -3,7 +3,10 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
-- **Videos** in Images: choose Wan 2.2 under "Videos" in the model menu, a shape and 3 or 5 seconds. 5 seconds take about 4 minutes; you can close the page. No sound yet. The rules, the
+- **A smooth progress bar in Images.** The bar and its numbers move all the time and show the time left, from the steps the PC really did. Under it are the PC's own live numbers: how busy the
+  graphics card is, its memory, power and temperature, and the speed of the disk while a model loads.
+- **Fixed: a video could stand still for minutes** (10 minutes for 3 seconds of video, now 2). The PC ran into a limit of Windows on memory for the graphics card.
+- **Videos** in Images: choose Wan 2.2 under "Videos" in the model menu, a shape and 3 or 5 seconds. 5 seconds take about 3 minutes; you can close the page. No sound yet. The rules, the
   encryption and the storage are those of images.
 - **Fewer traces.** When an answer fails, the log says only what kind of error it was, never a piece of the text. A crash can no longer write open chats to a disk.
 - **The text of an image is no longer in the backups.** Texts, settings and keys of images moved to the volume of the images, which has no backup. Delete an image and its text is gone

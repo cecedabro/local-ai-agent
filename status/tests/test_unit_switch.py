@@ -211,6 +211,19 @@ class SwitchTest(GatewayBase):
         self.pc("uncensored")
         return seen
 
+    def test_the_meters_of_the_pc(self) -> None:
+        self.pc("coder")
+        self.assertIsNone(self.model()["pc"])
+        self.pick()
+        good = {"gpu": 98, "vram": 11366, "vram_total": 12288, "watt": 325, "temp": 65, "read": 2400}
+        self.pc(None, pc={**good, "name": "x", "gpu": 98})
+        self.assertEqual(self.model()["pc"], good)
+        self.clock.t += 7                                      # long ago: not of this moment
+        self.assertIsNone(self.model()["pc"])
+        for odd in ({"gpu": 101, "vram": -1, "watt": "9", "temp": True, "read": 1.5}, [], "x", None):
+            self.pc(None, pc=odd)
+            self.assertIsNone(self.model()["pc"], odd)
+
     def test_real_progress_follows_the_pc_not_the_clock(self) -> None:
         first = self.feed(self.LOADS[0])
         self.assertTrue(all(st["progress"] is None and st["mb"] is not None for st in first))    # no total yet

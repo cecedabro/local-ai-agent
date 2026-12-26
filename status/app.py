@@ -869,6 +869,10 @@ def parse_clients(spec: str) -> dict[str, tuple[str, str]]:
     return out
 
 
+# What the PC may tell about itself, and the most that can be true: % busy, MB of video memory (used, in all), watts, °C, MB/s read from disk.
+GAUGES = {"gpu": 100, "vram": 200_000, "vram_total": 200_000, "watt": 2000, "temp": 150, "read": 100_000}
+
+
 class LoadWatch:
     """Real loading progress (SPEC §17). The PC says how much of the model it has read (`mb`) and how much of the file is
     in memory (`rss`). A load reads about the same amount every time, so earlier loads give the total. When the file is
@@ -935,6 +939,7 @@ class ModelSwitch:
         self.used: float | None = None                     # last request to it
         self.error, self.error_at, self.error_model = "", None, ""
         self.watch = LoadWatch()
+        self.gauges: dict[str, int] = {}                   # the PC's meters, by its last report
 
     def fresh(self) -> bool:
         limit = self.FRESH if self.since is None else self.FRESH_SWITCHING     # a restart blocks its polls a while
@@ -1027,6 +1032,8 @@ class ModelSwitch:
         now = self.app.clock()
         self.seen, self.off = now, bool(body.get("off"))
         self.loaded = body.get("loaded") if body.get("loaded") in MODELS else None
+        self.gauges = {k: body["pc"][k] for k, most in GAUGES.items()
+                       if type(body["pc"].get(k)) is int and 0 <= body["pc"][k] <= most} if isinstance(body.get("pc"), dict) else {}
         if isinstance(body.get("models"), list):           # an older switch service doesn't say: the two of before
             self.can = {m for m in body["models"] if m in MODELS}
         if body.get("failed") and self.target != "coder":
@@ -1052,6 +1059,10 @@ class ModelSwitch:
         elif self.since is not None and self.off:
             self.since = None                              # `ai off` or the CV stack: nothing loads now
 
+    def pc(self) -> dict | None:
+        """The PC's meters of this moment (SPEC §17), or None when it didn't say or that is long ago."""
+        return dict(self.gauges) if self.gauges and self.seen is not None and self.app.clock() - self.seen < 6 else None
+
     def expected(self, model: str) -> int:
         with self.app.lock:
             past = sorted((self.app.meta("switch_s") or {}).get(model) or [])
@@ -1061,7 +1072,7 @@ class ModelSwitch:
         """What runs, or how far the switch is, for someone who wants to use `about`."""
         now = self.app.clock()
         out = {"model": self.target, "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": "",
-               "progress": None, "mb": None, "total_mb": None}
+               "progress": None, "mb": None, "total_mb": None, "pc": self.pc()}
         refused = self.refusal(about)
         if self.since is not None:
             out.update(state="switching", stage="stopping" if self.loaded else "loading",
@@ -1191,7 +1202,8 @@ class Gateway:
             self.switch.report(body)
             self.switch.tick(bool(self.running), self._next())
             self.cond.notify_all()
-            return {"want": self.switch.target}
+            return {"want": self.switch.target,            # watch: somebody looks at a progress bar, so tell more often
+                    "watch": self.switch.since is not None or bool(self.running and self.switch.target == "image")}
 
     def model_status(self, about: str = "uncensored") -> dict:
         with self.cond:
@@ -1354,7 +1366,7 @@ class Gateway:
                 else:
                     pr = st.get("progress") or {}
                     tell({"stage": str(pr.get("stage") or state)[:40], "pass": pr.get("pass"), "at": pr.get("completed"),
-                          "of": pr.get("total")})
+                          "of": pr.get("total"), "pc": self.switch.pc()})
                     if time.monotonic() > end:
                         status, error = 504, "image job took too long"
                         tell({"error": "This took too long and was stopped."})

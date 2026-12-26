@@ -12,9 +12,14 @@ RTX 3080 Ti 12 GB, WSL with 26 GB, engine `0d314cc`. 81 frames of 832 × 480 (5 
 | 4 + 4 steps, no limits | 350 s | about 0 | decoding alone took 66 s |
 | 2 + 2 steps, `--max-ram 17` | 581 s | 6 GB | read its files from disk over and over |
 | 4 + 4 steps, `--max-ram 21`, decoding in pieces | 393 s | 1.8 GB | a little crisper, not worth the wait |
-| **2 + 2 steps, `--max-ram 21`, decoding in pieces** | **251 s** | **2.4 GB** | what Dewdrop uses; decoding 32 s |
+| 2 + 2 steps, `--max-ram 21`, decoding in pieces | 198 to 251 s | 2.4 GB | but sometimes it stood still for minutes, see below |
+| **the same, with `GGML_CUDA_NO_PINNED=1`** | **173 s** | **2.8 GB** | what Dewdrop uses; 35 s per step, decoding 33 s |
 
-- Through the live Dewdrop and gateway (2026-12-26): 198 s, 0.9 MB.
+**Standing still.** A 3-second video took 633 s once: the GPU idle, nothing read, and writing 4 KB to the disk took up to 10 s. The kernel said
+`hv_vmbus: Failed to establish GPADL: err = 0xc0000044` (quota exceeded): WSL may pin only so much memory for the GPU, the engine asked for more, and each refusal blocks the link to
+Windows, which the disk uses too. With `GGML_CUDA_NO_PINNED=1` it pins nothing: 116 s for the same video.
+
+- The first one through the live Dewdrop and gateway (2026-12-26, before that setting): 198 s, 0.9 MB.
 - 2 + 2 is what the add-ons are made for. A cat walking through a wet street: steady camera, natural steps, right reflections. The still life had letters on the jug that nobody asked for.
 - A video is 0.4 to 2 MB. Finished videos and prompts are not in a log and not on the PC's disk: FFmpeg gets the frames through a pipe.
 - The engine's MP4 is in pieces, of which an iPhone may not know the length. Dewdrop packs it again in memory (PyAV), takes the first picture for the list, and writes "Made with AI in Dewdrop" in it.

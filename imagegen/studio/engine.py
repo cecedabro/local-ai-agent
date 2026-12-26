@@ -113,8 +113,17 @@ def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None =
     return out, settings
 
 
+def takes(presets: dict[str, Any], remember: dict[str, Any], job: dict[str, Any]) -> dict[str, float]:
+    """Seconds for the parts of this job, from presets.toml: more pixels and more frames take longer."""
+    m = presets["models"][remember["model"]]
+    w, h = next(iter(m.get("sizes", presets["sizes"]).values()))
+    full = w * h * (m["seconds"][-1] * m["fps"] if "frames" in job else 1)
+    size = job["width"] * job["height"] * job.get("frames", 1) / full
+    return {"text": m["takes"]["text"], "step": m["takes"]["step"] * size, "decode": m["takes"]["decode"] * size * job.get("count", 1)}
+
+
 async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None, verify: Any = True) -> AsyncIterator[dict[str, Any]]:
-    """{"stage", "at", "of", "pass"} while it draws, then {"png": bytes, "n": which} per image, or {"mp4": bytes, "n": 0}. Failed says why it stopped. Leaving the loop, or
+    """{"stage", "at", "of", "pass", "pc"} while it draws, then {"png": bytes, "n": which} per image, or {"mp4": bytes, "n": 0}. Failed says why it stopped. Leaving the loop, or
     cancelling the task, closes the connection; the gateway then stops the engine."""
     path = "/videos" if "frames" in body else "/images"
     wait = httpx.Timeout(10, read=2800 if "frames" in body else 960)      # nothing comes back while another answer is being written
@@ -140,7 +149,8 @@ async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncB
                     elif event.get("done"):
                         done = True
                     else:
-                        yield {"stage": str(event.get("stage") or ""), "at": event.get("at") or 0, "of": event.get("of") or 0, "pass": event.get("pass") or 1}
+                        yield {"stage": str(event.get("stage") or ""), "at": event.get("at") or 0, "of": event.get("of") or 0, "pass": event.get("pass") or 0,
+                               "pc": event.get("pc") if isinstance(event.get("pc"), dict) else None}
                 if not done:
                     raise Failed("The connection to the PC broke off.")
     except (httpx.HTTPError, ValueError, KeyError, binascii.Error):

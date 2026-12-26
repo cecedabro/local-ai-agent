@@ -89,7 +89,7 @@ class Engine(FakeGateway):
                         line({"stage": stage})
                         time.sleep(pause * (5 if stage == "loading" else 1))
                 for at in range(1, 9) if pause else (3,):
-                    line({"stage": "sampling", "pass": 1, "at": at, "of": 8})
+                    line({"stage": "sampling", "pass": 1, "at": at, "of": 8, "pc": {"gpu": 98, "vram": 11366, "vram_total": 12288, "watt": 325, "temp": 65, "read": 0}})
                     time.sleep(pause)
                 while not me.hold.wait(0.05):
                     line({"stage": "sampling", "pass": 1, "at": 4, "of": 8})

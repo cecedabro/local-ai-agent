@@ -47,7 +47,10 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-job-top p:empty{display:none}
 .im-time{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:600}
 .im-bar{height:7px;border-radius:99px;overflow:hidden;background:var(--track)}
-.im-bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--fill);transition:width .55s linear}
+.im-bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--fill)}
+.im-nums{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;min-height:1.4em;margin-top:-4px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+#im-num{color:var(--ink);font-weight:600}
+.im-job:not([data-is=busy]) .im-nums{display:none}
 .im-bar.unknown i{width:32%!important;transition:none;animation:im-slide 1.4s ease-in-out infinite}
 .im-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
 .im-steps li{display:flex;align-items:center;gap:7px}

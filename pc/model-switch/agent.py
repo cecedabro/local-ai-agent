@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -32,7 +33,7 @@ class Agent:
                  swap_cmd: list[str] | None = None, choice: Path = Path("/run/ai-model/override.env"),
                  image_choice: Path = Path("/run/ai-model/image"), conf: Path = Path("/etc/llama"),
                  off_files: tuple[Path, ...] = (Path("/var/lib/ai/hold"), Path("/run/ai/paused"), Path("/run/ai/gpu-gate")),
-                 proc: Path = Path("/proc"), load_timeout: float = 300, clock: Callable[[], float] = time.monotonic) -> None:
+                 proc: Path = Path("/proc"), load_timeout: float = 300, smi: str = "", clock: Callable[[], float] = time.monotonic) -> None:
         self.status_url, self.token, self.llama_url = status_url.rstrip("/"), token, llama_url.rstrip("/")
         self.llama_key = llama_key
         self.swap_cmd = swap_cmd or ["sudo", "-n", "/usr/local/sbin/ai-model-swap"]
@@ -44,6 +45,9 @@ class Agent:
         self.failed = ""                       # why the last switch failed; sent until the service says "coder"
         self.loading_since: float | None = None
         self.next_beat = 0.0
+        self.watched = False                   # somebody looks at a progress bar: tell twice a second, with the meters
+        self.smi = smi or shutil.which("nvidia-smi", path="/usr/lib/wsl/lib:/usr/bin") or ""
+        self.disk_was: tuple[float, int] | None = None
 
     def selected(self) -> str:
         return "image" if self.image_choice.exists() else "uncensored" if self.choice.exists() else "coder"
@@ -100,6 +104,23 @@ class Agent:
             pass
         return None
 
+    def meters(self) -> dict:
+        """What the PC does right now, for the page: the GPU's load, memory, power and temperature, and MB/s read from disk. Only numbers."""
+        out: dict = {}
+        now, mb = self.clock(), self.disk_mb()
+        if self.disk_was and now > self.disk_was[0]:
+            out["read"] = max(0, round((mb - self.disk_was[1]) / (now - self.disk_was[0])))
+        self.disk_was = (now, mb)
+        if self.smi:
+            try:
+                res = subprocess.run([self.smi, "--query-gpu=utilization.gpu,memory.used,memory.total,power.draw,temperature.gpu",
+                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=2)
+                got = [round(float(v)) for v in res.stdout.splitlines()[0].split(",")]
+                out.update(zip(("gpu", "vram", "vram_total", "watt", "temp"), got, strict=True))
+            except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+                pass                                                         # a meter less is no reason to stop
+        return out
+
     def swap(self, verb: str) -> str:
         """Run the helper; "" when it worked, else why not."""
         try:
@@ -138,7 +159,12 @@ class Agent:
                 body["mb"] = max(body["rss"], self.disk_mb() - self.read_from)
         else:
             self.read_from = self.disk_mb()
+        if self.loading or self.watched:
+            body["pc"] = self.meters()
+        else:
+            self.disk_was = None
         out = self.report(body)
+        self.watched = bool(out and out.get("watch"))
         if out is None or out.get("want") not in MODELS:
             return                                   # service away: leave the PC as it is
         want = out["want"]
@@ -174,7 +200,7 @@ def main() -> None:
     log(f"model switch: asking {agent.status_url} every {poll:g} s")
     while True:
         agent.step()
-        time.sleep(min(poll, 1) if agent.loading else poll)
+        time.sleep(min(poll, 0.4) if agent.loading or agent.watched else poll)
 
 
 if __name__ == "__main__":

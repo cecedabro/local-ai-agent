@@ -15,12 +15,15 @@ max_steps = 50
 
 # ---------------------------------------------------------------- models. The first one is the default.
 # files: below the model folder on the PC. recipe: how stable-diffusion.cpp has to run it. cfg 1.0 = off, what these fast models need.
+# takes: seconds on this PC for reading the text, one step, and making the picture of it, at the first size (and the last length); for the progress bar,
+# until it has seen one itself.
 # edit = true: it can change a photo (the engine calls that ref_images).
 
 [models.z-image-turbo]
 label = "Z-Image Turbo"
 about = "Fast and realistic, about 8 seconds. Free to use for anything (Apache 2.0)."
 recipe = "z-image-turbo"
+takes = { text = 1.5, step = 0.75, decode = 1 }
 steps = 8
 cfg = 1.0
 [models.z-image-turbo.files]
@@ -32,6 +35,7 @@ vae = "vae/flux1-ae.safetensors"
 label = "FLUX.2 Klein"
 about = "The fastest, about 4 seconds, and an edited photo in 7. Good for trying ideas (Apache 2.0)."
 recipe = "flux2-klein-4b"
+takes = { text = 1, step = 0.6, decode = 1 }
 steps = 4
 cfg = 1.0
 edit = true
@@ -44,6 +48,7 @@ vae = "vae/flux2-vae.safetensors"
 label = "FLUX 3 Klein"
 about = "The most realistic in our test, about 12 seconds. Also edits photos, slower than FLUX.2. For private use free."
 recipe = "flux3-klein"
+takes = { text = 1.5, step = 0.65, decode = 1 }
 steps = 16
 cfg = 1.0
 edit = true
@@ -56,6 +61,7 @@ vae = "vae/flux2-vae.safetensors"
 label = "Krea 2 Turbo"
 about = "The best old master in our test, about 17 seconds. Look at every picture yourself: its licence asks for that."
 recipe = "krea2-turbo"
+takes = { text = 2, step = 1.8, decode = 1 }
 steps = 8
 cfg = 1.0
 [models.krea2-turbo.files]
@@ -67,6 +73,7 @@ vae = "vae/qwen_image_vae.safetensors"
 label = "Z-Image, full"
 about = "Slow, about 28 seconds. In our test the most like a real old painting (Apache 2.0)."
 recipe = "z-image"
+takes = { text = 1.5, step = 1.05, decode = 1 }
 steps = 25
 cfg = 4.0
 [models.z-image.files]
@@ -79,9 +86,10 @@ vae = "vae/flux1-ae.safetensors"
 
 [models.wan22]
 label = "Wan 2.2"
-about = "Video without sound. 5 seconds take about 4 minutes. Free to use for anything (Apache 2.0)."
+about = "Video without sound. 5 seconds take about 3 minutes. Free to use for anything (Apache 2.0)."
 kind = "video"
 recipe = "wan22-t2v"
+takes = { text = 4, step = 35, decode = 33 }
 steps = 2                      # per round: Wan draws with two models, one after the other
 rounds = 2
 shift = 5.0
