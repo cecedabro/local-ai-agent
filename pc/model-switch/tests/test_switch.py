@@ -25,11 +25,14 @@ class HelperTest(unittest.TestCase):
         (self.d / "bin" / "systemctl").chmod(0o755)
         (self.d / "flags").mkdir()
         (self.d / "m.gguf").touch()
+        (self.d / "i.env").write_text(f"MODELS={self.d}\n")
+        self.image = self.d / "run" / "image"
         self.conf, self.choice, self.log = self.d / "u.env", self.d / "run" / "override.env", self.d / "log"
         self.conf.write_text(f"MODEL={self.d / 'm.gguf'}\nALIAS=uncensored\n")
         self.env = dict(os.environ, PATH=f"{self.d / 'bin'}:{os.environ['PATH']}", LOG=str(self.log),
                         AI_FLAGS=str(self.d / "flags"), AI_HOLD=str(self.d / "hold"),
-                        AI_UNCENSORED_ENV=str(self.conf), AI_MODEL_CHOICE=str(self.choice))
+                        AI_UNCENSORED_ENV=str(self.conf), AI_MODEL_CHOICE=str(self.choice),
+                        AI_IMAGE_ENV=str(self.d / "i.env"), AI_IMAGE_CHOICE=str(self.image))
 
     def run_(self, verb: str) -> int:
         return subprocess.run(["bash", str(HERE / "ai-model-swap"), verb], env=self.env, capture_output=True).returncode
@@ -43,6 +46,27 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(self.run_("coder"), 0)
         self.assertFalse(self.choice.exists())
         self.assertEqual(self.calls(), ["restart llama-server"] * 2)
+
+    def test_image_and_the_way_back(self) -> None:
+        self.run_("uncensored")
+        self.assertEqual(self.run_("image"), 0)
+        self.assertEqual((self.choice.exists(), self.image.exists()), (False, True))
+        self.assertEqual(self.run_("uncensored"), 0)
+        self.assertEqual((self.choice.exists(), self.image.exists()), (True, False))
+        self.run_("image")
+        self.assertEqual(self.run_("coder"), 0)
+        self.assertEqual((self.choice.exists(), self.image.exists()), (False, False))
+        self.assertEqual(self.calls(), [f"restart {u}-server" for u in ("llama", "image", "llama", "image", "llama")])
+
+    def test_image_is_refused_when_off_or_not_set_up(self) -> None:
+        (self.d / "hold").touch()
+        self.assertEqual(self.run_("image"), 4)
+        (self.d / "hold").unlink()
+        (self.d / "i.env").write_text("MODELS=/nope\n")
+        self.assertEqual(self.run_("image"), 3)
+        (self.d / "i.env").unlink()
+        self.assertEqual(self.run_("image"), 3)
+        self.assertEqual((self.calls(), self.image.exists()), ([], False))
 
     def test_refused_while_off(self) -> None:
         for flag in (self.d / "hold", self.d / "flags" / "paused", self.d / "flags" / "gpu-gate"):
@@ -66,7 +90,7 @@ class FakeAgent(mod.Agent):
         self.t, self.want, self.alias, self.err = 0.0, "coder", "coder", ""
         self.swaps: list[str] = []
         self.sent: list[dict] = []
-        super().__init__(status_url="http://x", token="t", choice=d / "choice", off_files=(d / "hold",),
+        super().__init__(status_url="http://x", token="t", choice=d / "choice", off_files=(d / "hold",), image_choice=d / "image", conf=d,
                          clock=lambda: self.t)
 
     def loaded(self):
@@ -78,12 +102,15 @@ class FakeAgent(mod.Agent):
 
     def swap(self, verb):
         self.swaps.append(verb)
-        if self.err and verb == "uncensored":
+        if self.err and verb != "coder":
             return self.err
+        if verb != "beat":
+            self.choice.unlink(missing_ok=True)
+            self.image_choice.unlink(missing_ok=True)
         if verb == "uncensored":
             self.choice.touch()
-        elif verb == "coder":
-            self.choice.unlink(missing_ok=True)
+        elif verb == "image":
+            self.image_choice.touch()
         return ""
 
 
@@ -100,6 +127,27 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.a.swaps, ["uncensored"])
         self.a.alias = "uncensored"
         self.a.want = "coder"
+        self.a.step()
+        self.assertEqual(self.a.swaps[-1], "coder")
+
+    def test_image_is_a_third_choice(self) -> None:
+        self.a.step()
+        self.assertEqual(self.a.sent[-1]["models"], ["coder"])          # nothing else is set up in this folder
+        (self.d / "image.env").touch()
+        self.a.want = "image"
+        self.a.step()
+        self.assertEqual((self.a.swaps, self.a.selected()), (["image"], "image"))
+        self.assertEqual(self.a.sent[-1]["models"], ["coder", "image"])
+        self.a.alias, self.a.want = "image", "uncensored"
+        self.a.step()
+        self.assertEqual((self.a.swaps[-1], self.a.selected()), ("uncensored", "uncensored"))
+
+    def test_an_image_engine_that_never_starts_goes_back(self) -> None:
+        self.a.want = "image"
+        self.a.step()
+        self.a.alias = None
+        self.a.step()
+        self.a.t = 301
         self.a.step()
         self.assertEqual(self.a.swaps[-1], "coder")
 
@@ -133,7 +181,7 @@ class AgentTest(unittest.TestCase):
     def test_off_is_reported(self) -> None:
         (self.d / "hold").touch()
         self.a.step()
-        self.assertEqual(self.a.sent[-1], {"loaded": None, "off": True, "failed": ""})
+        self.assertEqual(self.a.sent[-1], {"loaded": None, "off": True, "failed": "", "models": ["coder"]})
 
 
 class ProgressTest(unittest.TestCase):
@@ -186,6 +234,28 @@ class LoadedTest(unittest.TestCase):
         url = f"http://127.0.0.1:{srv.server_port}"
         self.assertEqual(mod.Agent(status_url="http://x", token="t", llama_url=url, llama_key="k").loaded(), "uncensored")
         self.assertIsNone(mod.Agent(status_url="http://x", token="t", llama_url=url).loaded())
+
+    def test_knows_the_image_engine(self) -> None:
+        class Engine(BaseHTTPRequestHandler):                # like the real one: every route needs the key, no /health
+            def do_GET(self) -> None:  # noqa: N802
+                ok = self.path == "/v1/models" and self.headers.get("Authorization") == "Bearer k"
+                body = b'{"data": [{"id": "sd-cpp-local"}]}'
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_: object) -> None:
+                pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        d = Path(tempfile.mkdtemp())
+        a = mod.Agent(status_url="http://x", token="t", llama_url=f"http://127.0.0.1:{srv.server_port}", llama_key="k", image_choice=d / "image")
+        self.assertIsNone(a.loaded())                        # it still answers while llama-server should come back
+        (d / "image").touch()
+        self.assertEqual(a.loaded(), "image")
 
 
 if __name__ == "__main__":

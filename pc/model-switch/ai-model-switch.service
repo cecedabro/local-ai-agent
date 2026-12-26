@@ -1,5 +1,5 @@
 [Unit]
-Description=Model switch (coder / uncensored) for llama-server
+Description=Model switch (coder / uncensored / image) of the GPU
 After=network-online.target
 Wants=network-online.target
 

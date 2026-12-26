@@ -316,9 +316,9 @@ class App:
         self.waiters = [w for w in self.waiters if now - w["seen"] <= self.lease_ttl]
 
     def lent(self) -> bool:
-        """The uncensored model is (still) on the PC (SPEC §17): agent runs, which go to the PC directly, must wait."""
+        """Another model than coder is (still) on the PC (SPEC §17): agent runs, which go to the PC directly, must wait."""
         sw = self.gateway.switch if self.gateway else None
-        return bool(sw and (sw.target != "coder" or sw.since is not None or (sw.fresh() and sw.loaded == "uncensored")))
+        return bool(sw and (sw.target != "coder" or sw.since is not None or (sw.fresh() and sw.loaded in SPECIAL)))
 
     def lease(self, body: dict) -> dict:
         act, rid = body["action"], body["run_id"]
@@ -470,7 +470,7 @@ class App:
                 return {"job": None, "hold": "devbox update pending"}
             if self.lent():
                 self.db.commit()
-                return {"job": None, "hold": "uncensored model in use"}
+                return {"job": None, "hold": f"{self.gateway.switch.special()} model in use"}
             if self.db.execute("select 1 from jobs where state='running'").fetchone():
                 self.db.commit()
                 return {"job": None}                      # one GPU: one job at a time
@@ -565,6 +565,8 @@ class App:
                 code = exc.code
             except (OSError, ValueError):
                 code = 0
+            if code in (401, 404) and self.gateway and self.gateway.switch.runs("image"):
+                code = 200                                 # the image engine has no /health
             self.probe = {"t": now, "state": {200: "ready", 503: "loading"}.get(code, "unreachable")}
         return {"state": self.probe["state"], "checked": iso(self.probe["t"])}
 
@@ -839,6 +841,15 @@ class App:
 LANES = {"interactive": 0, "batch": 1}
 GATEWAY_PATHS = {"/v1/chat/completions", "/v1/completions"}
 GATEWAY_MAX_BODY = 16 * 1024 * 1024
+# The models that take coder's place for a while (SPEC §17, §19): how we call them, how long they stay without use (s),
+# and the name their server answers with on /v1/models.
+SPECIAL = {"uncensored": {"name": "The uncensored model", "idle": 3600, "id": "uncensored"},
+           "image": {"name": "The image model", "idle": 600, "id": "sd-cpp-local"}}
+MODELS = ("coder", *SPECIAL)
+IMAGE_PATH = "/v1/images"
+IMAGE_MAX_BODY = 64 * 1024
+IMAGE_TIMEOUT = 900
+IMAGE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*")     # a file below the model folder, never an absolute path
 
 
 def parse_clients(spec: str) -> dict[str, tuple[str, str]]:
@@ -905,21 +916,22 @@ class LoadWatch:
 
 
 class ModelSwitch:
-    """Which model llama-server should run (SPEC §17): `coder`, or `uncensored` while someone chats with it.
+    """Which model the PC should run (SPEC §17): `coder`, or one of SPECIAL while someone uses it.
     The PC's switch service (pc/model-switch) polls agent(); until it has reported once, `coder` runs as if this
     class did not exist. Attributes change under the gateway's `cond`; the lock order is cond, then app.lock."""
-    FRESH, FRESH_SWITCHING, IDLE, GRACE, TIMEOUT = 15, 120, 3600, 60, 400
+    FRESH, FRESH_SWITCHING, GRACE, TIMEOUT = 15, 120, 60, 400
 
     def __init__(self, app: App) -> None:
         self.app = app
         self.target, self.loaded = "coder", None
         self.seen: float | None = None                     # last report of the PC
         self.off = False
-        self.wanted: float | None = None                   # someone picked uncensored and waits for it
+        self.can: set[str] = {"coder", "uncensored"}       # what the PC says it can run
+        self.wanted: str | None = None                     # someone picked this model and waits for it
         self.since: float | None = None                    # a switch runs since then
-        self.ready_at: float | None = None                 # uncensored is up since then
-        self.used: float | None = None                     # last uncensored request
-        self.error, self.error_at = "", None
+        self.ready_at: float | None = None                 # the special model is up since then
+        self.used: float | None = None                     # last request to it
+        self.error, self.error_at, self.error_model = "", None, ""
         self.watch = LoadWatch()
 
     def fresh(self) -> bool:
@@ -927,7 +939,7 @@ class ModelSwitch:
         return self.seen is not None and self.app.clock() - self.seen < limit
 
     def busy_with(self) -> str:
-        """Why uncensored may not start now ("" when it may). Caller holds app.lock."""
+        """Why another model than coder may not start now ("" when it may). Caller holds app.lock."""
         self.app.expire_lease()
         if self.app.holder or self.app.waiters:
             return "An agent job is using the model; try again when it is done."
@@ -935,15 +947,22 @@ class ModelSwitch:
             return "An agent job is using the model; try again when it is done."
         return ""
 
-    def refusal(self) -> tuple[str, str] | None:
-        """(state, message) when uncensored can't be had now. Not while it is chosen already."""
-        if self.seen is None:
-            return "unavailable", "The uncensored model is not set up on the PC."
+    def runs(self, model: str) -> bool:
+        return self.fresh() and self.loaded == model
+
+    def special(self) -> str:
+        """The model that keeps agent runs waiting, for the message."""
+        return next((m for m in (self.target, self.loaded) if m in SPECIAL), "uncensored")
+
+    def refusal(self, model: str) -> tuple[str, str] | None:
+        """(state, message) when this special model can't be had now. Not while it is chosen already."""
+        if self.seen is None or model not in self.can:
+            return "unavailable", f"{SPECIAL[model]['name']} is not set up on the PC."
         if not self.fresh():
             return "unavailable", "The PC is asleep or not reachable."
         if self.off:
             return "unavailable", "The AI on the PC is switched off right now."
-        if self.target == "uncensored":
+        if self.target == model:
             return None
         with self.app.lock:
             why = self.busy_with()
@@ -952,11 +971,11 @@ class ModelSwitch:
     def can_run(self, model: str) -> bool:
         if self.since is not None or self.target != model:
             return False
-        return model == "coder" or (self.fresh() and self.loaded == "uncensored")
+        return model == "coder" or self.runs(model)
 
     def aim(self, model: str) -> None:
         """Change the target; the PC follows at its next poll. Only when nothing runs upstream."""
-        if model == "uncensored":
+        if model != "coder":
             with self.app.lock:                            # claims and leases read `target` under this lock
                 if self.busy_with():
                     self.wanted = None
@@ -972,40 +991,45 @@ class ModelSwitch:
         now = self.app.clock()
         if self.since is not None and (now - self.since > self.TIMEOUT or not self.fresh()):
             self.fail("The PC stopped answering during the switch." if not self.fresh() else "The switch took too long.")
-        if self.target == "uncensored" and (self.off or not self.fresh()):
+        if self.target != "coder" and (self.off or not self.fresh()):
             self.fail("The AI on the PC was switched off." if self.off else "The PC is asleep or not reachable.")
         if running or self.since is not None:
             return
+        ask = next_req["model"] if next_req else self.wanted       # what should run now, if anything
         if self.target == "coder":
-            if self.fresh() and self.loaded == "uncensored":
+            if self.fresh() and self.loaded in SPECIAL:
                 self.since = now                           # e.g. after a restart of this service
-            elif (next_req and next_req["model"] == "uncensored" and next_req["queued"] > (self.error_at or 0)) \
-                    or (not next_req and self.wanted is not None):
-                if self.refusal() is None:
-                    self.aim("uncensored")
+            elif ask in SPECIAL and (not next_req or next_req["queued"] > (self.error_at or 0)):
+                if self.refusal(ask) is None:
+                    self.aim(ask)
                 else:
                     self.wanted = None
             return
-        if next_req and next_req["model"] == "coder":
+        if ask and ask != self.target:
             if self.used is None and self.ready_at is not None and now - self.ready_at < self.GRACE:
                 return                                     # whoever waited for it gets a minute to send something
-            self.aim("coder")
-        elif not next_req and now - max(self.used or 0, self.ready_at or now) >= self.IDLE:
+            if ask in SPECIAL and self.refusal(ask) is not None:
+                self.wanted = None                         # enter() refuses the request itself
+                return
+            self.aim(ask)
+        elif not next_req and now - max(self.used or 0, self.ready_at or now) >= SPECIAL[self.target]["idle"]:
             self.aim("coder")
 
     def fail(self, why: str) -> None:
-        if self.target == "uncensored":
-            self.error, self.error_at = why, self.app.clock()
+        if self.target != "coder":
+            self.error, self.error_at, self.error_model = why, self.app.clock(), self.target
         self.target, self.since, self.wanted, self.ready_at, self.used = "coder", None, None, None, None
 
     def report(self, body: dict) -> None:
         """What the PC says: {"loaded", "off", "failed"}. Caller holds cond."""
         now = self.app.clock()
         self.seen, self.off = now, bool(body.get("off"))
-        self.loaded = body.get("loaded") if body.get("loaded") in ("coder", "uncensored") else None
-        if body.get("failed") and self.target == "uncensored":
+        self.loaded = body.get("loaded") if body.get("loaded") in MODELS else None
+        if isinstance(body.get("models"), list):           # an older switch service doesn't say: the two of before
+            self.can = {m for m in body["models"] if m in MODELS}
+        if body.get("failed") and self.target != "coder":
             print(f"model switch failed: {str(body['failed'])[:200]}", file=sys.stderr)
-            self.fail("The uncensored model could not start on the PC.")
+            self.fail(f"{SPECIAL[self.target]['name']} could not start on the PC.")
         elif self.since is not None and self.loaded is None and not self.off:
             self.watch.add(self.since, now, body.get("mb"), body.get("rss"))
         elif self.since is not None and self.loaded == self.target:
@@ -1020,8 +1044,9 @@ class ModelSwitch:
                     self.app.set_meta("switch_loads", loads)
                 self.app.db.commit()
             self.since = None
-            if self.target == "uncensored":
-                self.ready_at, self.wanted, self.error = now, None, ""
+            if self.target != "coder":
+                self.ready_at, self.error = now, ""
+                self.wanted = None if self.wanted == self.target else self.wanted
         elif self.since is not None and self.off:
             self.since = None                              # `ai off` or the CV stack: nothing loads now
 
@@ -1030,11 +1055,12 @@ class ModelSwitch:
             past = sorted((self.app.meta("switch_s") or {}).get(model) or [])
         return round(past[len(past) // 2]) if past else 45
 
-    def public(self, running: bool) -> dict:
+    def public(self, running: bool, about: str = "uncensored") -> dict:
+        """What runs, or how far the switch is, for someone who wants to use `about`."""
         now = self.app.clock()
         out = {"model": self.target, "state": "ready", "stage": "", "elapsed_s": 0, "expected_s": 0, "detail": "",
                "progress": None, "mb": None, "total_mb": None}
-        refused = self.refusal()
+        refused = self.refusal(about)
         if self.since is not None:
             out.update(state="switching", stage="stopping" if self.loaded else "loading",
                        elapsed_s=round(now - self.since), expected_s=self.expected(self.target))
@@ -1042,11 +1068,11 @@ class ModelSwitch:
                 with self.app.lock:
                     loads = (self.app.meta("switch_loads") or {}).get(self.target) or []
                 out.update(self.watch.public(self.since, now, loads))
-        elif self.wanted is not None and self.target == "coder" and not refused:
+        elif self.wanted == about and self.target != about and not refused:
             out.update(state="waiting", detail="Waiting for the current answer to finish.")
-        elif self.target == "coder" and refused:
+        elif self.target != about and refused:
             out.update(state=refused[0], detail=refused[1])
-        if self.target == "coder" and self.error_at is not None and now - self.error_at < 120 and self.error:
+        if self.target != about and self.error_model == about and self.error and now - (self.error_at or 0) < 120:
             out["detail"] = self.error
             if out["state"] == "ready":
                 out["state"] = "failed"
@@ -1060,6 +1086,7 @@ class Gateway:
 
     def __init__(self, app: App, clients: dict[str, tuple[str, str]], concurrency: int = 1) -> None:
         self.app, self.clients, self.concurrency = app, clients, max(1, concurrency)
+        self.image_clients: set[str] = set()               # who may ask for images (SPEC §19)
         self.cond = threading.Condition()
         self.waiting: list[dict] = []
         self.running: list[dict] = []
@@ -1086,7 +1113,7 @@ class Gateway:
     def enter(self, client: tuple[str, str], path: str, stream: bool, gone: Callable[[], bool],
               model: str = "coder") -> dict | None:
         """Wait for a turn (and for the right model, SPEC §17). None if the caller hung up while waiting; a dict
-        with "refused" when the uncensored model can't be had."""
+        with "refused" when a special model can't be had."""
         with self.cond:
             self.seq += 1
             req = {"seq": self.seq, "client": client[0], "lane": client[1], "path": path, "stream": stream,
@@ -1094,13 +1121,13 @@ class Gateway:
             self.waiting.append(req)
             while True:
                 self.switch.tick(bool(self.running), self._next())
-                if model == "uncensored" and self.switch.target != model:
-                    refused = self.switch.refusal()
-                    failed = self.switch.error_at is not None and self.switch.error_at >= req["queued"]
+                if model in SPECIAL and self.switch.target != model:
+                    refused = self.switch.refusal(model)
+                    failed = self.switch.error_model == model and (self.switch.error_at or 0) >= req["queued"]
                     if refused or failed:
                         self.waiting.remove(req)
                         self.cond.notify_all()
-                        self.record(req, 503, error="uncensored model not available")
+                        self.record(req, 503, error=f"{model} model not available")
                         return {"refused": self.switch.error if failed else refused[1]}
                 if len(self.running) < self.concurrency and self._next() is req and self.switch.can_run(model):
                     self.waiting.remove(req)
@@ -1118,7 +1145,7 @@ class Gateway:
         with self.cond:
             if req in self.running:
                 self.running.remove(req)
-            if req.get("model") == "uncensored":
+            if req.get("model") in SPECIAL:
                 self.switch.used = self.app.clock()
             self.cond.notify_all()
 
@@ -1164,21 +1191,21 @@ class Gateway:
             self.cond.notify_all()
             return {"want": self.switch.target}
 
-    def model_status(self) -> dict:
+    def model_status(self, about: str = "uncensored") -> dict:
         with self.cond:
-            return self.switch.public(bool(self.running))
+            return self.switch.public(bool(self.running), about)
 
-    def pick(self) -> tuple[int, dict]:
-        """Someone chose the uncensored model: start loading it before they type."""
+    def pick(self, model: str = "uncensored") -> tuple[int, dict]:
+        """Someone chose a special model: start loading it before they type."""
         with self.cond:
-            refused = self.switch.refusal()
+            refused = self.switch.refusal(model)
             if refused is None:
-                if self.switch.target != "uncensored":
-                    self.switch.wanted, self.switch.error = self.app.clock(), ""
+                if self.switch.target != model:
+                    self.switch.wanted, self.switch.error = model, ""
                     self.switch.tick(bool(self.running), self._next())
                 elif self.switch.since is None:
                     self.switch.used = self.app.clock()    # picked again: the idle time starts over
-            return (409 if refused else 202), self.switch.public(bool(self.running))
+            return (409 if refused else 202), self.switch.public(bool(self.running), model)
 
     def wrong_model(self, req: dict) -> bool:
         """Ask llama-server itself which model it runs, right before a request goes there. Once the PC has a
@@ -1187,7 +1214,7 @@ class Gateway:
             return False
         try:
             with self.app.llama_open(self.upstream("GET", "/v1/models", None), timeout=5) as r:
-                return json.loads(r.read())["data"][0]["id"] != req["model"]
+                return json.loads(r.read())["data"][0]["id"] != SPECIAL.get(req["model"], {}).get("id", req["model"])
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return req["model"] != "coder"
 
@@ -1254,6 +1281,101 @@ class Gateway:
         if not recorded:
             self.record(req, status, timings, error)
 
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        data = None if body is None else json.dumps(body).encode()
+        with self.app.llama_open(self.upstream(method, path, data), timeout=30) as r:
+            return json.loads(r.read())
+
+    def draw(self, handler: BaseHTTPRequestHandler, req: dict, job: dict) -> None:
+        """One image job (SPEC §19): hand it to the engine, tell the caller how far it is, then give the images. If the caller
+        leaves, the engine stops. The prompt and the engine's own words go nowhere else: not in the record, not in a log."""
+        if self.wrong_model(req):
+            handler.send(503, {"error": {"message": "the model is being switched", "type": "model_switch"}},
+                         headers={"Retry-After": "5"})
+            self.record(req, 503, error="another model was loaded")
+            return
+        try:
+            ident = str(self.call("POST", "/sdcpp/v1/img_gen", job)["id"])
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", ident):
+                raise ValueError
+        except urllib.error.HTTPError as exc:
+            code = 400 if exc.code == 400 else 502
+            handler.send(code, {"error": {"message": "The image engine refused these settings." if code == 400
+                                          else "The image engine did not answer.", "type": "engine"}})
+            self.record(req, code, error=f"engine answered {exc.code}")
+            return
+        except (OSError, ValueError, KeyError, TypeError):
+            handler.send(502, {"error": {"message": "model unreachable (PC asleep?)", "type": "gateway"}})
+            self.record(req, 502, error="engine unreachable")
+            return
+        here = f"/sdcpp/v1/jobs/{ident}"
+        status, error, done = 200, "", False
+
+        def tell(obj: dict) -> None:
+            handler.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
+            handler.wfile.flush()
+
+        try:
+            handler.close_connection = True
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.send_header("Cache-Control", "no-store")
+            handler.end_headers()
+            end, missed = time.monotonic() + IMAGE_TIMEOUT, 0
+            while not done:
+                if handler.client_gone():  # type: ignore[attr-defined]
+                    raise BrokenPipeError
+                try:
+                    st = self.call("GET", here)
+                    missed = 0
+                except (OSError, ValueError):
+                    missed += 1
+                    if missed > 5:
+                        raise
+                    time.sleep(1)
+                    continue
+                state = st.get("status")
+                if state == "completed":
+                    done = True
+                    images = [i["b64_json"] for i in (st.get("result") or {}).get("images", [])]
+                    for n, png in enumerate(images):
+                        tell({"image": n, "of": len(images), "png": png})
+                    tell({"done": True})
+                elif state in ("failed", "cancelled"):
+                    done, status, error = True, 502, f"image job {state}"
+                    tell({"error": "The image engine could not make this. A smaller size may work."})
+                else:
+                    pr = st.get("progress") or {}
+                    tell({"stage": str(pr.get("stage") or state)[:40], "pass": pr.get("pass"), "at": pr.get("completed"),
+                          "of": pr.get("total")})
+                    if time.monotonic() > end:
+                        status, error = 504, "image job took too long"
+                        tell({"error": "This took too long and was stopped."})
+                        break
+                    time.sleep(0.5)
+        except (BrokenPipeError, ConnectionResetError):
+            status, error = 499, "caller left during the image"
+        except (OSError, ValueError, KeyError, TypeError):
+            status, error = 502, "engine broke off"
+            try:
+                tell({"error": "The image engine stopped answering."})
+            except OSError:
+                pass
+        if not done:
+            self.stop_drawing(here)
+        self.record(req, status, error=error)
+
+    def stop_drawing(self, here: str) -> None:
+        """Cancel, and wait a moment until the engine really stopped: the next in the queue needs it."""
+        try:
+            self.call("POST", here + "/cancel", {})
+            for _ in range(30):
+                if self.call("GET", here).get("status") not in ("queued", "generating"):
+                    return
+                time.sleep(0.5)
+        except (OSError, ValueError):
+            pass
+
     def snapshot(self, now: float) -> dict:
         with self.cond:
             order = sorted(self.waiting, key=lambda r: (LANES[r["lane"]], r["seq"]))
@@ -1287,6 +1409,54 @@ class Gateway:
                            "requests_24h": last24.get(c, (0, 0))[0], "generated_24h": last24.get(c, (0, 0))[1]}
                           for c, n, p, g, ms, er in tally],
         }
+
+
+def image_job(body: object) -> dict:
+    """The job for the image engine, built from the few fields a caller may send (SPEC §19). The engine can do much more (run scripts,
+    read files, take pictures in): anything unknown is refused here, not passed on. ValueError says what is wrong."""
+    if not isinstance(body, dict):
+        raise ValueError("not an object")
+    if extra := set(body) - {"prompt", "width", "height", "seed", "count", "steps", "cfg", "sampler", "scheduler", "model", "loras"}:
+        raise ValueError(f"unknown field: {sorted(map(str, extra))[0][:40]}")
+
+    def whole(key: str, low: int, high: int, default: int | None = None) -> int:
+        v = body.get(key, default)
+        if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+            raise ValueError(f"{key} must be a whole number from {low} to {high}")
+        return v
+
+    def number(value: object, key: str, low: float, high: float) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise ValueError(f"{key} must be a number from {low:g} to {high:g}")
+        return float(value)
+
+    def name(value: object, key: str) -> str:
+        if not isinstance(value, str) or not IMAGE_NAME.fullmatch(value) or ".." in value:
+            raise ValueError(f"{key} is not a valid name")
+        return value
+
+    prompt = body.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
+        raise ValueError("prompt must be 1 to 8000 characters")
+    width, height = whole("width", 256, 2048), whole("height", 256, 2048)
+    if width % 16 or height % 16:
+        raise ValueError("width and height must be a multiple of 16")
+    sample: dict = {"sample_steps": whole("steps", 1, 80), "guidance": {"txt_cfg": number(body.get("cfg", 1.0), "cfg", 0, 20)}}
+    if "sampler" in body:
+        sample["sample_method"] = name(body["sampler"], "sampler")
+    if "scheduler" in body:
+        sample["scheduler"] = name(body["scheduler"], "scheduler")
+    model = body.get("model")
+    if not isinstance(model, dict) or set(model) != {"recipe", "files"} or not isinstance(model["files"], dict) or not 1 <= len(model["files"]) <= 6:
+        raise ValueError("model must have a recipe and files")
+    loras = body.get("loras", [])
+    if not isinstance(loras, list) or len(loras) > 4 or not all(isinstance(x, dict) and set(x) == {"file", "strength"} for x in loras):
+        raise ValueError("loras must be at most 4 of {file, strength}")
+    return {"prompt": prompt, "width": width, "height": height, "seed": whole("seed", 0, 2**31 - 1), "batch_count": whole("count", 1, 4, 1),
+            "sample_params": sample, "embed_image_metadata": False, "output_format": "png", "preview": "none",
+            "model": {"recipe": name(model["recipe"], "recipe"),
+                      "models": {name(k, "model part"): name(v, "model file") for k, v in model["files"].items()}},
+            "lora": [{"path": name(x["file"], "lora"), "multiplier": number(x["strength"], "strength", -2, 2)} for x in loras]}
 
 
 # ---------------------------------------------------------------------------- page
@@ -1997,10 +2167,12 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 lease_ttl: float = 180, probe_interval: float = 30, clock=time.time,
                 llama_key: str | None = None, job_ttl: float = 900,
                 job_owners: list[str] | None = None, gateway_clients: dict[str, tuple[str, str]] | None = None,
-                gateway_concurrency: int = 1, llama_ca: str | None = None) -> ThreadingHTTPServer:
+                gateway_concurrency: int = 1, llama_ca: str | None = None,
+                image_clients: tuple[str, ...] = ("dewdrop",)) -> ThreadingHTTPServer:
     app = App(db_path=db_path, token=token, llama_url=llama_url, llama_key=llama_key, llama_ca=llama_ca, lease_ttl=lease_ttl,
               probe_interval=probe_interval, job_ttl=job_ttl, clock=clock, job_owners=job_owners)
     gw = Gateway(app, gateway_clients or {}, gateway_concurrency)
+    gw.image_clients = set(image_clients)
     app.gateway = gw
 
     class Handler(BaseHTTPRequestHandler):
@@ -2038,7 +2210,8 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
             if client is None:
                 return self.send(401, {"error": {"message": "unknown key"}})
             if path == "/v1/model" and method == "GET":        # SPEC §17
-                return self.send(200, gw.model_status())
+                about = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("model", ["uncensored"])[0]
+                return self.send(200, gw.model_status(about if about in SPECIAL else "uncensored"))
             if gw.gpu_taken():
                 return self.send(503, {"error": {"message": GPU_TAKEN, "type": "gpu_taken"}}, headers={"Retry-After": "60"})
             if method == "GET":
@@ -2051,17 +2224,28 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                     return self.send(exc.code, exc.read())
                 except (OSError, ValueError):
                     return self.send(502, {"error": {"message": "model unreachable (PC asleep?)"}})
+            if path == IMAGE_PATH and client[0] not in gw.image_clients:
+                return self.send(403, {"error": {"message": "not for this client"}})
             if path == "/v1/model":
                 if client[1] != "interactive":
                     return self.send(403, {"error": {"message": "not for this client"}})
-                return self.send(*gw.pick())
-            if path not in GATEWAY_PATHS:
+                try:
+                    wish = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)) or b"{}")
+                    model = wish.get("model", "uncensored")
+                except (ValueError, AttributeError):
+                    model = None
+                if model not in SPECIAL:
+                    return self.send(400, {"error": {"message": "no such model"}})
+                if model == "image" and client[0] not in gw.image_clients:
+                    return self.send(403, {"error": {"message": "not for this client"}})
+                return self.send(*gw.pick(model))
+            if path not in GATEWAY_PATHS and path != IMAGE_PATH:
                 return self.send(404, {"error": {"message": "not found"}})
             try:
                 n = int(self.headers.get("Content-Length", 0))
             except ValueError:
                 return self.send(400, {"error": {"message": "bad length"}})
-            if n > GATEWAY_MAX_BODY:
+            if n > (IMAGE_MAX_BODY if path == IMAGE_PATH else GATEWAY_MAX_BODY):
                 return self.send(413, {"error": {"message": "too large"}})
             raw = self.rfile.read(n)
             try:
@@ -2070,16 +2254,25 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 return self.send(400, {"error": {"message": "bad json"}})
             if not isinstance(body, dict):
                 return self.send(400, {"error": {"message": "not an object"}})
-            model = "uncensored" if body.get("model") == "uncensored" else "coder"
+            job = None
+            if path == IMAGE_PATH:
+                try:
+                    job = image_job(body)
+                except ValueError as exc:
+                    return self.send(400, {"error": {"message": str(exc), "type": "bad_request"}})
+            model = "image" if job else "uncensored" if body.get("model") == "uncensored" else "coder"
             if model == "uncensored" and client[1] != "interactive":
                 return self.send(403, {"error": {"message": "not for this client"}})
-            req = gw.enter(client, path, bool(body.get("stream")), self.client_gone, model)
+            req = gw.enter(client, path, bool(job or body.get("stream")), self.client_gone, model)
             if req is None:
                 return
             if "refused" in req:
                 return self.send(503, {"error": {"message": req["refused"], "type": "model_unavailable"}})
             try:
-                gw.forward(self, req, raw)
+                if job:
+                    gw.draw(self, req, job)
+                else:
+                    gw.forward(self, req, raw)
             finally:
                 gw.leave(req)
 

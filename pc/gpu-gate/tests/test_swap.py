@@ -44,6 +44,7 @@ class SwapTest(unittest.TestCase):
         self.assertEqual(self.swap("in").returncode, 0)
         self.assertTrue((self.flags / "paused").exists() and (self.flags / "busy").exists())
         self.assertIn("systemctl stop llama-server", self.calls())
+        self.assertIn("systemctl stop image-server", self.calls())
         self.assertIn("-p cv-skills", self.calls())
         self.assertIn("compose.gpu.yml", self.calls())
         self.assertIn("up -d", self.calls())

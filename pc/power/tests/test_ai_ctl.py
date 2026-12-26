@@ -84,6 +84,7 @@ class AiCtlTest(unittest.TestCase):
         self.assertTrue(self.hold.exists())
         self.assertTrue((self.flags / "paused").exists())
         self.assertIn("systemctl stop llama-server", self.calls())
+        self.assertIn("systemctl stop image-server", self.calls())
         self.assertEqual(self.posts, [])                          # the gate was idle: nothing to stop
         self.assertIn("ai on", res.stdout)
 

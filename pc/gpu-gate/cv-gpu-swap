@@ -40,6 +40,7 @@ case "${1:-}" in
     precheck
     touch "${FLAGS}/gpu-gate" "${FLAGS}/paused" "${FLAGS}/busy"
     systemctl stop llama-server
+    systemctl stop image-server 2>/dev/null || true      # the image engine, if somebody was making images
     { sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory; } 2>/dev/null || true  # free RAM
     compose up -d --remove-orphans
     echo "stack starting" ;;

@@ -2,16 +2,20 @@
 # Root helper of the model switch. Installed to /usr/local/sbin/ai-model-swap (root:root 0755); the ai-model
 # user may run exactly this via sudoers (ai-model-switch.sudoers), nothing else.
 #   ai-model-swap uncensored   run llama-server with /etc/llama/uncensored.env on top of the normal settings
+#   ai-model-swap image        stop llama-server and run the image engine (imagegen/pc/image-server.service)
 #   ai-model-swap coder        back to the normal model
 #   ai-model-swap beat         keep the PC awake (the busy flag is a heartbeat with a 20 min TTL)
 # The choice lives in /run, so a reboot always comes back with the normal model. While AI is off (`ai off`) or the
-# CV stack has the GPU, "uncensored" is refused (exit 4) and "coder" only clears the choice.
+# CV stack has the GPU, the other two are refused (exit 4) and "coder" only clears the choice.
+# llama-server and image-server never run together: systemd stops the one before it starts the other (Conflicts=).
 set -euo pipefail
 
 FLAGS=${AI_FLAGS:-/run/ai}
 HOLD=${AI_HOLD:-/var/lib/ai/hold}
 CONF=${AI_UNCENSORED_ENV:-/etc/llama/uncensored.env}
+IMAGE_CONF=${AI_IMAGE_ENV:-/etc/llama/image.env}
 CHOICE=${AI_MODEL_CHOICE:-/run/ai-model/override.env}
+IMAGE_CHOICE=${AI_IMAGE_CHOICE:-/run/ai-model/image}
 
 off() { [[ -e "${HOLD}" || -e "${FLAGS}/paused" || -e "${FLAGS}/gpu-gate" ]]; }
 
@@ -26,17 +30,29 @@ case "${1:-}" in
     [[ -n "${model}" && -r "${model}" ]] || { echo "model file missing" >&2; exit 3; }
     grep -qx 'ALIAS=uncensored' "${CONF}" || { echo "${CONF} needs ALIAS=uncensored" >&2; exit 3; }
     install -d -m 0755 "$(dirname "${CHOICE}")"
+    rm -f "${IMAGE_CHOICE}"
     install -m 0644 "${CONF}" "${CHOICE}"
     busy
     systemctl restart llama-server
     echo "loading uncensored" ;;
-  coder)
+  image)
+    if off; then echo "AI is off or the GPU is lent out" >&2; exit 4; fi
+    [[ -r "${IMAGE_CONF}" ]] || { echo "not set up: ${IMAGE_CONF} is missing" >&2; exit 3; }
+    models=$(sed -n 's/^MODELS=//p' "${IMAGE_CONF}" | tail -1)
+    [[ -n "${models}" && -d "${models}" ]] || { echo "model folder missing" >&2; exit 3; }
+    install -d -m 0755 "$(dirname "${IMAGE_CHOICE}")"
     rm -f "${CHOICE}"
+    touch "${IMAGE_CHOICE}"
+    busy
+    systemctl restart image-server
+    echo "loading the image engine" ;;
+  coder)
+    rm -f "${CHOICE}" "${IMAGE_CHOICE}"
     if off; then echo "normal model chosen; nothing started"; exit 0; fi
     systemctl restart llama-server
     echo "loading coder" ;;
   beat)
     busy; echo beat ;;
   *)
-    echo "usage: ai-model-swap uncensored|coder|beat" >&2; exit 2 ;;
+    echo "usage: ai-model-swap uncensored|image|coder|beat" >&2; exit 2 ;;
 esac

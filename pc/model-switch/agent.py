@@ -18,7 +18,8 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-MODELS = ("coder", "uncensored")
+MODELS = ("coder", "uncensored", "image")
+ENGINE = "sd-cpp-local"          # what the image engine answers on /v1/models
 
 
 def log(msg: str) -> None:
@@ -29,12 +30,14 @@ class Agent:
     def __init__(self, *, status_url: str, token: str, llama_url: str = "http://127.0.0.1:8080",
                  llama_key: str = "",
                  swap_cmd: list[str] | None = None, choice: Path = Path("/run/ai-model/override.env"),
+                 image_choice: Path = Path("/run/ai-model/image"), conf: Path = Path("/etc/llama"),
                  off_files: tuple[Path, ...] = (Path("/var/lib/ai/hold"), Path("/run/ai/paused"), Path("/run/ai/gpu-gate")),
                  proc: Path = Path("/proc"), load_timeout: float = 300, clock: Callable[[], float] = time.monotonic) -> None:
         self.status_url, self.token, self.llama_url = status_url.rstrip("/"), token, llama_url.rstrip("/")
         self.llama_key = llama_key
         self.swap_cmd = swap_cmd or ["sudo", "-n", "/usr/local/sbin/ai-model-swap"]
         self.choice, self.off_files, self.load_timeout, self.clock = choice, off_files, load_timeout, clock
+        self.image_choice, self.conf = image_choice, conf
         self.proc = proc
         self.read_from = 0                     # the disks' read counter (MB) just before a load
         self.loading = False                   # a model is being loaded: poll faster, the loading bar follows it
@@ -43,24 +46,29 @@ class Agent:
         self.next_beat = 0.0
 
     def selected(self) -> str:
-        return "uncensored" if self.choice.exists() else "coder"
+        return "image" if self.image_choice.exists() else "uncensored" if self.choice.exists() else "coder"
+
+    def models(self) -> list[str]:
+        """What this PC can run: a model without its settings file is not set up."""
+        return ["coder", *(m for m in ("uncensored", "image") if (self.conf / f"{m}.env").exists())]
 
     def off(self) -> bool:
         return any(p.exists() for p in self.off_files)
 
     def loaded(self) -> str | None:
-        """The alias llama-server answers with, or None while it loads or is down."""
+        """The alias llama-server (or the image engine) answers with, or None while it loads or is down."""
         try:
-            with urllib.request.urlopen(self.llama_url + "/health", timeout=3) as r:
-                if r.status != 200:
-                    return None
+            if self.selected() != "image":                                   # the image engine has no /health
+                with urllib.request.urlopen(self.llama_url + "/health", timeout=3) as r:
+                    if r.status != 200:
+                        return None
             req = urllib.request.Request(self.llama_url + "/v1/models",      # this one needs the key, /health doesn't
                                          headers={"Authorization": f"Bearer {self.llama_key}"})
             with urllib.request.urlopen(req, timeout=3) as r:
                 name = json.loads(r.read())["data"][0]["id"]
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return None
-        return name if name in MODELS else None
+        return "image" if name == ENGINE else name if name in MODELS else None
 
     def disk_mb(self) -> int:
         """MB read from all disks since boot. A load reads the whole model file, so this is its real progress."""
@@ -75,12 +83,12 @@ class Agent:
         return total // 2048
 
     def memory_mb(self) -> int | None:
-        """How much of the model file llama-server has in memory (RssFile, readable without root). It drops once the
+        """How much of the model file the server has in memory (RssFile, readable without root). It drops once the
         file has been read and the server starts up."""
         pids = []
         for comm in self.proc.glob("[0-9]*/comm"):
             try:
-                if comm.read_text().strip() == "llama-server":
+                if comm.read_text().strip() in ("llama-server", "sd-server"):
                     pids.append(int(comm.parent.name))
             except (OSError, ValueError):
                 continue
@@ -116,13 +124,13 @@ class Agent:
         loaded, off, selected = self.loaded(), self.off(), self.selected()
         if loaded == selected or off:
             self.loading_since = None
-        elif selected == "uncensored":
+        elif selected != "coder":
             if self.loading_since is None:
                 self.loading_since = self.clock()
             if self.clock() - self.loading_since > self.load_timeout:
                 self.fail(f"the model was not ready after {self.load_timeout:.0f} s")
                 loaded = None
-        body = {"loaded": None if off else loaded, "off": off, "failed": self.failed}
+        body = {"loaded": None if off else loaded, "off": off, "failed": self.failed, "models": self.models()}
         self.loading = loaded is None and not off
         if self.loading:
             body["rss"] = self.memory_mb()
@@ -136,22 +144,22 @@ class Agent:
         want = out["want"]
         if want == "coder":
             self.failed = ""
-        if want != self.selected() and not (want == "uncensored" and self.failed):
+        if want != self.selected() and not (want != "coder" and self.failed):
             log(f"switching to {want}")
             self.read_from = self.disk_mb()
             err = self.swap(want)
             self.loading = True
             self.loading_since = None
-            if err and want == "uncensored":
+            if err and want != "coder":
                 self.fail(err)
             elif err:
                 log(f"switch to {want} failed: {err}")
-        elif want == "uncensored" and not self.failed and not off and self.clock() >= self.next_beat:
+        elif want != "coder" and not self.failed and not off and self.clock() >= self.next_beat:
             self.next_beat = self.clock() + 60
             self.swap("beat")
 
     def fail(self, why: str) -> None:
-        log(f"uncensored failed: {why}")
+        log(f"{self.selected()} failed: {why}")
         self.failed, self.loading_since = why, None
         if self.selected() != "coder":
             self.swap("coder")
