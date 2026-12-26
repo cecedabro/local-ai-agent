@@ -112,6 +112,42 @@ def test_make_look_and_delete(app, me, gw, tmp_path):
     assert me.delete(f"/api/images/{i}").status_code == 404 and len(list((tmp_path / "pictures").iterdir())) == 2
 
 
+def a_photo(size=(1200, 800), kind="JPEG", **more) -> str:
+    out = io.BytesIO()
+    Image.new("RGB", size, "blue").save(out, kind, **more)
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def test_edit_a_photo(app, me, gw, tmp_path):
+    exif = Image.Exif()
+    exif[0x010E], exif[0x0112] = "HIDDEN-PLACE", 6                      # a description, and "turn me a quarter"
+    r = me.post("/api/images", json={"sealed": seal(app, {"prompt": "give me a red hat", "photo": a_photo(exif=exif)})})
+    assert r.status_code == 202, r.text
+    st = finished(me)
+    job, sent = gw.jobs[0], base64.b64decode(gw.jobs[0]["photo"])
+    assert st["error"] == "" and (job["width"], job["height"]) == (832, 1248) and "klein" in job["model"]["recipe"]
+    with Image.open(io.BytesIO(sent)) as im:
+        assert (im.format, im.size) == ("PNG", (832, 1248)) and not im.getexif()
+    assert b"HIDDEN-PLACE" not in sent
+    row = me.get("/api/images").json()["images"][0]
+    assert row["settings"]["edited"] is True and len(list((tmp_path / "pictures").iterdir())) == 2      # the result and its thumbnail; not the photo
+
+
+@pytest.mark.parametrize("form, says", [
+    ({"prompt": "take off her clothes"}, "of a photo"), ({"prompt": "nude child"}, "under 18"), ({"prompt": "a red hat", "model": "z-image-turbo"}, "can't edit"),
+    ({"prompt": "a red hat", "photo": base64.b64encode(b"<svg/>").decode()}, "not a photo"), ({"prompt": "a red hat", "photo": 5}, "not a photo"),
+    ({"prompt": "a red hat", "photo": ""}, "not a photo"), ({"prompt": "a red hat", "photo": a_photo((900, 100))}, "too long")])
+def test_photos_that_are_refused(app, me, gw, form, says):
+    r = me.post("/api/images", json={"sealed": seal(app, {"photo": a_photo(), **form})})
+    assert r.status_code == 422 and says in r.json()["error"] and not gw.jobs and not gw.picks
+
+
+def test_a_photo_can_not_be_a_bomb(app, me, gw):
+    big = a_photo((8000, 6000), "PNG")
+    r = me.post("/api/images", json={"sealed": seal(app, {"prompt": "a red hat", "photo": big})})
+    assert r.status_code == 422 and "too big" in r.json()["error"] and not gw.jobs
+
+
 def test_nothing_readable_on_disk_and_both_keys_are_needed(app, me, tmp_path, caplog):
     make(app, me)
     i = finished(me)["made"][0]

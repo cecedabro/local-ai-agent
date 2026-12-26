@@ -1,7 +1,8 @@
 # Findings
 
 Looked up and measured on 2026-12-26. "Measured here" = read from our own machines. "Published" = somebody else's test, with the
-source at the bottom. "Estimate" = calculated, not tested. **No image has been made on our PC yet.**
+source at the bottom. "Estimate" = calculated, not tested. What we measured on our own PC
+since then is in [README.md](README.md).
 
 ## 1. The hardware
 
@@ -67,12 +68,16 @@ background) are two different looks. The test does both.
 
 ## 4. Licences, in plain words
 
-Not legal advice. I read Krea's and Qwen's texts myself; FLUX's was read by a helper, because the page is behind a sign-in.
+Not legal advice. All read in full on 2026-12-26: [Krea's licence](https://cdn.jsdelivr.net/gh/krea-ai/krea-2@db3984fbc6e13b34c0064990fc2d95ac64d00058/assets/hf_samples/LICENSE.pdf)
+and [use policy](https://www.krea.ai/krea-2-use-policy), [FLUX's use policy](https://bfl.ai/legal/usage-policy), and FLUX's licence from public copies of the
+model (four were identical), because the official page is behind a sign-in. **Cédric accepted both licences and policies on 2026-12-26.**
 
-- **FLUX 3 Klein:** private use is fine and the output is yours. Selling pictures is allowed under $5M a year, but then you must
-  filter or check them. The text is not clear about letting family use it for free. It has a separate usage policy that we have not read.
-- **Krea 2:** §4.2 says you *must* have content filters. Checking images by hand counts as one. Fine while you are the only user and
-  look at every image yourself; with other users you need a real filter.
+- **FLUX 3 Klein:** private use is free, and they claim no ownership of the pictures. Selling pictures is allowed under $5M a year, but then you must
+  filter them or review them before sharing (§2e). Not clear about letting somebody else use your setup.
+- **Krea 2:** private use is free and the pictures are yours. §4.2 asks for a content check from **everybody**, also in private; a prompt filter and
+  checking by hand both count. So: Cédric looks at every picture himself, and nobody else uses it until finished pictures are checked by a program.
+- **Both forbid:** sexual images of minors, sexual images of real people without consent, deepfakes meant to deceive, harassment, fraud, military use,
+  surveillance, breaking the law or somebody's rights, removing watermarks. Both can be ended by the maker, and you pay the costs of a claim about your use.
 - **Qwen-Image-2.1:** research and evaluation only.
 - **Z-Image, Chroma:** Apache 2.0, do what you like.
 

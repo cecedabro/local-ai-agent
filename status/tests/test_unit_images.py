@@ -1,6 +1,7 @@
 """Tests for images (SPEC §19): the third model, and the narrow road to the image engine. Run: make check"""
 from __future__ import annotations
 
+import base64
 import json
 import threading
 import time
@@ -209,6 +210,19 @@ class ImageTest(Base):
         app_ = self.servers[-1].app
         app_.probe["t"] = None
         self.assertEqual(app_.model()["state"], "ready")
+
+
+class PhotoTest(unittest.TestCase):
+    def test_only_a_picture_goes_in(self) -> None:
+        for start in (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff\xe0"):
+            photo = base64.b64encode(start + b"rest").decode()
+            self.assertEqual(app.image_job({**JOB, "photo": photo})["ref_images"], [photo])
+        self.assertNotIn("ref_images", app.image_job(JOB))
+        for bad in ("/etc/passwd", "http://127.0.0.1/x.png", "", None, 5, ["iVBORw0KGgo="], base64.b64encode(b"GIF89a").decode(), "data:image/png;base64,iVBORw0KGgo="):
+            with self.assertRaises(ValueError):
+                app.image_job({**JOB, "photo": bad})
+        with self.assertRaises(ValueError):
+            app.image_job({**JOB, "ref_images": ["iVBORw0KGgo="]})
 
 
 if __name__ == "__main__":

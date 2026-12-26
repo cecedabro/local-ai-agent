@@ -70,7 +70,17 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-form option{color:var(--ink);background:var(--menu)}
 .im-form :is(select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .im-cbar .iconbtn{flex:none}
+.im-cbar select[hidden]{display:none}
+.im-photo{display:flex;align-items:center;gap:12px;padding:4px 6px 8px;animation:im-in .2s ease-out}
+.im-photo[hidden]{display:none}
+.im-photo img{width:56px;height:56px;object-fit:cover;border-radius:12px;border:1px solid var(--stroke)}
+.im-photo span{flex:1;display:grid;gap:2px;font-size:13.5px;min-width:0}
+.im-photo small{color:var(--muted)}
 .im-cbar #im-count{flex:none;width:66px}
+.im-cbar{flex-wrap:wrap}
+.im-cbar #im-model{font-weight:600}
+.im-cbar :is(#im-model,#im-style){min-width:142px}
+.im-cbar #im-size{min-width:104px}
 #im-all[aria-expanded=true]{color:var(--link);border-color:var(--accent)}
 #im-make{padding:9px 22px;font-weight:650;min-width:84px}
 .im-more{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:10px 8px;margin:2px 0 6px;border-top:1px solid var(--line);animation:im-in .2s ease-out}
@@ -107,8 +117,8 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
   #im-pill::before{display:inline-block;margin-right:7px}
   .im-cbar{gap:7px;flex-wrap:wrap}
   .im-form select{padding:8px 24px 8px 10px;font-size:16px;background-position:right 9px center}
-  .im-cbar #im-style{flex:1 1 55%}
-  .im-cbar #im-size{flex:1 1 35%}
+  .im-cbar :is(#im-model,#im-style){flex:1 1 40%}
+  .im-cbar #im-size{flex:1 1 30%}
   .im-more{grid-template-columns:1fr 1fr;max-height:38dvh;overflow-y:auto}
   .im-more input{font-size:16px}
   .im-steps{display:flex;justify-content:space-between;font-size:12px;gap:6px;white-space:nowrap}

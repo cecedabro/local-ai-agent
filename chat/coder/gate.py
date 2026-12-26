@@ -34,7 +34,7 @@ LINK_HOURS = 48              # device links (invites keep their 7 days, SPEC §3
 PUBLIC_PREFIXES = ("/static/",)
 PUBLIC_PATHS = frozenset({"/manifest.json", "/apple-touch-icon.png", "/favicon.ico"})
 ENTER_PATH = "/api/enter"
-INVITE_PATHS = frozenset({("GET", "/invite"), ("POST", "/api/invites/accept")})
+INVITE_PATHS = frozenset({("GET", "/invite"), ("POST", "/api/invites/accept"), ("POST", "/api/channel"), ("POST", "/api/sealed")})
 
 LOCKED_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
               "manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")

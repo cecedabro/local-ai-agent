@@ -568,8 +568,8 @@ Judge: `status/tests/test_unit_tls.py`, `pc/tls-front/tests/`.
 
 - Only the clients in `image_clients` (`dewdrop`) may ask for it or use it, else **403**. It goes back to `coder` after 10 minutes without an image.
 - `POST /v1/images`: `{"prompt", "width", "height", "seed", "steps", "model": {"recipe", "files": {part: file}}, "count"?: 1–4, "cfg"?, "sampler"?, "scheduler"?,
-  "loras"?: [{"file", "strength"}]}`, at most 64 kB. Sizes are multiples of 16 from 256 to 2048. File names are below the model folder, never absolute, never with `..`.
-  **Any other field → 400.** The engine can also read files, run scripts and take pictures in; the gateway builds the job itself, so none of that can be reached.
+  "loras"?: [{"file", "strength"}], "photo"?: base64 of a PNG or JPEG to edit}`, at most 12 MB. Sizes are multiples of 16 from 256 to 2048. File names are below the model folder, never absolute, never with `..`.
+  **Any other field → 400.** The engine can also read files and run scripts; the gateway builds the job itself, so none of that can be reached.
 - It waits in the queue of §11 like a chat, and for its model like §17. Then the answer is a stream of `data:` lines: `{"stage", "pass", "at", "of"}` twice a second,
   one `{"image": n, "of", "png": base64}` per picture, and `{"done": true}`; or `{"error": text}`.
 - When the caller leaves, the engine is told to stop. At most 15 minutes.

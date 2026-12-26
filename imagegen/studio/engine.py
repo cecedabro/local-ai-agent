@@ -36,14 +36,23 @@ def presets(path: Path = PRESETS) -> dict[str, Any]:
 
 def options(p: dict[str, Any]) -> dict[str, Any]:
     """What the page needs to draw its form."""
-    return {"models": [{"id": k, "label": m["label"], "about": m.get("about", ""), "steps": m["steps"], "cfg": m["cfg"]} for k, m in p["models"].items()],
+    return {"models": [{"id": k, "label": m["label"], "about": m.get("about", ""), "steps": m["steps"], "cfg": m["cfg"], "edit": m.get("edit", False)} for k, m in p["models"].items()],
             "styles": [{"id": k, "label": s["label"], "text": s["text"], "model": s.get("model")} for k, s in p["styles"].items()],
             "sizes": [{"id": k, "width": w, "height": h} for k, (w, h) in p["sizes"].items()], "limits": p["limits"], "prompt_max": PROMPT_MAX}
 
 
-def job(p: dict[str, Any], form: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def shape(width: int, height: int) -> tuple[int, int]:
+    """The size of an edited photo: the shape of the photo, about 1 megapixel, sides a multiple of 16."""
+    if max(width, height) > 4 * min(width, height):
+        raise Wrong("This photo is too long and narrow. Crop it first.")
+    scale = (1024 * 1024 / (width * height)) ** 0.5
+    return tuple(max(256, min(2048, round(x * scale / 16) * 16)) for x in (width, height))  # type: ignore[return-value]
+
+
+def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the job for the gateway, the settings to remember with the image). form: prompt, and what differs from the defaults of
-    model, style, size, count, seed, steps and cfg. Without a seed a random one is picked, so every image can be made again."""
+    model, style, size, count, seed, steps and cfg. Without a seed a random one is picked, so every image can be made again.
+    photo: the width and height of the picture that is edited; the caller adds the picture itself to the job."""
     def whole(key: str, default: int, low: int, high: int) -> int:
         v = form.get(key)
         if v is None:
@@ -65,16 +74,18 @@ def job(p: dict[str, Any], form: dict[str, Any]) -> tuple[dict[str, Any], dict[s
     if len(prompt) > PROMPT_MAX:
         raise Wrong(f"The text can be at most {PROMPT_MAX} characters.")
     style = one_of("style", p["styles"], next(iter(p["styles"])))
-    model = one_of("model", p["models"], p["styles"][style].get("model") or next(iter(p["models"])))
+    model = one_of("model", p["models"], p["styles"][style].get("model") or next(k for k, m in p["models"].items() if m.get("edit") or not photo))
+    if photo and not p["models"][model].get("edit"):
+        raise Wrong(f"{p['models'][model]['label']} can't edit photos. Choose a FLUX model.")
     if p["styles"][style].get("model", model) != model:
         raise Wrong("This style works only with its own model.")
     size = one_of("size", p["sizes"], next(iter(p["sizes"])))
-    m, (width, height) = p["models"][model], p["sizes"][size]
+    m, (width, height) = p["models"][model], shape(*photo) if photo else p["sizes"][size]
     cfg = form.get("cfg", m["cfg"])
     if isinstance(cfg, bool) or not isinstance(cfg, (int, float)) or not 0 <= cfg <= 20:
         raise Wrong("cfg must be a number from 0 to 20.")
     settings = {"model": model, "style": style, "size": size, "width": width, "height": height, "steps": whole("steps", m["steps"], 1, p["limits"]["max_steps"]),
-                "cfg": cfg, "seed": whole("seed", secrets.randbelow(2**31 - 8), 0, 2**31 - 8)}
+                "cfg": cfg, "seed": whole("seed", secrets.randbelow(2**31 - 8), 0, 2**31 - 8), **({"edited": True} if photo else {})}
     out = {"prompt": p["styles"][style]["text"].replace("{prompt}", prompt.rstrip(".")), "width": width, "height": height, "seed": settings["seed"],
            "count": whole("count", 1, 1, p["limits"]["max_images"]), "steps": settings["steps"], "cfg": cfg,
            "model": {"recipe": m["recipe"], "files": m["files"]}, "loras": p["styles"][style].get("loras", [])}
@@ -82,12 +93,12 @@ def job(p: dict[str, Any], form: dict[str, Any]) -> tuple[dict[str, Any], dict[s
     return out, settings
 
 
-async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None) -> AsyncIterator[dict[str, Any]]:
+async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None, verify: Any = True) -> AsyncIterator[dict[str, Any]]:
     """{"stage", "at", "of"} while it draws, then {"png": bytes, "n": which} per image. Failed says why it stopped. Leaving the loop, or
     cancelling the task, closes the connection; the gateway then stops the engine."""
     wait = httpx.Timeout(10, read=960)                       # nothing comes back while another answer is being written
     try:
-        async with httpx.AsyncClient(timeout=wait, transport=transport) as client:
+        async with httpx.AsyncClient(timeout=wait, transport=transport, verify=verify) as client:
             async with client.stream("POST", url.rstrip("/") + "/images", json=body, headers={"Authorization": f"Bearer {key}"}) as r:
                 if r.status_code != 200:
                     raise Failed(_reason(await r.aread()))

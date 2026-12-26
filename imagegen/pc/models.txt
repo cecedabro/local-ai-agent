@@ -4,3 +4,15 @@ be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635 6201001296 diff
 # Its text reader: Qwen's own file, Apache 2.0. Not the "fp8_mixed" one next to the model: this engine can't read that format.
 8c2f07f26af9747e41988551106f149b03eb9b5cb6df636027b6bf6278473300 4280404704 text_encoders/Qwen3-4B-Q8_0.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q8_0.gguf
 afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38 335304388 vae/flux1-ae.safetensors https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors
+# FLUX.2 Klein 4B, Apache 2.0 (black-forest-labs/FLUX.2-klein-4B), made smaller by the engine's author. Same text reader as Z-Image.
+0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28 4300629440 diffusion_models/flux-2-klein-4b-Q8_0.gguf https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q8_0.gguf
+868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3 336211292 vae/flux2-vae.safetensors https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors
+# Z-Image, the full version of Z-Image Turbo, Apache 2.0. Same text reader and vae.
+eb2b470694fbd9778f15efd309000ea0091312c018c10a352c120b1da9bf4279 6201001296 diffusion_models/z_image_int8_convrot.safetensors https://huggingface.co/Comfy-Org/z_image/resolve/94d47a468ec820d29a5dc09d4642539d76d49542/split_files/diffusion_models/z_image_int8_convrot.safetensors
+# FLUX 3 Image Klein, FLUX Kommunity License: Cédric accepted it and the usage policy on 2026-12-26 (FINDINGS.md §4). Same vae as FLUX.2.
+8b71ffd749bcacbd50cc0acca4f2d31a044c94412743e1e780db99bf13f89752 6151716032 diffusion_models/flux3-image-klein-Q8_0.gguf https://huggingface.co/leejet/flux-3-image-klein-GGUF/resolve/57dfa91df2284f4985a4107c399d05d12e0f9b63/flux3-image-klein-Q8_0.gguf
+# The text reader of FLUX 3 Klein and Krea 2.
+32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c 4858559240 text_encoders/qwen3vl_4b_int8_convrot.safetensors https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/qwen3vl_4b_int8_convrot.safetensors
+# Krea 2 Turbo, Krea 2 Community License: Cédric accepted it and the use policy on 2026-12-26. It requires a content check (FINDINGS.md §4).
+bc12f539de7a7a6ddf9bac17ec6e5bfecd42c3517190f491131d8464a1034b40 7486289184 diffusion_models/krea2_turbo-Q4_K_M.gguf https://huggingface.co/vantagewithai/Krea-2-Turbo-GGUF/resolve/390847e2835c16bdf82303731e3d35b874760d89/krea2_turbo-Q4_K_M.gguf
+a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f 253806246 vae/qwen_image_vae.safetensors https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/vae/qwen_image_vae.safetensors

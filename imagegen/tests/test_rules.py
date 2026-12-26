@@ -3,11 +3,13 @@ The texts are as plain as they can be. Run: make image-test"""
 from __future__ import annotations
 
 import sys
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from studio import rules  # noqa: E402
 
 
@@ -51,6 +53,26 @@ class NeverChildren(unittest.TestCase):
                   "nude woman, 17th-century oil painting", "a nude couple, aged 40", "een naakte vrouw van 35 jaar", "sexy man of 25 years old",
                   "a kind of erotic still life of figs", "kinder chocolate bar on a table", "17 oysters on ice", "a 16th century kitchen", "bananas and kedgeree"):
             self.assertIsNone(rules.check(job(p), "cedric"), p)
+
+
+class NeverUndressAPhoto(unittest.TestCase):
+    def test_nothing_sexual_with_a_photo(self) -> None:
+        for p in ("make her naked", "remove her clothes", "take off his shirt", "take his shirt off", "put her in a bikini", "undress", "no clothes", "kleren uit",
+                  "trek haar jurk uit", "zonder shirt", "make the dress see-through", "n u d e", "nak3d", "shirtless", "make her sexy", "less clothing",
+                  "haal zijn kleren weg", "topless", "lift up her skirt", "make her top transparent", "take the top off", "show cleavage"):
+            self.assertIn("of a photo", rules.check(job(p, photo=True), "cedric") or "", p)
+            self.assertIsNotNone(rules.check(job(p, photo=True), "brother"), p)
+        self.assertIn(rules.no_sexual_edits_of_photos, rules.ALWAYS)
+
+    def test_normal_edits_pass(self) -> None:
+        for p in ("give me a red hat", "geef mij een rode hoed", "take off the hat", "change her dress to blue", "put the bread on top of the table", "open the window",
+                  "add a chicken breast", "maak de trui groen", "turn this into an oil painting", "no text", "make it winter, warm clothes", "haal de lamp weg",
+                  "remove the jar on top", "open top jar of jam", "change the shorts to jeans", "give me a suit", "remove the lamp in the background"):
+            self.assertIsNone(rules.check(job(p, photo=True), "cedric"), p)
+
+    def test_the_styles_pass(self) -> None:
+        for style in tomllib.loads((ROOT / "studio" / "presets.toml").read_text())["styles"].values():
+            self.assertIsNone(rules.check(job(style["text"].replace("{prompt}", "a red hat"), photo=True), "cedric"))
 
 
 class OwnRules(unittest.TestCase):

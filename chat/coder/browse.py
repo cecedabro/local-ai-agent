@@ -22,7 +22,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import openable, vault
+from . import inside, openable, vault
 
 log = logging.getLogger("coder.browse")
 RIGHT = "browser"                              # given by name; an admin does not have it by itself
@@ -77,7 +77,7 @@ def _urls(settings: Any) -> dict[str, str]:
 class Client:
     def __init__(self, settings: Any) -> None:
         self.urls, self.key = _urls(settings), settings.BROWSER_KEY
-        self.http = httpx.AsyncClient(trust_env=False, headers={"Authorization": f"Bearer {self.key}"}, timeout=90)
+        self.http = httpx.AsyncClient(trust_env=False, verify=inside.verify(settings), headers={"Authorization": f"Bearer {self.key}"}, timeout=90)
 
     def number(self, username: str, way: str) -> str:
         """What the service calls this browser: it never learns whose it is."""

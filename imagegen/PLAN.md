@@ -88,8 +88,7 @@ loras = [{ file = "willem-van-aelst.safetensors", strength = 0.8 }]
 
 - **The two-key lock exists.** With the passkey lock on, an account's key is made from two halves: one stored under `VAULT_KEY` (from
   OpenBao), one that only the passkey or recovery code can open. We use exactly this. No new master key.
-- **The encrypted link to the PC is built but not switched on.** Today every prompt goes from the gateway to the PC as plain
-  `http://` over the home network, also from chats. Installing `pc/tls-front` fixes both, so it is step 1.
+- **The encrypted link to the PC** (`pc/tls-front`) is on since 2026-12-26, for chats and images.
 
 ### How an image is stored
 
@@ -125,11 +124,11 @@ labels `recurring-job.longhorn.io/source: enabled` and `recurring-job.longhorn.i
 | Place | Can it read your prompt and image? |
 |---|---|
 | Database, image files, backups, even with the master key | no |
-| Home network between gateway and PC | no, after step 1 |
+| Home network between gateway and PC | no |
 | The engine on the PC | yes, in memory while it draws. Finished images leave its memory after a minute |
 | Dewdrop, while you have it unlocked | yes. Same as chats |
-| Inside the cluster, from Dewdrop to the gateway | yes, plain. Same as chats |
-| Cloudflare | the prompt: no, we seal it in the browser (this exists for the browser panel). **The image: yes**, until step 7 |
+| Inside the cluster, from Dewdrop to the gateway | no, TLS with our own certificates (`chat/ENCRYPTION.md`, "On the way") |
+| Cloudflare | no: prompt, list and images go through the sealed channel (`chat/SPEC.md` §24) |
 
 This is not end-to-end encryption: the engine has to see the prompt to draw it.
 Also visible: how many images, when, and how big.
@@ -157,7 +156,10 @@ RULES = {
 It goes to `False` when there is an automatic check of the finished image. That check gets its place in the same file, as a list `AFTER` that
 runs before an image is saved.
 
-What the rule can't do: it reads words, not pictures. A model can draw something nobody asked for, and a stubborn person can find a way around
+**Editing photos** has a second fixed rule in `ALWAYS`: nothing sexual and no undressing, for anybody. The program can't see who is on a photo, how old they are or whether
+they agreed. FLUX's usage policy asks the same for real people.
+
+What the rules can't do: they read words, not pictures. A model can draw something nobody asked for, and a stubborn person can find a way around
 a word list. That is why the image check comes before a second user.
 
 Every other place where a limit could sit:
@@ -184,7 +186,7 @@ Each step works on its own and can be undone. **Bold** = needs Cédric's yes at 
 | 4. The gateway | a list of models, the image route, progress, stop | tests; the chat and Uncensored tests still pass |
 | 5. Storage, keys and rules | table, image keys, `store.py`, `rules.py` | tests: wrong key, moved file, lock on and off, deleted image |
 | **6. The page, and live** | Images in Dewdrop with the right `images`, the volume in the homelab repo | you make a still life on your phone, and it opens only after Face ID |
-| 7. Later, in this order | **the automatic check of finished images** (before anybody else may use it); seal images on their way through Cloudflare; "help me write this prompt" by `coder`; edit your own photos; train a style | – |
+| 7. Later, in this order | **the automatic check of finished images** (before anybody else may use it); "help me write this prompt" by `coder`; edit your own photos; train a style | – |
 
 Steps 3 to 5 touch keys, the PC and what may run, so Claude writes those. Parts of the page can go to the agent loop.
 
