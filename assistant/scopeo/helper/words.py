@@ -4,7 +4,7 @@ STATE = {
     "here": "already here to watch",
     "requested": "already requested by someone",
     "downloading": "is being downloaded",
-    "none": "not here yet",
+    "none": "not here yet, can be requested",
 }
 
 WHY = {
@@ -61,7 +61,16 @@ WORDS = {
     },
     "best_copy": {"nl": "De eerste versie heeft de meeste delers ({n}).", "en": "The first copy has the most sharers ({n})."},
     "here_now": {"nl": "Staat hier al klaar om te kijken: {titles}.", "en": "Here to watch now: {titles}."},
-    "not_here_now": {"nl": "Staat hier nog niet: {titles}.", "en": "Not here to watch yet: {titles}."},
+    "can_be_added": {
+        "nl": "Staat hier nog niet, maar kan aan de aanvragen worden toegevoegd: {titles}.",
+        "en": "Not here yet, but can be added to the requests: {titles}.",
+    },
+    "on_its_way": {"nl": "Is al aangevraagd en onderweg: {titles}.", "en": "Already requested and on its way: {titles}."},
+    "added": {"nl": "Toegevoegd aan de aanvragen: {titles}.", "en": "Added to the requests: {titles}."},
+    "pick_season": {
+        "nl": "Nog niet toegevoegd: {titles}. Dat is een serie, dus kies eerst de seizoenen met de knop.",
+        "en": "Not added yet: {titles}. That is a series, so first pick the seasons with the button.",
+    },
     "card": {
         "nl": "Er staat nu een knop op de pagina. Er is nog niets veranderd; dat gebeurt pas als de persoon op de knop drukt.",
         "en": "There is a button on the page now. Nothing has changed yet; that happens only when the person presses it.",
@@ -78,6 +87,7 @@ WORDS = {
     "why_slow": {"nl": "Kijkt hoe de download loopt", "en": "Checking the download"},
     "other_copies": {"nl": "Zoekt andere versies", "en": "Looking for other copies"},
     "search_web": {"nl": "Zoekt op internet", "en": "Searching the web"},
+    "add_films": {"nl": "Voegt toe aan je aanvragen", "en": "Adding to your requests"},
     "request_film": {"nl": "Zet een aanvraag klaar", "en": "Preparing a request"},
     "use_other_copy": {"nl": "Zet een andere versie klaar", "en": "Preparing another copy"},
 }
@@ -114,6 +124,12 @@ ERROR = {
         "nl": "Er lopen meer downloads voor deze serie; een andere versie kiezen kan dan alleen de beheerder.",
         "en": "There is more than one download for this series; only the administrator can choose another copy then.",
     },
+    "add_unsure": {
+        "nl": "Het is niet zeker of dit is toegevoegd; de persoon kan dat bij de aanvragen zien.",
+        "en": "It is not certain that this was added; the person can see that in the requests.",
+    },
+    "add_enough": {"nl": "Meer dan vijf titels per vraag kan niet.", "en": "Not more than five titles for one question."},
+    "not_allowed": {"nl": "Scopeo staat deze aanvraag niet toe.", "en": "Scopeo does not allow this request."},
     "unknown_film": {
         "nl": "Deze film is in dit gesprek nog niet opgezocht; zoek hem eerst met find_films of my_requests.",
         "en": "This film was not looked up yet; first use find_films or my_requests.",

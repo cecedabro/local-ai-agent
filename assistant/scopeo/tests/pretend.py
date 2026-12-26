@@ -58,6 +58,12 @@ AMELIE = {
     "runtime": 122,
     "overview": "A shy waitress in Montmartre secretly changes the lives of the people around her.",
 }
+FRENCH = [
+    {"media_type": "movie", "tmdb_id": 200 + n, "title": title, "year": year, "genres": genres, "score": 8.0, "state": "none"}
+    for n, (title, year, genres) in enumerate(
+        [("Le Trou", 1960, "drama, crime"), ("La Jetée", 1962, "science fiction"), ("Z", 1969, "thriller"), ("Vivre Sa Vie", 1962, "drama")]
+    )
+]
 SLOW = {"media_type": "movie", "tmdb_id": 5, "title": "Lantern Street", "year": 2007, "genres": "drama", "state": "downloading"}
 DEAD = {"media_type": "movie", "tmdb_id": 6, "title": "Old Bridge", "year": 1961, "genres": "drama", "state": "downloading"}
 GOOD = {"media_type": "movie", "tmdb_id": 7, "title": "Red Kite", "year": 2024, "genres": "action", "state": "downloading"}
@@ -106,8 +112,12 @@ def scopeo(seen: list | None = None) -> Scopeo:
             seen.append((what, body, r.headers.get("authorization")))
         if what == "requests":
             return httpx.Response(200, json={"rows": MINE})
+        if what == "add":
+            return httpx.Response(200, json={"code": "added" if body["tmdb_id"] != 104 else "already_requested"})
         if what == "mine":
             return httpx.Response(200, json={"mine": body["tmdb_id"] in (5, 6, 7)})
+        if body.get("language") == "french":
+            return httpx.Response(200, json={"rows": FRENCH})
         if body["kind"] == "similar":
             return httpx.Response(200, json={"rows": [FILMS[0], FILMS[3]]})
         if "amélie" in body.get("words", "").lower() or "amelie" in body.get("words", "").lower():

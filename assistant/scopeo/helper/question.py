@@ -1,8 +1,9 @@
 """The steps themselves. A Question remembers what was found while one question is answered: the films, the copies, the card.
 
 Every step sends the facts for the page itself and returns a text for the model. A line that starts with CONCLUSION is written
-here and must be true; the model may only say it in other words. Nothing here can change anything: a proposal is a button on the
-page, and Scopeo does the work after the person pressed it.
+here and must be true; the model may only say it in other words. A proposal is a button on the page, and Scopeo does the work after
+the person pressed it. The only step that changes something is add_films: it asks Scopeo to put films in the person's requests, and
+steps.py only allows it when the person's own words ask for that.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from agent.parts import Reader
 from reader.registry import ToolError, clean
 
 from .services import Downloads, Scopeo
-from .words import STATE, WHY, WORDS
+from .words import ERROR, STATE, WHY, WORDS
 
 LIST = 12                     # films in one result
 LIST_WITH_TEXT = 8            # ... when each has a short description
@@ -25,16 +26,22 @@ class Question:
     """What is known during one question, and the steps that find more."""
 
     def __init__(self, scopeo: Scopeo, downloads: Downloads, conversation: str, language: str, page: dict | None,
-                 send: Callable[[dict], None], library_first: bool = False, web: Reader | None = None) -> None:
-        """page: the film whose page the person has open. send: gives an event to the page. web: the assistant's own web part."""
+                 send: Callable[[dict], None], library_first: bool = False, web: Reader | None = None,
+                 named: list[dict] | None = None, most: int = 5) -> None:
+        """page: the film whose page the person has open. send: gives an event to the page. web: the assistant's own web part.
+        named: the films under the last answer, so that "add those" can point at them. most: how many titles this question may add."""
         self.scopeo, self.downloads, self.conversation = scopeo, downloads, conversation
         self.language, self.send, self.library_first = language, send, library_first
         self.films: dict[str, dict] = {}       # F1, F2, ... -> film
         self.copies: dict[str, dict] = {}      # C1, C2, ... -> copy
         self.web, self.searches, self.sources = web, 0, 0
         self.proposed = False                  # there is a card on the page
-        if page:
-            self.add_film(page)
+        self.added: list[str] = []             # titles that Scopeo really added
+        self.most = most
+        self.pick_season: list[str] = []       # series that were asked for without a season
+        for film in [page, *(named or [])]:
+            if film:
+                self.add_film(film)
 
     def run(self, step: str, arguments: dict) -> str:
         """Does one step. Raises ToolError with a code from words.ERROR."""
@@ -110,24 +117,27 @@ class Question:
         if not marks:
             return "CONCLUSION: nothing found"
         here = [m for m in marks if self.films[m]["state"] == "here"]
-        not_here = [m for m in marks if m not in here]
+        coming = [m for m in marks if self.films[m]["state"] in ("requested", "downloading")]
+        free = [m for m in marks if m not in here + coming]
         conclusion = [
             WORDS[words][self.language].format(titles=", ".join(f"{self.films[m]['title']} [{m}]" for m in group))
-            for words, group in (("here_now", here), ("not_here_now", not_here)) if group]
+            for words, group in (("here_now", here), ("on_its_way", coming), ("can_be_added", free)) if group]
         return "\n".join([*(self.film_line(m, about) for m in marks), "CONCLUSION: " + " ".join(conclusion)])
 
     def do_my_requests(self) -> str:
         marks = self._add_all(self.scopeo.look("requests", self.conversation), mine=True)
         return "\n".join(self.film_line(m) for m in marks) or "CONCLUSION: nothing found"
 
-    def do_find_films(self, kind: str, words: str = "", genre: str = "") -> str:
-        """A list from Scopeo. When the person wants something that is here already, the library goes first."""
+    def do_find_films(self, kind: str, words: str = "", genre: str = "", **filters: str | int) -> str:
+        """A list from Scopeo. When the person wants something that is here already, the library goes first.
+
+        filters: language, from_year, to_year and only, as in steps.py."""
         if kind == "search" and not words.strip():
             raise ToolError("no_words")
 
         def look(kind: str) -> dict:
-            return self.scopeo.look("films", self.conversation, kind=kind, words=words[:80], genre=genre[:30])
-        answer = look("library") if self.library_first and kind in ("new", "popular") else {}
+            return self.scopeo.look("films", self.conversation, kind=kind, words=words[:80], genre=genre[:30], **filters)
+        answer = look("library") if self.library_first and kind in ("new", "popular", "best") else {}
         if not answer.get("rows"):
             answer = look(kind)
         return self._listed(self._add_all(answer), about=kind == "search")
@@ -220,10 +230,46 @@ class Question:
         """Puts a button on the page. One for each question, so it is always clear which one the answer is about."""
         if self.proposed:
             raise ToolError("one_card")
+        self._card(action, film, **more)
+        return "CONCLUSION: " + WORDS["card"][self.language]
+
+    def _card(self, action: str, film: dict, **more: object) -> None:
         self.proposed = True
         self.send({"type": "proposal", "action": action, "media_type": film["media_type"], "tmdb_id": film["tmdb_id"],
                    "title": film["title"], **more})
-        return "CONCLUSION: " + WORDS["card"][self.language]
+
+    def do_add_films(self, film1: str, season: int = 0, **others: str) -> str:
+        """Adds films to the requests, now. Scopeo checks each one again and says what became of it."""
+        added, rest = [], []
+        for mark in dict.fromkeys([film1, *others.values()]):
+            if len(self.added) + len(added) + len(self.pick_season) >= self.most:
+                break
+            film = self._film(mark)
+            code = self._add(film, season)
+            if code == "added":
+                film["state"] = "requested"
+                added.append(film["title"])
+                self.send({"type": "added", "media_type": film["media_type"], "tmdb_id": film["tmdb_id"]})
+            elif code == "which_season":
+                self.pick_season.append(film["title"])
+                self._card("request", film, seasons=None)
+                rest.append(WORDS["pick_season"][self.language].format(titles=film["title"]))
+            else:
+                rest.append(f"NOT DONE, {film['title']}: {ERROR.get(code, ERROR['add_unsure'])[self.language]}")
+        self.added += added
+        done = [WORDS["added"][self.language].format(titles=", ".join(added))] if added else []
+        return "\n".join("CONCLUSION: " + line for line in done + rest)
+
+    def _add(self, film: dict, season: int) -> str:
+        """What Scopeo says about adding this film: "added", or a code from words.ERROR."""
+        if film["media_type"] == "tv" and not season:
+            return "which_season"
+        try:
+            answer = self.scopeo.look("add", self.conversation, media_type=film["media_type"], tmdb_id=film["tmdb_id"],
+                                      season=season if film["media_type"] == "tv" else 0)
+        except ToolError:
+            return "add_unsure"                # it may have worked all the same
+        return str(answer.get("code"))
 
     def do_request_film(self, film: str, season: int = 0) -> str:
         wanted = self._film(film)

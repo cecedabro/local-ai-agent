@@ -8,13 +8,13 @@ from fastapi.testclient import TestClient
 
 from agent.model import ModelError, TooLong
 from helper.app import talk_app
-from helper.prompts import COPIES, NO_CARD
+from helper.prompts import COPIES, NO_CARD, NOTHING
 from helper.services import Line
 from helper.steps import STEPS, WANTS_LIBRARY, WANTS_WEB, cards_asked_for
 from helper.talk import Talk
 from helper.words import ERROR, WHY, WORDS
 
-from .pretend import SLOW, downloads, scopeo, web
+from .pretend import FRENCH, SLOW, downloads, scopeo, web
 
 KEY = "t" * 40
 CHAT = "c" * 20
@@ -46,7 +46,7 @@ class Pretend:
         return step, []
 
 
-def run(*script, page=PAGE, text="Vraag dit aan of probeer een andere", line=None, wait=1.0, seen=None, language="nl", **kw):
+def run(*script, page=PAGE, text="Ik wil dit zien of probeer een andere", line=None, wait=1.0, seen=None, language="nl", **kw):
     model, seen = Pretend(*script), seen if seen is not None else []
     talk = Talk(model, scopeo(seen), downloads(seen), line or Line(""), wait=wait, pause=0.01, **kw)
     events = list(talk.ask(CHAT, language, [{"role": "user", "content": text}], page))
@@ -111,15 +111,32 @@ def test_a_title_without_its_mark_still_gets_a_poster():
         ("Waarom duurt dit zo lang?", set()),
         ("Is er een betere versie?", set()),
         ("How are my films?", set()),
-        ("Vraag Dune aan", {"request_film"}),
-        ("Kun je Dune aanvragen?", {"request_film"}),
-        ("Please request Dune", {"request_film"}),
+        ("Vraag Dune aan", {"add_films"}),
+        ("Kun je Dune aanvragen?", {"add_films"}),
+        ("Please request Dune", {"add_films"}),
+        ("Voeg deze toe aan mijn aanvragen", {"add_films"}),
+        ("Add these to my requests", {"add_films"}),
+        ("Hoe staat het met mijn aanvragen?", None),
+        ("How are my requests?", None),
+        ("Don't add Dune", None),
+        ("Are those available to add?", None),
+        ("Zijn die toe te voegen?", None),
+        ("Kan ik Dune aanvragen?", None),
+        ("Is it possible to request Dune?", None),
+        ("Can you add the first one?", {"add_films"}),
+        ("Zoek drie goede Franse films en voeg ze toe", {"add_films"}),
+        ("Voeg deze niet toe", None),
+        ("Waarom is de download traag?", None),
+        ("Ik wil een thriller zien", {"request_film"}),
         ("Probeer de snelste andere versie", {"use_other_copy"}),
         ("Switch to a faster one", {"use_other_copy"}),
         ("ja, doe maar", {"request_film", "use_other_copy"}),
     ],
 )
 def test_a_card_only_when_asked(text, cards):
+    if cards is None:  # a card is fine, adding at once is not
+        assert "add_films" not in cards_asked_for(text)
+        return
     assert cards_asked_for(text) == cards
     if not cards:
         events, _, _ = run(
@@ -155,6 +172,7 @@ def test_request_is_only_a_card():
         ("request_film", {"film": "F4", "season": 2}),
         ("request_film", {"film": "F2"}),
         "Druk op de knop.",
+        text="Ik wil het tweede seizoen zien",
     )
     cards = only(events, "proposal")
     assert cards == [
@@ -400,7 +418,7 @@ def test_the_answer_knows_which_buttons_there_are():
 def test_a_list_says_what_is_here_and_what_is_not():
     _, model, _ = run(("find_films", {"kind": "new"}), "Klaar.", page=None)
     assert (
-        "Staat hier al klaar om te kijken: Paper Moons [F2]. Staat hier nog niet: The Quiet Harbour [F1], North Line [F3], Glass Winter [F4]"
+        "Staat hier al klaar om te kijken: Paper Moons [F2]. Is al aangevraagd en onderweg: Glass Winter [F4], Lantern Street"
         in told(model)[0]
     )
 
@@ -492,3 +510,75 @@ def test_a_web_page_cannot_make_a_card():
 def test_our_own_word_is_never_shown():
     events, _, _ = run("Celine Song maakte hem. CONCLUSION: Klaar. CONTACT is een film.")
     assert said(events).strip() == "Celine Song maakte hem. Klaar. CONTACT is een film."
+
+
+# ---- adding to the requests
+def adds(seen):
+    return [(s[1]["media_type"], s[1]["tmdb_id"], s[1]["season"]) for s in seen if s[0] == "add"]
+
+
+def test_films_are_added_when_the_person_asks():
+    events, model, seen = run(
+        ("find_films", {"kind": "best", "language": "french", "from_year": 1960, "to_year": 1969, "only": "movie"}),
+        ("add_films", {"film1": "F1", "film2": "F2", "film3": "F1"}),
+        "Toegevoegd.",
+        page=None,
+        text="Voeg twee goede Franse films uit de jaren 60 toe",
+    )
+    assert seen[0][1] | {"language": "french", "from_year": 1960, "to_year": 1969, "only": "movie"} == seen[0][1]
+    assert adds(seen) == [("movie", 200, 0), ("movie", 201, 0)] and [e["tmdb_id"] for e in only(events, "added")] == [200, 201]
+    assert "Toegevoegd aan de aanvragen: Le Trou, La Jetée." in told(model)[-1]
+    assert "You just added this to the person's requests: Le Trou, La Jetée." in model.seen[-1][-1]["content"]
+
+
+def test_never_more_than_the_person_said():
+    every = ("add_films", {f"film{n}": f"F{n}" for n in range(1, 5)})
+    for text, number in (("Voeg drie goede Franse films toe", 3), ("Add one french film", 1), ("Voeg Franse films toe", 4)):
+        _, _, seen = run(("find_films", {"kind": "best", "language": "french"}), every, "Klaar.", page=None, text=text)
+        assert len(adds(seen)) == number, text
+
+
+def test_nothing_is_added_when_the_words_do_not_ask():
+    for text in ("Heb je goede Franse films?", "Ik wil een Franse film zien", "Hoe staat het met mijn aanvragen?"):
+        events, model, seen = run(
+            ("find_films", {"kind": "best", "language": "french"}), ("add_films", {"film1": "F1"}), "Nee.", page=None, text=text, web=web()
+        )
+        assert not adds(seen) and not only(events, "added") and all("add_films" not in c for c in choices(model))
+        assert NOTHING in model.seen[-1][-1]["content"]
+
+
+def test_what_scopeo_refuses_is_not_called_added():
+    events, model, _ = run(
+        ("find_films", {"kind": "new"}), ("add_films", {"film1": "F1", "film2": "F4"}), "Klaar.", page=None, text="Voeg ze toe"
+    )
+    assert [e["tmdb_id"] for e in only(events, "added")] == [101]
+    assert f"NOT DONE, Glass Winter: {ERROR['already_requested']['nl']}" in told(model)[-1]
+
+
+def test_a_series_needs_a_season():
+    steps = [("find_films", {"kind": "new"}), ("add_films", {"film1": "F3"}), "Kies maar."]
+    events, _, seen = run(*steps, page=None, text="Voeg North Line toe")
+    assert not adds(seen) and only(events, "proposal")[0]["seasons"] is None
+    assert said(events) == WORDS["pick_season"]["nl"].format(titles="North Line")
+    steps[1] = ("add_films", {"film1": "F3", "season": 2})
+    assert not adds(run(*steps, page=None, text="Voeg North Line toe")[2])  # the model made that season up
+    events, _, seen = run(*steps, page=None, text="Voeg seizoen 2 van North Line toe")
+    assert adds(seen) == [("tv", 103, 2)] and only(events, "added")
+
+
+def ask_again(text, before, *script):
+    model, seen = Pretend(*script), []
+    messages = [{"role": "assistant", "content": before}, {"role": "user", "content": text}]
+    list(Talk(model, scopeo(seen), downloads(), Line("")).ask(CHAT, "nl", messages, None, [FRENCH[0], FRENCH[1]]))
+    return model, seen
+
+
+def test_those_are_the_films_of_the_last_answer():
+    model, seen = ask_again("Voeg die toe", "Kijk Le Trou.", ("add_films", {"film1": "F1", "film2": "F2"}), "Klaar.")
+    assert adds(seen) == [("movie", 200, 0), ("movie", 201, 0)] and "F2: La Jetée (1962)" in model.seen[0][-1]["content"]
+
+
+def test_yes_only_counts_after_an_offer():
+    step = ("add_films", {"film1": "F1"})
+    assert adds(ask_again("Ja", "Zal ik Le Trou toevoegen?", step, "Klaar.")[1])
+    assert not adds(ask_again("Ja", "Wil je nog een thriller?", step, "Klaar.")[1])

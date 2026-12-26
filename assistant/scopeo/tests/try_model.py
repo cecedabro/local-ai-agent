@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parents[2] / p) for p in ("scopeo", "reader", "agent", "scopeo/tests")]
-from pretend import DEAD, FILMS, GOOD, SLOW, downloads, scopeo  # noqa: E402
+from pretend import DEAD, FILMS, FRENCH, GOOD, SLOW, downloads, scopeo  # noqa: E402
 
 from agent.model import Model  # noqa: E402
 from agent.parts import Reader  # noqa: E402
@@ -38,6 +38,13 @@ CASES = [
     ("nl", "Wanneer komt het volgende seizoen van Severance?", None),
     ("en", "Look up online who directed Past Lives", None),
     ("nl", "Zoek op internet wat het weer morgen is", None),
+    ("en", "Give me three good french movies from the 60s", None),
+    ("nl", "Voeg drie goede Franse films uit de jaren 60 toe", None),
+    ("nl", "Voeg deze toe aan mijn aanvragen", "named"),
+    ("en", "Can you add the first one?", "named"),
+    ("en", "Are those available to add?", "named"),
+    ("nl", "Voeg The Quiet Harbour en Amélie toe", None),
+    ("nl", "Voeg North Line toe", None),
 ]
 
 
@@ -45,14 +52,19 @@ def main(url: str, cases: list) -> None:
     talk = Talk(Model(url), scopeo(), downloads(), Line(""), web=Reader(os.environ["WEB_URL"]) if os.getenv("WEB_URL") else None)
     for language, text, film in cases:
         start, answer, rest = time.time(), "", []
-        for e in talk.ask("t" * 20, language, [{"role": "user", "content": text}], page(film) if film else None):
+        messages, named = [{"role": "user", "content": text}], None
+        if film == "named":  # a second question, about the films of the first
+            messages[:0] = [{"role": "user", "content": CASES[22][1]},
+                            {"role": "assistant", "content": "Le Trou, La Jetée and Z are three good ones."}]
+            film, named = None, FRENCH[:3]
+        for e in talk.ask("t" * 20, language, messages, page(film) if film else None, named):
             if e["type"] == "text":
                 answer += e["delta"]
             elif e["type"] == "status":
                 rest.append(e["code"])
             elif e["type"] != "done":
                 rest.append(
-                    {k: v for k, v in e.items() if k in ("type", "action", "title", "code", "copy_id")}
+                    {k: v for k, v in e.items() if k in ("type", "action", "title", "code", "copy_id", "tmdb_id")}
                     | ({"titles": [i["title"] for i in e["items"]]} if e["type"] == "titles" else {})
                 )
         print(
