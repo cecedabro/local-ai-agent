@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import math
 import time
 from typing import Any, AsyncIterator, Callable
 
@@ -146,11 +147,13 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         if browser and cfg.get("web") else None                    # SPEC §21, only for who has the right
     if surf:
         specs = specs + browse.SPECS
+        messages[0] = {**messages[0], "content": messages[0]["content"] + browse.HINT}
     views: list[int] = []                                          # which messages are pages of the browser
     text = ""
     count = 0
     t0 = None
     usage = None
+    history = None                                                 # tokens of the first round's prompt: the chat without what is read now
     stopped = False
     msg_stored = False
     trail: list[dict] = []
@@ -230,6 +233,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                         yield sse("delta", {"text": show})
                 elif tag == "usage":
                     usage = val
+                    history = history or val["prompt_tokens"]
                 elif tag in ("tool_call", "tool_calls"):
                     gateway.merge_tool_calls(calls_dict, val)
                 elif tag == "done":
@@ -293,7 +297,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                             yield sse("trail", {"step": surf.step})
                         views.append(len(messages))
                         messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
-                        browse.shorten(messages, views)
+                        browse.shorten(messages, views, browse.room(context.window(settings)["max"], history))
                         continue
                     ph, label = tools.describe(name, arguments)
                     yield sse("phase", {"phase": ph, "label": label})
@@ -372,7 +376,11 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     else:
         msg_id = None
     if msg_id is not None and usage:
-        db.update_chat_usage(chat["id"], usage["prompt_tokens"], usage["completion_tokens"])
+        # What stays for the next question: pages, search results and thoughts of this answer are not sent again, so they don't count.
+        said_tokens = math.ceil(len(text) / 3.5)
+        if not rounds:
+            said_tokens = min(said_tokens, usage["completion_tokens"]) if thinking_text else usage["completion_tokens"]
+        db.update_chat_usage(chat["id"], history, said_tokens)
 
     # Step 6
     if chat["title"] == "New chat":

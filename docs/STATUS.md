@@ -8,7 +8,7 @@ A snapshot of the project, updated by hand. Last update: 2026-12-25. For how the
 
 | Part | State |
 |---|---|
-| Model | Qwen3.6-35B-A3B (4-bit, MTP) on the PC's RTX 3080 Ti as `coder`; the PC sleeps between jobs and wakes on demand. A second model, `uncensored`, takes its place on request and leaves after 10 minutes without use (`pc/model-switch`) |
+| Model | Qwen3.6-35B-A3B (4-bit, MTP) on the PC's RTX 3080 Ti as `coder`; the PC sleeps between jobs and wakes on demand. A second model, `uncensored`, takes its place on request and leaves after an hour without use (`pc/model-switch`) |
 | Status page | Tailscale only: queue, run history, model lease, token stats, `/v1` gateway, quick chat |
 | Agent loop | `agent-queue` + `agent-loop` in `devbox-0`, OpenCode; one task per fresh session, judged by tests |
 | Dewdrop | Public at dewdrop.cedricschippers.dev, by invite link only. Profiles General, Clear Source and Uncensored (a separate right); web search, PubMed, files in and out |

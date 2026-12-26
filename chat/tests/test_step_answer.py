@@ -161,3 +161,25 @@ def test_auto_compress(db):
     evs = run(db, chat, stream, complete=fake_complete)
     assert evs[0] == ("phase", {"phase": "compressing", "label": "Compressing older messages…"})
     assert calls["messages"][1] == {"role": "system", "content": context.SUMMARY_PREFIX + "SUM"}
+
+
+def test_what_is_read_for_one_answer_does_not_fill_the_chat(db):
+    """Search results, pages and thoughts are not sent again with the next question, so they must not bring compression closer."""
+    chat = new_chat(db)
+    n = [0]
+
+    async def stream(settings, messages, think, tools=None):
+        n[0] += 1
+        if n[0] == 1:
+            yield ("tool_call", [{"index": 0, "id": "c1", "name": "web_search", "arguments": '{"query": "x"}'}])
+            yield ("usage", {"prompt_tokens": 500, "completion_tokens": 20})
+        else:
+            yield ("reasoning", "hm " * 500)
+            yield ("content", "x" * 35)
+            yield ("usage", {"prompt_tokens": 30000, "completion_tokens": 900})
+
+    async def tool(*a, **k):
+        return "long text", []
+
+    done = parse(asyncio.run(collect(answer.run_answer(db, S(), chat, False, stream=stream, run_tool=tool))))[-1][1]
+    assert n[0] == 2 and done["tokens"] == 900 and done["context"]["used"] == 510

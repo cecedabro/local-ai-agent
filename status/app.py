@@ -908,7 +908,7 @@ class ModelSwitch:
     """Which model llama-server should run (SPEC §17): `coder`, or `uncensored` while someone chats with it.
     The PC's switch service (pc/model-switch) polls agent(); until it has reported once, `coder` runs as if this
     class did not exist. Attributes change under the gateway's `cond`; the lock order is cond, then app.lock."""
-    FRESH, FRESH_SWITCHING, IDLE, GRACE, TIMEOUT = 15, 120, 600, 60, 400
+    FRESH, FRESH_SWITCHING, IDLE, GRACE, TIMEOUT = 15, 120, 3600, 60, 400
 
     def __init__(self, app: App) -> None:
         self.app = app

@@ -160,14 +160,15 @@ ends a running answer. Judge:
 
 - `max` = `gateway.n_ctx` from `GET <STATUS_URL>/api/status` (cached 5 minutes; on any error
   or when `STATUS_URL` is empty: `CTX_DEFAULT`). `compress_at` = `floor(0.75 * max)`.
-- `used` = the last answer's `prompt_tokens + completion_tokens` from the usage chunk; before
-  any answer (or without usage): `ceil(chars / 4)` of what would be sent.
+- `used` = what the next question starts with: the `prompt_tokens` of the last answer's **first** round plus the answer
+  itself. Pages, search results and thoughts are not sent again, so they don't count. Before any answer (or without
+  usage): `ceil(chars / 4)` of what would be sent.
 - The context sent to the model: the latest `summary` message (if any) as a system message
   "Summary of the earlier conversation: …", then every message after it.
 - `POST /api/chats/<id>/compress` → **200** `{"context": {...}}`: when there are more than 4
   messages after the latest summary, ask the gateway (non-streaming, `"stream": false`) to
-  summarise all of them except the last 4, store the result as a `summary` message placed
-  before those 4 (its `created` = just before the oldest kept message), and return the new
+  summarise all of them except the newest that fit in 60 % of their length (at least 4), store the result as a `summary` message placed
+  before those (its `created` = just before the oldest kept message), and return the new
   context. With 4 or fewer → **200** unchanged. Summaries are shown in the chat as a collapsed
   "Earlier messages summarised" note.
 - Auto: before sending, if `used >= compress_at`, compress first (with the `compressing` phase).
@@ -814,7 +815,8 @@ A third profile, `uncensored`, answers with another model: the gateway runs it o
 - **Loading bar** (`#model-load`, `chat/static/js/model.js`): picking the profile, or sending a message in it, starts
   loading. Opening an old Uncensored chat only looks. The bar shows `progress`, `mb` and `total_mb`, the PC's real loading
   progress. Without them it is an estimate from earlier switches: 90 % at the expected time, then ever slower.
-  It is only full when the model really answers. Polled every second while something moves, else 15 s.
+  It is only full when the model really answers. Bar and numbers glide between two messages of the PC at the speed of the load (`Glide`): never
+  back, never still, at most 2 seconds ahead. Polled every second while something moves, else 15 s.
 - **Look** (`css/matrix.css`, `js/matrix.js`): while the profile is open the chat is a black and green terminal over any
   theme: `canvas.rain` (12 frames/s, fainter once there are messages, none while hidden, a still picture with reduced
   motion), a block cursor, monospace around the answers, not in them. The page is in the dark theme meanwhile and the theme
@@ -842,9 +844,9 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
 
 - **Right:** `browser`, given by name (`user-rights NAME --add browser`); `admin` does not include it. Without the right, without `BROWSER_KEY`, or without the
   profile's address (`BROWSER_URL`, `BROWSER_VPN_URL`): no button, no tools, **403** on `/api/browser/…`. No tools either when the profile's web switch is off.
-- **Tools:** `browser_open`, `browser_click`, `browser_type`, `browser_choose`, `browser_read`, `browser_scroll`, `browser_back`, `browser_login`.
+- **Tools:** `browser_open`, `browser_click`, `browser_type`, `browser_choose`, `browser_read`, `browser_find`, `browser_scroll`, `browser_back`, `browser_login`.
   The model gets a page as text, at most 6,000 characters at once, with a number for everything that can be used. Once it uses the browser an answer has at most
-  40 tool rounds. Above 48,000 characters of pages the older ones are cut short, to about 14,000 at once:
+  40 tool rounds. Above 60,000 characters of pages (less in a long chat, so that all fits) the older ones are cut short, to about half at once:
   seldom, because the model has to read everything again after it.
 - **What needs a yes.** The code decides (`browser/browserd/rules.py`), never the model:
 
@@ -858,7 +860,9 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
 
 - **Addresses:** a bare site (`marktplaats.nl`), or an address the user or a search gave (§12.3). Otherwise the model has to click its way there.
 - **Questions:** the answer stream gets `ask` `{id, kind: site|action|login, …}` and `asked` `{id, yes}`; `POST /api/browser/answer {id, yes}`. No answer in 5 minutes, or
-  Stop, is no. `browser` `{open, way}` tells the page that the browser is in use.
+  Stop, is no. `browser` `{open, way}` tells the page that the browser is in use: the button lights up
+  and says "Watch". The panel never opens by itself, only when the user presses the button or says yes to taking over. What the model does is in the
+  `phase` label ("Browser: clicking “Zoeken”").
 - **Taking over:** the user or the model has the browser, never both. While the user has it the model gets nothing and waits, at most 15 minutes. What the user types goes to
   the server encrypted (as the device part in §20), because Cloudflare is in between. The pictures of the page are not hidden from Cloudflare, like the chats.
 - **Logins** (cookies and site storage) are kept encrypted in `browser_logins`, saved when the user gives the browser back or hides it, and after an answer.
@@ -867,6 +871,9 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
   `POST /api/browser/open|save|close|size|control|input|answer|forget`. `now` and `frame` do not count as use for the passkey lock.
 - Calm on sites: the model opens at most one page every 2 seconds. A site that answers 403 or 429 is left alone by the model for 10 minutes, or until the user
   gets in.
+- The model is told that it has a browser and uses it without being asked to (`browse.HINT`).
+- The panel keeps 3 `frame` requests waiting, so pictures follow each other without a trip in between, at most 20 a second.
+- Logging in with Google does not work: Google refuses every browser that a program can control. The panel says so there.
 - It does not hide that it is automated and does not go around robot checks. Passkeys on other sites do not work in it.
 
 Judge: `chat/tests/test_browse.py`, the browser panel in `chat/tests/browser/run.mjs`, `browser/tests/test_browser.py`.

@@ -43,14 +43,14 @@
   <div class="thread" id="thread"><div class="col" id="messages"></div></div>
   <div class="dock">
     <button type="button" class="jump" id="jump" hidden>↓ Latest</button>
-    <div class="model-load" id="model-load" role="status" hidden><span id="model-load-text"></span>
+    <div class="model-load" id="model-load" hidden><span id="model-load-text" role="status"></span> <span id="model-load-num" aria-hidden="true"></span>
       <div class="bar" role="progressbar" aria-label="Loading the model" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
     <form class="composer" id="composer" autocomplete="off">
       <div class="chips" id="file-chips"></div>
       <textarea id="input" rows="1" placeholder="Message Dewdrop…" aria-label="Message"></textarea>
       <div class="cbar">
         <label class="iconbtn" title="Attach a file (PDF, Word, Excel, HTML, text)">📎<input type="file" id="file-input" multiple accept=".pdf,.docx,.xlsx,.html,.htm,.csv,.txt,.md,.json,.xml,.log,.py,.js,.ts,.css,.yaml,.yml,text/*" hidden></label>
-        {% if browser %}<button type="button" class="iconbtn" id="web-open" title="Browser" aria-label="Browser" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button>{% endif %}
+        {% if browser %}<button type="button" class="iconbtn" id="web-open" title="Browser" aria-label="Browser" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span class="web-watch">Watch</span></button>{% endif %}
         <div class="seg" role="radiogroup" aria-label="Answer mode">
           <input type="radio" name="mode" id="mode-quick" value="quick" checked><label for="mode-quick" title="Answer straight away"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Quick</label>
           <input type="radio" name="mode" id="mode-think" value="think"><label for="mode-think" title="Reason first: slower, better for hard questions"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9zM5 15l.7 1.6L7.3 17l-1.6.7L5 19.3l-.7-1.6L2.7 17l1.6-.4z"/></svg>Think</label>
@@ -78,6 +78,7 @@
     <textarea class="web-keys" id="web-keys" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keys for the browser"></textarea>
     <div id="web-blank">No page is open. Type an address above, or ask the model to open a site.</div></div>
   <div id="web-note" role="status"></div>
+  <p id="web-tip" hidden>Google doesn't let anyone log in from a browser that a program can control. Go back and use the site's own login with e-mail and password. Without a password there: choose “forgot password” to set one.</p>
   <div class="web-foot"><span id="web-who"></span><button type="button" id="web-take">Take over</button></div>
   <details class="web-more"><summary>Allowed sites and logins</summary>
     <p id="web-none">The model may not use any site yet. It asks you first.</p><ul id="web-sites"></ul>

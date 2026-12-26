@@ -28,9 +28,13 @@ SYSTEM_PROMPTS = {
 }
 SYSTEM_PROMPTS["uncensored"] = SYSTEM_PROMPTS["general"]    # another model, the same instructions (SPEC §19)
 SUMMARY_PREFIX = "Summary of the earlier conversation: "
-SUMMARISE_PROMPT = ("Summarise this conversation so far in a few short paragraphs, keeping names, numbers, "
-                    "decisions and open questions.")
-KEEP = 4                      # messages kept verbatim after a compression
+SUMMARISE_PROMPT = ("Write notes of this conversation so far, so that you can continue it as if you still had all of it. Keep: who and "
+                    "what it is about, names, numbers, dates and links, what the user wants and prefers, what was decided and why, what "
+                    "was made or found, the tone and running story if there is one, and what is still open. Keep everything from an "
+                    "earlier summary that still matters. At most 600 words, in the language of the conversation. Only what was "
+                    "really said; write nothing but the notes.")
+KEEP = 4                      # at least so many messages are kept word for word after a compression ...
+KEEP_PART = 0.6               # ... and as many more of the newest as fit in this part of the conversation's length
 
 _cache: dict[str, tuple[float, int]] = {}    # STATUS_URL -> (time fetched, n_ctx)
 
@@ -128,9 +132,20 @@ def just_before(iso: str) -> str:
     return dt.isoformat()
 
 
+def keep_count(messages: list[dict]) -> int:
+    """How many of the newest messages stay word for word."""
+    room, n = sum(len(m["content"]) for m in messages) * KEEP_PART, 0
+    for m in reversed(messages):
+        room -= len(m["content"])
+        if room < 0:
+            break
+        n += 1
+    return max(KEEP, n)
+
+
 async def compress(db: Any, chat: dict, settings: Any,
                    complete: Callable[[Any, list[dict]], Awaitable[str]]) -> bool:
-    """Summarise all but the last KEEP messages after the latest summary. True if it did.
+    """Summarise the oldest messages after the latest summary, all but the last keep_count(). True if it did.
 
     TODO (task S08). Steps:
       1. msgs = db.get_messages(chat["id"], chat["username"]); take the user/assistant messages
@@ -154,7 +169,8 @@ async def compress(db: Any, chat: dict, settings: Any,
     those = [m for m in msgs[last_summary_idx + 1:] if m["role"] in ("user", "assistant")]
     if len(those) <= KEEP:
         return False
-    old, kept = those[:-KEEP], those[-KEEP:]
+    n = keep_count(those)
+    old, kept = those[:-n], those[-n:]
     parts = []
     if last_summary_idx >= 0:
         parts.append(f"Earlier summary: {msgs[last_summary_idx]['content']}")

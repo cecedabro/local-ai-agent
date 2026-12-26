@@ -7,7 +7,6 @@ const JSON_HEAD = { "Content-Type": "application/json", "X-Coder": "1" };
 const has = (p) => ($("#web")?.dataset.profiles || "").split(" ").includes(p);   // which profiles have a browser
 const KEYS = new Set(["Enter", "Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 const HOLD = "\u200b\u200b";                          // always in the key catcher, so Backspace has something to take away
-const wide = () => matchMedia("(min-width:1101px)").matches;
 
 let profile = "general", now = null, info = null, looking = 0, queue = [], sending = false, frameNo = 0;
 
@@ -32,6 +31,7 @@ function draw(state) {
   $("#web-who").textContent = mine ? "You have the browser. The model sees nothing until you give it back." : "The model has the browser. Take over to click or log in yourself.";
   if (document.activeElement !== $("#web-url")) $("#web-url").value = now?.url || "";
   $("#web-blank").hidden = !!now?.url;
+  $("#web-tip").hidden = !(mine && now.site === "accounts.google.com");
 }
 async function refresh() {
   const r = await fetch(url("now"), { headers: { "X-Coder": "1" } });
@@ -49,32 +49,50 @@ async function refresh() {
   $("#web-none").hidden = d.sites.length > 0;
 }
 
-/** Pictures as long as the panel is open: each request waits on the server until something changed. */
-async function look() {
+/** Pictures as long as the panel is open. Each request waits on the server for a picture newer than `after`. A few wait at once, each for the next
+ * number, so pictures follow each other without a trip to the server in between; a slow line just gets fewer of them. */
+const AT_ONCE = 3;
+function look() {
   const mine = ++looking;
-  const canvas = $("#web-view"), ctx = canvas.getContext("2d");
-  let tick = 0;
+  const canvas = $("#web-view"), ctx = canvas.getContext("2d"), asked = new Set();
+  let tick = 0, drawn = 0;
   frameNo = 0;
-  while (mine === looking && !$("#web").hidden) {
-    if (document.hidden) { await new Promise((r) => setTimeout(r, 500)); continue; }
-    let r = null;
-    try { r = await fetch(`${url("frame")}&after=${frameNo}`, { headers: { "X-Coder": "1" } }); } catch { /* network */ }
-    if (mine !== looking) return;
-    if (r?.status === 200) {
-      const n = Number(r.headers.get("X-Frame")), pic = await createImageBitmap(await r.blob());
-      if (mine !== looking) return;
-      frameNo = n;
-      canvas.width = pic.width; canvas.height = pic.height;
-      ctx.drawImage(pic, 0, 0);
-      pic.close();
-    } else if (r?.status === 423) { location.href = "/unlock"; return; }
-    else if (r?.status !== 204) {
-      say("The browser is closed. It opens again when you or the model use it.");
-      draw(null);
-      return;
+  const on = () => mine === looking && !$("#web").hidden;
+  const one = async () => {
+    while (on()) {
+      if (document.hidden) { await new Promise((r) => setTimeout(r, 500)); continue; }
+      let after = frameNo, r = null;
+      while (asked.has(after)) after++;
+      asked.add(after);
+      try { r = await fetch(`${url("frame")}&after=${after}`, { headers: { "X-Coder": "1" } }); } catch { /* network */ }
+      if (!on()) return;
+      if (r?.status === 200) {
+        const n = Number(r.headers.get("X-Frame"));
+        const blob = await r.blob();
+        asked.delete(after);
+        if (n > frameNo) {
+          frameNo = n;
+          const pic = await createImageBitmap(blob);
+          if (!on()) return;
+          if (n > drawn) {                                             // pictures can overtake each other
+            drawn = n;
+            if (canvas.width !== pic.width || canvas.height !== pic.height) { canvas.width = pic.width; canvas.height = pic.height; }
+            ctx.drawImage(pic, 0, 0);
+          }
+          pic.close();
+        }
+      } else if (r?.status === 423) { location.href = "/unlock"; return; }
+      else if (r?.status === 204) asked.delete(after);
+      else {
+        looking++;
+        say("The browser is closed. It opens again when you or the model use it.");
+        draw(null);
+        return;
+      }
+      if (performance.now() - tick > 1500) { tick = performance.now(); refresh(); }
     }
-    if (performance.now() - tick > 1500) { tick = performance.now(); refresh(); }
-  }
+  };
+  for (let i = 0; i < AT_ONCE; i++) one();
 }
 
 export async function openPanel() {
@@ -103,7 +121,8 @@ function closePanel() {
 }
 async function fit() {
   const box = $("#web-screen").getBoundingClientRect();
-  if (box.width > 50 && box.height > 50) draw(await post("size", { width: Math.round(box.width), height: Math.round(box.height) }));
+  const w = Math.round(box.width), h = Math.round(box.height);
+  if (w > 50 && h > 50 && (w !== now?.width || h !== now?.height)) draw(await post("size", { width: w, height: h }));
 }
 async function take(to) {
   if (to === "model") await flush();
@@ -234,7 +253,7 @@ export function browserEvent(event, data) {
   if (!$("#web")) return;
   if (event === "ask") ask(data);
   else if (event === "asked") { if ($("#ask").dataset.id === data.id) $("#ask").hidden = true; }
-  else if (event === "browser") { $("#web-open").classList.add("busy"); if (wide()) openPanel(); }
+  else if (event === "browser") { $("#web-open").classList.add("busy"); if (!$("#web").hidden) openPanel(); }     // it never opens by itself: the button shows that it works
   else if (event === "done" || event === "error") { $("#ask").hidden = true; $("#web-open").classList.remove("busy"); }
 }
 /** General and Uncensored each have their own browser; Clear Source has none. */

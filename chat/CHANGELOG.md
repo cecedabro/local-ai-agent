@@ -2,6 +2,14 @@
 
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
+## 2026-12-26
+- The loading bar of Uncensored moves smoothly, with one decimal, at the speed of the real load. Uncensored now stays loaded for an hour without use.
+- Chats keep more: pages, search results and thoughts of an answer no longer count as length of the chat, so it is compressed much later; then
+  60 % of it stays word for word (was: 4 messages), and the summary of the rest is more complete.
+- The browser no longer opens by itself: its button lights up and says "Watch", and the chat says what is being done. Dewdrop uses it without
+  being told to. The picture is smoother and reading a page takes less long. It can look for something on a
+  long page instead of reading all of it. It explains why logging in with Google is refused.
+
 ## 2026-12-25
 - **A browser that Dewdrop can use** (SPEC §21): it opens sites, searches and clicks while you watch, and you take over to log in. New sites and
   everything that could change something are asked first. For General and Uncensored, apart from each other. Needs the right `browser`. The

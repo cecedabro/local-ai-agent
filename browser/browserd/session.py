@@ -23,6 +23,7 @@ INFO = (Path(__file__).parent / "info.js").read_text().strip()
 READ = (Path(__file__).parent / "page.js").read_text().replace("INFO;", f"{INFO};", 1).split("\n", 1)[1]
 PART = 6000                    # characters of a page that the model gets at once
 TABS = 5
+FRAME = 0.05                   # at most 20 pictures a second
 PACE = 2.0                     # seconds between two actions of the model that can open a page: a site is not a race track
 REFUSED, REST = {403, 429}, 10 * 60      # a site that says no is left alone by the model for this long
 KEYS = {"Enter", "Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"}
@@ -52,7 +53,11 @@ class Session:
         self.pages: list[Page] = []
         self.frame, self.frame_no = b"", 0
         self.new_frame = asyncio.Condition()
-        self._ack: int | None = None
+        self._due = 0                          # pictures to confirm once someone looks: Chromium sends only a few ahead of that
+        self._pace = asyncio.Lock()
+        self.lookers = 0
+        self._casting = asyncio.Lock()
+        self.flying: dict[Any, float] = {}     # what the page is fetching -> since when
         self._cdp: Any = None
         self._cdp_page: Page | None = None
         self.size = {"width": 1100, "height": 760}
@@ -69,7 +74,14 @@ class Session:
         await self.context.route("**/*", self._route)
         self.context.on("page", self._adopt)
         self.context.on("response", self._answered)
+        self.context.on("request", self._fetching)
+        for over in ("requestfinished", "requestfailed"):
+            self.context.on(over, lambda r: self.flying.pop(r, None))
         await self.context.new_page()
+
+    def _fetching(self, r: Request) -> None:
+        if r.resource_type in ("document", "xhr", "fetch"):
+            self.flying[r] = time.monotonic()
 
     def _answered(self, r: Any) -> None:
         """Remember which site refused a page, and forget it when it lets us in again (the user may have solved it)."""
@@ -151,7 +163,7 @@ class Session:
                 self.seen = set()
             self.pending, self.approved, self.sent_blocked = self.pending if body.get("action") == "resume" else "", False, False
             try:
-                if body.get("action") not in ("read", "scroll"):
+                if body.get("action") not in ("read", "find", "scroll"):
                     await asyncio.sleep(max(0.0, self.last_page + PACE - time.monotonic()))
                     self.last_page = time.monotonic()
                 needs = await self._do(str(body.get("action") or ""), body)
@@ -160,7 +172,7 @@ class Session:
                 for last in (False, False, True):          # a page that moves on while we read it: read again, never act again
                     await self._settle()
                     try:
-                        return await self._view(int(body.get("part") or 1))
+                        return await self._view(int(body.get("part") or 1), str(body.get("text") or "")[:200] if body.get("action") == "find" else "")
                     except PageError:
                         if last:
                             raise
@@ -200,7 +212,7 @@ class Session:
             return None
         if page.url != "about:blank" and not rules.on_site(page.url, self.sites):
             return self._site(page.url)["needs"]
-        if action == "read":
+        if action in ("read", "find"):
             return None
         if action == "back":
             await page.go_back(wait_until="commit")
@@ -260,15 +272,38 @@ class Session:
         return None
 
     async def _settle(self) -> None:
-        """Until the page is quiet, at most a few seconds."""
-        await asyncio.sleep(0.4)
-        for state, wait in (("domcontentloaded", 12_000), ("networkidle", 2_500)):
+        """Until the page is quiet, at most a few seconds: nothing on its way that could fill it, and the same content for a moment. Waiting for
+        a silent network instead always took the full time, because advertisements never stop."""
+        await asyncio.sleep(0.15)
+        try:
+            await self.page.wait_for_load_state("domcontentloaded", timeout=12_000)
+        except PageError:
+            pass
+        end, before, since = time.monotonic() + 3, None, time.monotonic()
+        while (now := time.monotonic()) < end:
             try:
-                await self.page.wait_for_load_state(state, timeout=wait)
-            except PageError:
-                pass
+                looks = await self.page.evaluate("() => [location.href, document.getElementsByTagName('*').length, (document.body?.textContent || '').length]")
+            except PageError:                                                      # it is moving on
+                looks = None
+            if looks != before or looks is None or any(now - t < 2 for t in self.flying.values()):
+                before, since = looks, now
+            elif now - since >= 0.35:
+                break
+            await asyncio.sleep(0.1)
+        self.flying = {r: t for r, t in self.flying.items() if now - t < 60}
 
-    async def _view(self, part: int) -> dict:
+    @staticmethod
+    def _about(text: str, what: str) -> str:
+        """The lines of a page with these words, each with the line after it (often the price or the button)."""
+        words, lines = what.lower().split(), text.split("\n")
+        for enough in (all, any):                          # all words in one line, else any of them
+            hits = [i for i, line in enumerate(lines) if words and enough(w in line.lower() for w in words)][:40]
+            if hits:
+                keep = sorted({j for i in hits for j in (i, i + 1) if j < len(lines)})
+                return "\n".join(lines[j] for j in keep)[:PART]
+        return ""
+
+    async def _view(self, part: int, find: str = "") -> dict:
         if self.control != "model":
             return {"needs": {"kind": "control"}}
         if self.pending:
@@ -300,6 +335,8 @@ class Session:
         self.views = views
         self.seen.add(rules.host_of(page.url))
         text = "\n".join(t for t in texts if t)
+        if find:
+            text = self._about(text, find) or f"Nothing on this page about \u201c{find}\u201d. Use browser_read to see the page."
         parts = max(1, -(-len(text) // PART))
         part = min(max(part, 1), parts)
         note = "A form was not sent: that needs a click on its button, which the user is asked about." if self.sent_blocked else ""
@@ -359,7 +396,10 @@ class Session:
                     raise Stop("this site can't be reached") from err
 
     async def resize(self, width: int, height: int) -> None:
-        self.size = {"width": min(max(width, 320), 1440), "height": min(max(height, 320), 1000)}
+        size = {"width": min(max(width, 320), 1440), "height": min(max(height, 320), 1000)}
+        if size == self.size:
+            return                                                                 # the page would lay itself out again for nothing
+        self.size = size
         for p in list(self.pages):
             await p.set_viewport_size(self.size)
         self._cdp_page = None                                                      # a new stream in the new size
@@ -367,16 +407,14 @@ class Session:
     async def _cast(self) -> None:
         page = self.page
         if self._cdp_page is page:
-            if self._ack is not None:                                              # frames come only as fast as someone looks
-                n, self._ack = self._ack, None
-                await self._cdp.send("Page.screencastFrameAck", {"sessionId": n})
+            await self._confirm()                                                  # pictures come only as fast as someone looks
             return
         if self._cdp:
             try:
                 await self._cdp.detach()
             except PageError:
                 pass
-        self._cdp, self._cdp_page, self._ack = await self.context.new_cdp_session(page), page, None
+        self._cdp, self._cdp_page, self._due = await self.context.new_cdp_session(page), page, 0
         cdp = self._cdp
         cdp.on("Page.screencastFrame", lambda p: asyncio.ensure_future(self._got(cdp, p)))
         await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 60, "maxWidth": self.size["width"], "maxHeight": self.size["height"]})
@@ -384,20 +422,38 @@ class Session:
     async def _got(self, cdp: Any, params: dict) -> None:
         if cdp is not self._cdp:
             return
-        self._ack = params["sessionId"]
         async with self.new_frame:
             self.frame, self.frame_no = base64.b64decode(params["data"]), self.frame_no + 1
             self.new_frame.notify_all()
+        async with self._pace:                                                     # one by one: they come a few at a time
+            await asyncio.sleep(FRAME)
+        if cdp is self._cdp:
+            self._cast_id, self._due = params["sessionId"], self._due + 1
+            if self.lookers:                                                       # someone waits already: the next one may come
+                await self._confirm()
+
+    async def _confirm(self) -> None:
+        while self._due:
+            self._due -= 1
+            try:
+                await self._cdp.send("Page.screencastFrameAck", {"sessionId": self._cast_id})
+            except PageError:
+                pass
 
     async def look(self, after: int, wait: float) -> tuple[int, bytes] | None:
-        """The newest picture of the page, once it is newer than number `after`; None when nothing changed for `wait` seconds."""
+        """The newest picture of the page, once it is newer than number `after`; None when nothing changed for `wait` seconds. The panel has a few
+        of these waiting at once, so the next picture never has to wait for a question to come from far."""
+        self.lookers += 1
         try:
-            await self._cast()
+            async with self._casting:
+                await self._cast()
             async with self.new_frame:
                 await asyncio.wait_for(self.new_frame.wait_for(lambda: self.frame_no > after), wait)
         except (asyncio.TimeoutError, PageError):
             if self.frame_no <= after:
                 return None
+        finally:
+            self.lookers -= 1
         return self.frame_no, self.frame
 
     async def about(self) -> dict:

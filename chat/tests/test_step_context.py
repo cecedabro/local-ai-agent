@@ -114,3 +114,10 @@ def test_compress(db):
     assert roles == ["user", "assistant", "summary", "user", "assistant", "user", "assistant"]
     assert db.get_chat(c["id"], "u1")["last_prompt_tokens"] is None
     assert asyncio.run(context.compress(db, c, S(), fake_complete)) is False, "only 4 left after the summary"
+
+
+def test_compress_keeps_the_newest_half_or_more():
+    long = [{"content": "x" * 1000} for _ in range(20)]
+    assert context.keep_count(long) == 12
+    assert context.keep_count([{"content": "x"}] * 5) == 4, "never fewer than 4"
+    assert context.keep_count([{"content": "x" * 9000}] + [{"content": "x"}] * 9) == 9, "one big old message goes, the rest stays"
