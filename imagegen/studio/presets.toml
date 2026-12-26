@@ -23,7 +23,7 @@ steps = 8
 cfg = 1.0
 [models.z-image-turbo.files]
 diffusion_model = "diffusion_models/z_image_turbo_int8_convrot.safetensors"
-llm = "text_encoders/qwen_3_4b_fp8_mixed.safetensors"
+llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
 vae = "vae/flux1-ae.safetensors"
 
 # ---------------------------------------------------------------- styles. {prompt} is what you typed; the rest is added around it.

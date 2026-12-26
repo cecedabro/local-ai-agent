@@ -1,5 +1,6 @@
 # Models the engine may use: <sha256> <bytes> <file name> <url>. Pinned to one version of the repo; fetch-models.sh checks every file.
 # Z-Image Turbo, Apache 2.0
 be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635 6201001296 diffusion_models/z_image_turbo_int8_convrot.safetensors https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors
-72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15 5631994051 text_encoders/qwen_3_4b_fp8_mixed.safetensors https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors
+# Its text reader: Qwen's own file, Apache 2.0. Not the "fp8_mixed" one next to the model: this engine can't read that format.
+8c2f07f26af9747e41988551106f149b03eb9b5cb6df636027b6bf6278473300 4280404704 text_encoders/Qwen3-4B-Q8_0.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q8_0.gguf
 afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38 335304388 vae/flux1-ae.safetensors https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors

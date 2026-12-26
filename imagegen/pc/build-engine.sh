@@ -12,8 +12,14 @@ if [[ ! -d "${SRC}/.git" ]]; then
   git clone --filter=blob:none https://github.com/leejet/stable-diffusion.cpp "${SRC}"
 fi
 git -C "${SRC}" cat-file -e "${REF}^{commit}" 2>/dev/null || git -C "${SRC}" fetch --tags origin
+HTTPLIB="${SRC}/thirdparty/httplib.h"
+git -C "${SRC}" checkout --quiet -- "${HTTPLIB}"
 git -C "${SRC}" checkout --quiet --detach "${REF}"
 git -C "${SRC}" submodule update --init --recursive --quiet
+# Our only change to the source. The engine takes over llama-server's port; without SO_REUSEADDR Linux refuses that for a minute
+# after llama-server stopped ("failed to listen"), because of its last closed connections.
+sed -i 's|^#ifdef SO_REUSEPORT$|#if 0  // build-engine.sh: use SO_REUSEADDR|' "${HTTPLIB}"
+grep -q 'build-engine.sh: use SO_REUSEADDR' "${HTTPLIB}" || { echo "httplib.h changed: look at the port option again" >&2; exit 1; }
 SHA="$(git -C "${SRC}" rev-parse --short HEAD)"
 BUILD="${SRC}/build-${SHA}"
 
