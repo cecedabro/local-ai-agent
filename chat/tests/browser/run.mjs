@@ -10,7 +10,7 @@
 //   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion; the glitch cleans up
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
-//   images: make, look, use again, the rule, delete, phone width; the text leaves the browser sealed (§22)
+//   images: below New chat, every step of a job on the page, look, use again, the rule, delete, back to the chat, phone width; the text leaves sealed (§22)
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -498,7 +498,7 @@ async function main() {
   await check("Uncensored look: the falling code comes and goes, your own theme returns, less motion is respected (SPEC §19)", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
-    await ev(`import('/static/js/matrix.js').then(m=>{window.mx=m.matrix})`);          // the same module app.js uses
+    await ev(`import(new URL("matrix.js",document.querySelector("script[type=module]").src)).then(m=>{window.mx=m.matrix})`);          // the same module app.js uses
     const theme = await ev(`document.documentElement.dataset.theme`);
     const lit = `(()=>{const c=document.querySelector('canvas.rain');if(!c)return -1;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let s=0;for(let i=3;i<d.length;i+=4)s+=d[i];return s})()`;
     await ev(`(document.documentElement.dataset.profile='uncensored',mx(true),mx(true))`);
@@ -558,7 +558,7 @@ async function main() {
   await check("glitch: it does the change, cleans up after itself, and is skipped with less motion (SPEC §19)", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
-    await ev(`import('/static/js/matrix.js').then(m=>{window.gl=m.glitch;window.did=0})`);
+    await ev(`import(new URL("matrix.js",document.querySelector("script[type=module]").src)).then(m=>{window.gl=m.glitch;window.did=0})`);
     const bars = `document.querySelectorAll('.glitch-bars').length`, busy = `document.documentElement.classList.contains('glitch')`;
     await ev(`gl(()=>{did++})`);
     await waitFor(() => ev(`did===1&&${bars}===1&&${busy}`), 3000, "the glitch");
@@ -592,39 +592,82 @@ async function main() {
     const me = await ev(`fetch('/api/me').then(r=>r.json())`);
     if (me.username !== "cedric") throw new Error("signed in as " + JSON.stringify(me));
   });
-  /** Images (SPEC §22), while the lock is on: from the menu to a picture, the rule, use again, delete. */
+  /** Images (SPEC §22), while the lock is on: from the sidebar to a picture, every step on the page, the rule, use again, delete, and back to the chat. */
   const images = async (click, says, bodies) => {
     const shot = async (name) => { if (process.env.SHOTS) (await import("node:fs")).writeFileSync(join(process.env.SHOTS, name), Buffer.from((await cmd("Page.captureScreenshot", { format: "png" })).data, "base64")); };
-    if (!(await ev(`!!document.querySelector('#pmenu a[href="/images#load"]')`))) throw new Error("Images is not in the menu");
-    await go("/images#load");
-    await waitFor(() => ev(`!document.getElementById('im-none').hidden`), 5000, "the empty page");
-    const make = (text) => ev(`(document.getElementById('im-prompt').value=${JSON.stringify(text)},document.getElementById('im-form').requestSubmit())`);
+    const want = async (expr, what) => { if (!(await ev(expr))) throw new Error(what); };
+    const seen = (sel) => `!!document.querySelector('${sel}')?.offsetParent`;
+    await want(`document.querySelector('#open-images').getBoundingClientRect().top>document.querySelector('#new-chat').getBoundingClientRect().bottom-1&&document.querySelector('#open-images').getBoundingClientRect().bottom<document.querySelector('#search').getBoundingClientRect().top+1`, "Images is not right below New chat");
+    const old = (await ev(`performance.getEntriesByType('resource').map(r=>r.name)`)).filter((n) => /\/static\/.*\.(js|css)/.test(n) && !/\/v-[0-9a-f]{12}\/static\//.test(n));
+    if (old.length) throw new Error("loaded without the release in the address: " + old);
+    await ev(`window.same=1`);
+    await click("open-images");
+    await want(`location.pathname==='/images'&&window.same===1&&${seen("#im-form")}&&!${seen("#composer")}&&!${seen("#profile")}`, "Images did not open in the app");
+    await waitFor(() => ev(seen("#im-none")), 5000, "the empty page");
+    await says("im-pill", /Image model ready/);
+    const make = (text) => ev(`(document.getElementById('im-prompt').value=${JSON.stringify(text)},document.getElementById('im-prompt').dispatchEvent(new Event('input')),document.getElementById('im-form').requestSubmit())`);
+    await click("im-all");
     await ev(`(()=>{const s=document.getElementById('im-style');s.value='dutch-masters';s.dispatchEvent(new Event('change'))})()`);
     await says("im-style-text", /17th-century/);
+    await sleep(300);
+    await shot("images-empty.png");
     await ev(`document.getElementById('im-count').value='2'`);
+    await ev(`(()=>{window.log=[];new MutationObserver(()=>{const t=document.getElementById('im-load-text').textContent;if(log.at(-1)!==t)log.push(t)}).observe(document.getElementById('im-load-text'),{childList:true})})()`);
     await make("kabeljauw on pewter");
-    await says("im-load-text", /Drawing… step \d of 8/);
-    if ((await ev(`document.getElementById('im-make').textContent`)) !== "Stop") throw new Error("no Stop while drawing");
-    await says("im-msg", /images are ready/);
-    await waitFor(() => ev(`[...document.querySelectorAll('#im-grid img')].filter(i=>i.complete&&i.naturalWidth===512).length===2`), 5000, "two thumbnails");
+    await want(`${seen("#im-job")}&&document.getElementById('im-job-prompt').textContent==='kabeljauw on pewter'&&document.getElementById('im-prompt').value==='kabeljauw on pewter'`, "nothing to see right after Make, or the text is gone");
+    await says("im-load-text", /Drawing: step \d of 8/);
+    await want(`document.getElementById('im-make').textContent==='Stop'&&document.querySelectorAll('.making').length===2&&document.querySelector('#im-steps-list .now').textContent==='Drawing'&&document.querySelectorAll('#im-steps-list .done').length===2`, "the steps, the empty frames or Stop are not there");
+    await shot("images-drawing.png");
+    await want(`document.getElementById('im-side').textContent==='making…'`, "the sidebar does not say that it works");
+    await says("im-msg", /2 images ready, in \d+ seconds/);
+    const log = (await ev(`window.log`)).join(" | ");
+    for (const part of ["Encrypting and sending", "Loading the image model", "Drawing: step"]) if (!log.includes(part)) throw new Error(`"${part}" was never shown: ${log}`);
+    await waitFor(() => ev(`[...document.querySelectorAll('#im-grid img')].filter(i=>i.complete&&i.naturalWidth===512).length===2&&!document.querySelector('.making')`), 5000, "two thumbnails");
+    await sleep(500);
     await shot("images.png");
     await ev(`document.querySelector('#im-grid button').click()`);
     await waitFor(() => ev(`document.getElementById('im-big').naturalWidth===640`), 5000, "the large picture");
     await says("im-facts", /Z-Image Turbo · Dutch master, painting · 1024 × 1024 · 8 steps/);
+    await sleep(300);
     await shot("image.png");
     await click("im-again");
-    if ((await ev(`document.getElementById('im-prompt').value`)) !== "kabeljauw on pewter" || !(await ev(`document.getElementById('im-seed').value`))) throw new Error("the settings were not filled in");
+    await want(`document.getElementById('im-prompt').value==='kabeljauw on pewter'&&!!document.getElementById('im-seed').value`, "the settings were not filled in");
     await make("nude child");
     await says("im-msg", /under 18/);
+    await want(`document.getElementById('im-prompt').value==='nude child'&&!${seen("#im-job")}`, "a refusal took the text away, or the card stayed");
+    await make("herring");                                                        // it goes on while you chat
+    await says("im-load-text", /Drawing/);
+    await click("new-chat");
+    await want(`location.pathname==='/'&&${seen("#composer")}&&!${seen("#im-form")}&&document.getElementById('im-side').textContent==='making…'`, "New chat did not go back to the chat");
+    await says("im-side", /^ready$/, 15000);
+    await ev(`history.back()`);
+    await waitFor(() => ev(`location.pathname==='/images'&&${seen("#im-form")}&&document.querySelectorAll('#im-grid button').length===4`), 5000, "Images with the new pictures after Back");
+    await make("mackerel, slowly");
+    await says("im-load-text", /Drawing/);
+    await go("/images");                                                          // a reload in the middle: the job and the text are still there
+    await says("im-load-text", /Drawing/);
+    await want(`document.getElementById('im-prompt').value==='mackerel, slowly'`, "the text is gone after a reload");
+    await click("im-make");
+    await says("im-load-text", /Stopped/);
+    await want(`document.getElementById('im-make').textContent==='Make'`, "still Stop after stopping");
+    await click("im-hide");
+    const kept = await ev(`fetch('/api/images',{headers:{'X-Coder':'1'}}).then(r=>r.json()).then(d=>d.images.length)`);
+    if (kept !== 4) throw new Error(`${kept} pictures after Stop`);
+    await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===${kept}`), 5000, "the pictures the server has, on the page");
     await ev(`(window.confirm=()=>true,document.querySelector('#im-grid button').click())`);
     await click("im-delete");
-    await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===1`), 5000, "one picture left");
-    if (bodies.join("").includes("kabeljauw") || !bodies.join("").includes("sealed")) throw new Error("the text was sent readable, or nothing was watched");
+    await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===${kept - 1}`), 5000, "one picture less");
+    if (/kabeljauw|mackerel/.test(bodies.join("")) || !bodies.join("").includes("sealed")) throw new Error("the text was sent readable, or nothing was watched");
     await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await sleep(300);
-    if (await ev(`document.documentElement.scrollWidth>innerWidth`)) throw new Error("the page is wider than a phone");
+    await want(`document.documentElement.scrollWidth<=innerWidth&&document.getElementById('im-make').getBoundingClientRect().right<=innerWidth`, "the page is wider than a phone");
     await shot("images-phone.png");
+    await make("eel");
+    await says("im-load-text", /Drawing/);
+    await shot("images-phone-drawing.png");
+    await says("im-msg", /ready, in/);
     await cmd("Emulation.clearDeviceMetricsOverride");
+    await go("/");
   };
 
   await check("passkey lock: on with a code typed back, locked without the passkey, open with it or the code, off again", async () => {

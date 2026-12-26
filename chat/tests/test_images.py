@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -135,7 +136,7 @@ def test_switching_the_lock_keeps_the_pictures(app, me, tmp_path):
     app.state.keys.drop("cedric")
     assert me.get(f"/api/images/{i}/image").content == png()           # still encrypted, with the server's key alone
     assert make(app, me).status_code == 409                            # but no new ones without the lock
-    assert "passkey lock" in me.get("/images").text and "im-form" not in me.get("/images").text
+    assert "passkey lock" in me.get("/images").text and 'id="im-form"' not in me.get("/images").text
     lock_it(app, me)
     assert me.get(f"/api/images/{i}/image").content == png()
     assert {p.name: p.read_bytes() for p in (tmp_path / "pictures").iterdir()} == before
@@ -149,7 +150,7 @@ def test_who_may(app, me, gw):
     for call in (b.get("/api/images"), b.get("/api/images/now"), b.get("/api/images/model"), b.post("/api/images/model"), b.post("/api/images/stop"), make(app, b, "brother")):
         assert call.status_code == 403                                 # OWNER_ONLY, although they have the right
     assert b.get("/images", follow_redirects=False).headers["location"] == "/" and 'href="/images' not in b.get("/").text
-    assert 'href="/images' in me.get("/").text
+    assert 'id="open-images" href="/images"' in me.get("/").text and 'data-view="images"' in me.get("/images").text
     db.set_user_rights("cedric", ["admin", "chat"])
     assert me.get("/api/images").status_code == 403                    # an admin does not have it by itself
     assert TestClient(app, headers=H).get("/api/images").status_code == 401
@@ -197,11 +198,28 @@ def test_stop_one_at_a_time_and_the_lock_waits(app, me, gw):
         if st["at"]:
             break
         time.sleep(0.02)
-    assert st["stage"] == "sampling" and st["of"] == 8 and SECRET not in json.dumps(st)
+    assert st["stage"] == "sampling" and st["of"] == 8 and st["elapsed_s"] >= 0 and st["count"] == 1 and SECRET not in json.dumps(st)
     assert make(app, me).status_code == 409 and images.is_drawing(app, "cedric")
     assert me.post("/api/images/stop").status_code == 200
     assert finished(me)["error"] == "Stopped." and gw.left.wait(5)     # the gateway sees that we left, and stops the engine
     assert me.get("/api/images").json()["images"] == []
+
+
+def test_stop_while_a_picture_is_being_stored(app, me, monkeypatch):
+    storing, go = threading.Event(), threading.Event()
+    real = images.thumbnail
+
+    def slow(data):
+        storing.set()
+        go.wait(5)
+        return real(data)
+    monkeypatch.setattr(images, "thumbnail", slow)
+    make(app, me, count=2)
+    assert storing.wait(5) and me.post("/api/images/stop").status_code == 200
+    go.set()
+    st = finished(me)
+    assert len(st["made"]) == 1 and st["error"] == "Stopped."
+    assert [i["id"] for i in me.get("/api/images").json()["images"]] == st["made"], "what is stored is also told"
 
 
 def test_a_job_goes_on_after_the_session_locked(app, me, gw):
@@ -233,7 +251,7 @@ def test_off_without_a_folder_or_a_key(tmp_path, gw):
         with TestClient(a):
             a.state.db.set_user_rights("cedric", ["images"])
             c = signed_in(a)
-            assert c.get("/api/images").status_code == 403 and "/images#" not in c.get("/").text
+            assert c.get("/api/images").status_code == 403 and 'id="images"' not in c.get("/").text and "open-images" not in c.get("/").text
 
 
 def test_deleting_the_account_deletes_the_pictures(app, me, tmp_path, monkeypatch, capsys):

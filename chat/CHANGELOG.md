@@ -3,6 +3,10 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Images sits below New chat** and opens inside the app. From Make on you see every step: sent, image model, drawing (step 3 of 8), saved, with the seconds. Your text stays in the
+  box, and you can chat while it draws.
+- **Fixed: Make did nothing, and only emptied the text.** The browser ran the new page with an older script from Cloudflare's cache. Every release now has its own address for scripts and
+  styles (SPEC §23), so this can't happen to any page any more.
 - **Images** (SPEC §22): make pictures on the PC, with styles after the old Dutch masters. They open only with your passkey and the server's key together, and are
   not backed up. One fixed rule: no sexual images of children. Needs the right `images`, and for now works only for the owner. See [`imagegen/`](../imagegen/README.md).
 - The loading bar of Uncensored moves smoothly, with one decimal, at the speed of the real load. Uncensored now stays loaded for an hour without use.

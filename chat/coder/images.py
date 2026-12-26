@@ -10,12 +10,12 @@ import asyncio
 import io
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import JSONResponse
 from PIL import Image
 
 from studio import engine, rules
@@ -34,12 +34,24 @@ def allowed(settings: Any, username: str, rights: list[str]) -> bool:
     return bool(settings.IMAGES_DIR and settings.VAULT_KEY) and RIGHT in rights and rules.may_use(username, settings.ADMIN_USER)
 
 
+def for_page(app: FastAPI, username: str, rights: list[str]) -> dict[str, Any] | None:
+    """What the page needs for Images, or None for who may not use it."""
+    if not allowed(app.state.settings, username, rights):
+        return None
+    return {"lock_on": app.state.db.lock_info(username)["on"], "options": engine.options(app.state.image_presets)}
+
+
 class Drawing:
     """One job. It goes on when the page closes; the page asks how far it is."""
 
     def __init__(self, count: int) -> None:
         self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "made": [], "error": ""}
         self.task: asyncio.Task | None = None
+        self.began = time.monotonic()
+        self.ended: float | None = None
+
+    def now(self) -> dict[str, Any]:
+        return {**self.state, "elapsed_s": round((self.ended or time.monotonic()) - self.began, 1)}
 
 
 def is_drawing(app: FastAPI, username: str) -> bool:
@@ -71,9 +83,8 @@ def public(row: dict[str, Any]) -> dict[str, Any]:
 def install(app: FastAPI, require_session: Callable) -> None:
     settings = app.state.settings
     app.state.drawings = {}
-    presets = engine.presets()                       # a mistake in presets.toml stops the start, not the first image
+    presets = app.state.image_presets = engine.presets()                       # a mistake in presets.toml stops the start, not the first image
     store = Store(settings.IMAGES_DIR) if settings.IMAGES_DIR and settings.VAULT_KEY else None
-    templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
     def who(request: Request, unlocked: bool = True) -> str | Response:
         r = require_session(request, app.state.db)
@@ -84,18 +95,6 @@ def install(app: FastAPI, require_session: Callable) -> None:
         if unlocked:
             app.state.db.require_open(r[0])
         return r[0]
-
-    @app.get("/images")
-    def images_page(request: Request) -> Response:
-        r = require_session(request, app.state.db)
-        if isinstance(r, Response):
-            return RedirectResponse("/login", status_code=303)
-        if not allowed(settings, r[0], r[1]["rights"]):
-            return RedirectResponse("/", status_code=303)
-        lock_on = app.state.db.lock_info(r[0])["on"]
-        if lock_on and r[0] not in vault.UNLOCKED.get():
-            return RedirectResponse("/unlock", status_code=303)
-        return templates.TemplateResponse(request, "images.html", {"me": {"username": r[0]}, "lock_on": lock_on, "options": engine.options(presets)})
 
     @app.get("/api/images")
     def list_(request: Request, before: int = 0) -> Response:
@@ -111,7 +110,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
         if isinstance(u, Response):
             return u
         d = app.state.drawings.get(u)
-        return JSONResponse(d.state if d else {"running": False, "made": [], "error": ""})
+        return JSONResponse(d.now() if d else {"running": False, "made": [], "error": ""})
 
     @app.get("/api/images/model")
     async def model(request: Request) -> Response:
@@ -157,7 +156,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
             return JSONResponse({"error": why}, status_code=422)
         d = app.state.drawings[u] = Drawing(job["count"])
         d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
-        return JSONResponse(d.state, status_code=202)
+        return JSONResponse(d.now(), status_code=202)
 
     def keep(username: str, png: bytes, prompt: str, remember: dict[str, Any]) -> int:
         """Encrypt and store one picture: first the files, then the row with their key."""
@@ -177,11 +176,16 @@ def install(app: FastAPI, require_session: Callable) -> None:
             async for event in engine.draw(settings.GATEWAY_URL, settings.GATEWAY_KEY, job):
                 if "png" in event:
                     st["stage"] = "saving"
-                    st["made"].append(await asyncio.to_thread(keep, username, event["png"], prompt, {**remember, "seed": remember["seed"] + event["n"]}))
+                    saving = asyncio.ensure_future(asyncio.to_thread(keep, username, event["png"], prompt, {**remember, "seed": remember["seed"] + event["n"]}))
+                    try:
+                        st["made"].append(await asyncio.shield(saving))
+                    except asyncio.CancelledError:                                # Stop while it is being stored: it is finished, so it counts
+                        st["made"].append(await saving)
+                        raise
                 else:
                     st.update(event)
         except asyncio.CancelledError:
-            st["error"] = "Stopped."
+            st["error"] = "Stopped." if len(st["made"]) < d.state["count"] else ""
         except engine.Failed as e:
             st["error"] = str(e)
         except vault.Locked:
@@ -193,6 +197,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
             log.error("an image failed: %s", type(e).__name__)
             st["error"] = "Something went wrong with this image."
         finally:
+            d.ended = time.monotonic()
             st["running"] = False
 
     @app.get("/api/images/{image_id}/{part}")

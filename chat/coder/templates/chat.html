@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% block head %}{% if images %}<link rel="stylesheet" href="{{ v }}/static/css/images.css">{% endif %}{% endblock %}
 {% block body %}
-<body class="app" data-username="{{ me.username }}" data-rights="{{ me.rights | join(',') }}">
+<body class="app"{% if view %} data-view="{{ view }}"{% endif %} data-username="{{ me.username }}" data-rights="{{ me.rights | join(',') }}">
 <aside class="side">
   <div class="brand"><span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span><b>Dewdrop</b></div>
   <button class="primary newchat" id="new-chat">+ New chat</button>
+  {% if images %}<a class="side-link" id="open-images" href="/images"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17"/></svg><span>Images</span><small id="im-side" role="status"></small></a>{% endif %}
   <div class="side-actions">
     <input class="search" id="search" placeholder="Search chats" aria-label="Search chats">
     <button class="iconbtn newfolder" id="new-folder" title="New folder" aria-label="New folder">+📁</button>
@@ -20,6 +22,7 @@
   <div class="top">
     <button class="iconbtn menu" id="menu" title="Chats">☰</button>
     <div class="title" id="chat-title">New chat</div>
+    {% if images %}<div class="title" id="im-title">Images</div><span class="im-pill" id="im-pill" data-is="idle" role="status">Asking the PC…</span>{% endif %}
     <button class="profile gen" id="profile" data-profile="general"><span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span><span id="profile-name">General</span></button>
     <div class="seg four icons theme" role="radiogroup" aria-label="Theme">
       <input type="radio" name="theme" id="th-auto" value="auto"><label for="th-auto" title="Auto">◐</label>
@@ -37,9 +40,6 @@
     {% endif %}
     {% if 'uncensored' in me.rights %}
     <button class="opt" data-profile="uncensored"><b>Uncensored</b><small>A model that refuses less. Takes a moment to load.</small></button>
-    {% endif %}
-    {% if images %}
-    <a class="opt" href="/images#load"><b>Images</b><small>Make pictures. Takes a moment to load.</small></a>
     {% endif %}
     <a class="opt settings" href="/profiles"><b>Profile settings…</b><small>Instructions, sources, documents.</small></a>
   </div>
@@ -68,6 +68,7 @@
       <button type="button" id="compress">Compress now</button></div>
     <div class="hint">{{ settings.MODEL_LABEL }} {{ settings.HARDWARE_LABEL }} · <a href="{{ settings.REPO_URL }}" target="_blank" rel="noopener">how it works ↗</a></div>
   </div>
+  {% if images %}{% include "images.html" %}{% endif %}
 </div>
 {% if browser %}
 <section class="web" id="web" aria-label="Browser" data-profiles="{{ browser|join(' ') }}" hidden>
@@ -90,9 +91,9 @@
 <div class="ask" id="ask" role="alertdialog" aria-label="The model asks" hidden></div>
 {% endif %}
 <div class="cmenu" id="cmenu" role="menu" hidden></div>
-<script src="/static/vendor/markdown-it.min.js"></script>
-<script src="/static/vendor/highlight.min.js"></script>
-<script src="/static/js/mobile.js"></script>
-<script type="module" src="/static/js/app.js"></script>
+<script src="{{ v }}/static/vendor/markdown-it.min.js"></script>
+<script src="{{ v }}/static/vendor/highlight.min.js"></script>
+<script src="{{ v }}/static/js/mobile.js"></script>
+<script type="module" src="{{ v }}/static/js/app.js"></script>
 </body>
 {% endblock %}

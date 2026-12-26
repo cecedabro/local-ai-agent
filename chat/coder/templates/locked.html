@@ -9,12 +9,12 @@
 <meta name="apple-mobile-web-app-title" content="Dewdrop">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script src="/static/js/theme.js"></script>
-<link rel="stylesheet" href="/static/css/tokens.css">
-<link rel="stylesheet" href="/static/css/base.css">
-<link rel="stylesheet" href="/static/css/chat.css">
-<link rel="stylesheet" href="/static/css/orb.css">
-<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<script src="{{ v }}/static/js/theme.js"></script>
+<link rel="stylesheet" href="{{ v }}/static/css/tokens.css">
+<link rel="stylesheet" href="{{ v }}/static/css/base.css">
+<link rel="stylesheet" href="{{ v }}/static/css/chat.css">
+<link rel="stylesheet" href="{{ v }}/static/css/orb.css">
+<link rel="icon" type="image/svg+xml" href="{{ v }}/static/icon.svg">
 <title>Dewdrop</title>
 </head>
 <!-- The gate's one page (SPEC §18): the same bytes for every path and every reason. Not a Jinja template. -->
@@ -25,6 +25,6 @@
   <p class="muted small" id="locked-text">Dewdrop is invite only. Ask Cédric for an invite link.</p>
   <p class="muted small" id="locked-hint">Got a link? Open it in the browser you want to use. Each link works once.</p>
 </div>
-<script src="/static/js/locked.js"></script>
+<script src="{{ v }}/static/js/locked.js"></script>
 </body>
 </html>

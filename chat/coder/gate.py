@@ -20,6 +20,8 @@ from pathlib import Path
 
 from fastapi import Request, Response
 
+from . import assets
+
 COOKIE = "dewdrop_device"
 INVITE_COOKIE = "dewdrop_invite"
 DEVICE_DAYS = 365            # a device not seen for a year needs a new link
@@ -43,7 +45,7 @@ LOCKED_HEADERS = {
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
 }
-_LOCKED_BODY = (Path(__file__).parent / "templates" / "locked.html").read_bytes()
+_LOCKED_BODY = (Path(__file__).parent / "templates" / "locked.html").read_bytes().replace(b"{{ v }}", assets.V.encode())
 
 
 def token_hash(raw: str) -> str:

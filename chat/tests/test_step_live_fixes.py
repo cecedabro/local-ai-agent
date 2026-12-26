@@ -76,6 +76,33 @@ def test_static_files_are_revalidated(tmp_path):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", "a deploy reaches the browser at once"
 
 
+def test_scripts_and_styles_have_an_address_of_their_own_per_release(tmp_path):
+    """Cloudflare lets browsers keep scripts for 4 hours, whatever the header above says: a new script then ran with an old module (2026-12-26)."""
+    from fastapi.testclient import TestClient
+    app = appmod.create_app({"DATA_DIR": str(tmp_path), "ADMIN_USER": "a", "ADMIN_PASSWORD": "pw-long-enough-1", "DEVICE_GATE": "1"})
+    with TestClient(app) as c:
+        _check_addresses(c)
+
+
+def _check_addresses(c):
+    import re
+    from pathlib import Path
+    from coder import assets
+    page = c.get("/login").text                                                          # the gate's page, for a device it doesn't know
+    links = re.findall(r'(?:src|href)="([^"]*/static/[^"]*)"', page)
+    assert links and all(u.startswith(assets.V + "/static/") for u in links), links
+    r = c.get(f"{assets.V}/static/js/lock.js")
+    assert r.status_code == 200 and "immutable" in r.headers["cache-control"] and r.content == (assets.STATIC / "js" / "lock.js").read_bytes()
+    assert c.get("/v-000000000000/static/js/lock.js").headers["cache-control"] == "no-store", "a page of another release: right for now, never kept"
+    assert c.get(f"{assets.V}/static/js/none.js").headers["cache-control"] == "no-store"
+    assert c.get(f"{assets.V}/static/../coder/app.py").status_code == 404 and c.get(f"{assets.V}/api/me").status_code == 404
+    here = Path(assets.__file__).parent / "templates"
+    for t in here.glob("*.html"):
+        assert not re.search(r'"/static/[^"]*\.(js|css)"', t.read_text()), f"{t.name}: write {{{{ v }}}} before /static/"
+    for f in (assets.STATIC / "js").glob("*.js"):
+        assert not re.search(r'(from|import\()\s*"/static/', f.read_text()), f"{f.name}: import with ./"
+
+
 # ---------------------------------------------------------------- a profile seeded with an older list gets the new one once
 def test_old_clear_source_profile_gets_the_dutch_list_once(tmp_path):
     d = dbm.DB(str(tmp_path))

@@ -8,6 +8,7 @@ import { examples, greeting } from "./greet.js";
 import { pickModel, watchModel } from "./model.js";
 import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
+import { setupImages } from "./images.js";
 
 const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
@@ -143,9 +144,17 @@ function setProfile(p) {
     opt.setAttribute("aria-current", String(opt.dataset.profile === p));
   });
   $("#input").placeholder = p === "evidence" ? "Ask Clear Source…" : p === "uncensored" ? "Message the uncensored model…" : "Message Dewdrop…";
+  browserProfile(p);
+  if (pics.isOpen()) return quiet();
   matrix(p === "uncensored");
   watchModel(p === "uncensored");
-  browserProfile(p);
+}
+
+/** Images (images.js) lies over the chat: the chat keeps its profile, but its colours, falling code and model bar wait. */
+let pics = { isOpen: () => false, open() {}, close() {} };
+function quiet() {
+  document.documentElement.dataset.profile = "general";
+  matrix(false);
 }
 
 async function openChat(id) {
@@ -958,6 +967,7 @@ function setupSidebar() {
     }
     const conv = e.target.closest(".conv");
     if (conv) {
+      pics.close();
       const id = Number(conv.dataset.id);
       if (!state.busy) openChat(id);
     }
@@ -1033,6 +1043,7 @@ async function start() {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
   $("#new-chat").addEventListener("click", () => {
+    pics.close();
     if (state.busy) return;
     state.chatId = null;
     loadDraft();
@@ -1089,6 +1100,7 @@ async function start() {
   setupBrowser();
   setupFiles();
   setupSidebar();
+  pics = setupImages({ opened: quiet, closed: () => setProfile(state.profile) }) || pics;
   setProfile(state.profile);
   await loadChats();
   if (state.chats.length > 0) await openChat(state.chats[0].id);

@@ -18,11 +18,10 @@ from typing import Any
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
 import hashlib
 
-from . import answer, browse, context, files, gateway, images, passkeys, profiles
+from . import answer, assets, browse, context, files, gateway, images, passkeys, profiles
 from . import gate as gatemod
 from . import lock
 from .config import Settings
@@ -130,8 +129,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
         response.headers["referrer-policy"] = "same-origin"
         response.headers["x-dns-prefetch-control"] = "off"         # don't look up the sites an answer links to before a click
         if request.url.path.startswith("/static/") and "cache-control" not in response.headers:
-            # Ask the browser every time (a 304 when nothing changed): after a deploy every file is new at once, never
-            # a mix of new and 4-hour-old scripts (Cloudflare's default when the app says nothing).
+            # Ask the browser every time (a 304 when nothing changed). Cloudflare makes 4 hours of this for scripts and styles, so
+            # the pages ask for those at an address of this release (assets.py).
             response.headers["cache-control"] = "no-cache"
         return response
 
@@ -236,9 +235,10 @@ def create_app(settings: dict | None = None) -> FastAPI:
     # ------------------------------------------------------------------ #
     #  Pages                                                              #
     # ------------------------------------------------------------------ #
-    templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+    templates = assets.templates()
 
     @app.get("/", response_class=HTMLResponse)
+    @app.get("/images", response_class=HTMLResponse)                 # the same page, opened at Images (SPEC §22)
     async def index(request: Request):
         s = _session_from_cookie(request, app.state.db)
         if not s:
@@ -247,9 +247,12 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if lock.is_locked(app, username):
             return RedirectResponse("/unlock", status_code=303)
         me = {"username": username, "rights": sorted(user.get("rights", []))}
+        view = request.url.path.strip("/")
+        if view and not images.allowed(app.state.settings, username, me["rights"]):
+            return RedirectResponse("/", status_code=303)
         return templates.TemplateResponse(request, "chat.html", {"me": me, "settings": app.state.settings,
                                                                "browser": [p for p in browse.WAYS if browse.allowed(app.state.settings, me["rights"], p)],
-                                                               "images": images.allowed(app.state.settings, username, me["rights"])})
+                                                               "view": view, "images": images.for_page(app, username, me["rights"])})
 
     @app.get("/login", response_class=HTMLResponse)
     async def login_page(request: Request):
@@ -1287,6 +1290,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         )
         return resp
 
+    app.add_middleware(assets.Versioned)                             # last added, so the first to see a request
     return app
 
 
