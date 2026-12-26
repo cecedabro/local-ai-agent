@@ -805,8 +805,9 @@ body.admin .pf-head a.back:hover{box-shadow:inset 0 1px 0 var(--hi),0 4px 14px v
   font-size:13px;color:var(--muted)}
 .model-load[hidden],.model-load .bar[hidden]{display:none}
 .model-load .bar{height:6px;margin-top:6px;border-radius:99px;overflow:hidden;background:var(--chip)}
-.model-load .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--accent);transition:width 1s linear}
-@media (prefers-reduced-motion:reduce){.model-load .bar i{transition:none}}
+.model-load .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--accent)}
+.model-load .bar.full i{transition:width .35s ease-out}
+#model-load-num{font-variant-numeric:tabular-nums}
 
 /* ================================================================ round 15: fix and tidy (2026-12-24). Later rules win. */
 /* menus are (almost) solid: glass over a code block was unreadable */

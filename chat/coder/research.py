@@ -893,7 +893,7 @@ async def run_evidence(db: Any, settings: Any, chat: dict, think: bool, *,
                             thinking=reasoning_text,
                             thought_s=round(t0 - th0, 1) if th0 and t0 else None)
     if usage:
-        db.update_chat_usage(chat["id"], usage["prompt_tokens"], usage["completion_tokens"])
+        db.reset_chat_usage(chat["id"])        # the sources of this answer are not sent again: used() counts what stays
 
     if chat["title"] == "New chat":
         db.update_chat_title(chat["id"], chat["username"], answer.make_title(question))

@@ -186,13 +186,26 @@ def test_a_question_belongs_to_one_person(world):
 
 
 def test_older_pages_are_cut_short():
-    messages = [{"role": "tool", "content": "x" * 6000} for _ in range(8)]
-    browse.shorten(messages, list(range(8)))
+    messages = [{"role": "tool", "content": "x" * 6000} for _ in range(10)]
+    browse.shorten(messages, list(range(10)))
     assert all(len(m["content"]) == 6000 for m in messages), "nothing changes while there is room: that keeps the model fast"
     messages.append({"role": "tool", "content": "x" * 6000})
-    browse.shorten(messages, list(range(9)))
+    browse.shorten(messages, list(range(11)))
     sizes = [len(m["content"]) for m in messages]
-    assert sizes[-3:] == [6000] * 3 and all(s < 500 for s in sizes[:6])
+    assert sizes[-5:] == [6000] * 5 and all(s < 500 for s in sizes[:6])
+    assert browse.room(49152, 3000) == browse.MOST and browse.room(49152, 36000) == 21456, "a long chat leaves less room for pages"
+    assert (36000 + 21456 / 3) < 49152
+
+
+def test_what_it_does_is_said(world):
+    world.ask("browser_open", {"url": "https://www.shop.example"}, [True])
+    first = world.gw.chat_requests()[-1]["body"]["messages"][0]
+    assert first["role"] == "system" and browse.HINT in first["content"], "the model knows that it has a browser"
+    run = browse.Run(None, None, None, "x", "general", None, None)
+    run.names = dict(browse.NUMBERED.findall('Bikes [3 button "Zoeken"] [4 link "Blue bike" (chosen)]'))
+    assert run._doing("browser_open", {"url": "https://www.shop.example/a?b=c"}) == "Browser: opening shop.example"
+    assert run._doing("browser_click", {"element": 3}) == "Browser: clicking \u201cZoeken\u201d"
+    assert run._doing("browser_click", {"element": 9}) == "Browser: clicking" and len(run._doing("browser_type", {"text": "x" * 500})) < 70
 
 
 def test_service_down(world):

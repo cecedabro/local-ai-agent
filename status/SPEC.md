@@ -543,7 +543,7 @@ polled once since the start, everything works as if this section did not exist, 
 - **Never the wrong model:** right before a request goes upstream, llama-server is asked for its alias
   (`GET /v1/models`); another one → **503**, type `model_switch`, nothing sent.
 - **Back to `coder`:** when a `coder` request is next (after at most 60 s for whoever waited for the load to send
-  something), or after 10 minutes without an `uncensored` request. A restart of this service goes back too.
+  something), or after an hour without an `uncensored` request. A restart of this service goes back too.
 - **Agent runs** go to the PC directly, so they are kept apart by the lease and the queue: `uncensored` is refused while
   a lease is held or waited for, or a job runs. While it is chosen or loaded, leases are not granted and claims
   answer `{"job": null, "hold": "uncensored model in use"}`.

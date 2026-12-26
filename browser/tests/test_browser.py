@@ -6,6 +6,7 @@ import os
 import socket
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -30,6 +31,9 @@ PAGES = {"/": SHOP, "/bike": "<title>Bike</title>Blue bike, 100 euro", "/find": 
          "/x": "<title>Other</title>Other shop text", "/in": "<title>In</title>Welcome back", "/login":
          '<title>Login</title><form method="post" action="/dologin"><input id="u" name="u" autofocus><input id="p" type="password" name="p"><button>Log in</button></form>',
          "/inside": "<title>t</title><script>fetch('http://127.0.0.1:%d/v1/x').then(()=>document.title='GOT IN',()=>document.title='kept out')</script>x",
+         "/spin": "<title>Spin</title><p id=a>0</p><script>setInterval(()=>a.textContent=performance.now(),16)</script>",
+         "/late": "<title>Late</title><p id=a>empty</p><script>fetch('/slow').then(r=>r.text()).then(t=>a.textContent=t)</script>", "/slow": "arrived late",
+         "/noisy": "<title>Noisy</title>x<script>setInterval(()=>new Image().src='/ad?'+Math.random(),100)</script>",
          "/moves": "<title>Moves</title>first<script>let n=+(new URLSearchParams(location.search).get('n')||0);if(n<8)setTimeout(()=>location.href='/moves?n='+(n+1),150);else document.title='Arrived'</script>",
          "/auto": '<title>Auto</title><form method="post" action="/order"><input name="a" value="1"></form><script>setTimeout(()=>document.forms[0].submit(),200)</script>hi'}
 
@@ -38,6 +42,8 @@ class Site(BaseHTTPRequestHandler):
     asked: list = []
 
     def do_GET(self):
+        if self.path == "/slow":
+            time.sleep(0.9)
         path = self.path.split("?")[0]
         Site.asked.append(("GET", self.headers.get("Host"), self.path, self.headers.get("Cookie") or ""))
         if path == "/jump":
@@ -175,6 +181,15 @@ def test_reading_a_page(b):
         assert hidden not in v["text"]
 
 
+def test_finding_on_a_page(b):
+    b.see("open", url="http://shop.example/")
+    text = b.see("find", text="toon MEER")["text"]
+    assert "Toon meer" in text and "Bikes" not in text
+    b.see("click", element=b.number({"text": text}, "Toon meer"))
+    assert "Nothing on this page" in b.see("find", text="zebra")["text"]
+    assert b.act("find", text="", )["view"]["text"]
+
+
 def test_links_and_search_are_free(b):
     v = b.see("open", url="http://shop.example/")
     assert "100 euro" in b.see("click", element=b.number(v, "Blue bike"))["text"]
@@ -271,6 +286,26 @@ def test_size_and_pictures(b):
     first = b.http.get(f"/v1/{SID}/frame")
     n = int(first.headers["X-Frame"])
     assert b.http.get(f"/v1/{SID}/frame", params={"after": n + 50, "wait": 0.5}).status_code == 204
+
+
+def test_a_few_can_wait_for_the_next_pictures(b):
+    b.see("open", url="http://shop.example/spin")
+    b.http.get(f"/v1/{SID}/frame")
+    with ThreadPoolExecutor(3) as pool:
+        t, got = time.monotonic(), []
+        while time.monotonic() - t < 2:
+            n = max(got, default=0)
+            got += [int(r.headers["X-Frame"]) for r in pool.map(lambda i: b.http.get(f"/v1/{SID}/frame", params={"after": n + i, "wait": 2}), range(3)) if r.status_code == 200]
+    assert 12 <= len(set(got)) <= 50, "smooth, but not more than 20 a second"
+
+
+def test_reading_waits_for_what_is_on_its_way_and_no_longer(b):
+    b.start()
+    assert "arrived late" in b.act("open", url="http://shop.example/late")["view"]["text"]
+    time.sleep(2)
+    t = time.monotonic()
+    b.act("open", url="http://shop.example/noisy")
+    assert time.monotonic() - t < 1.8, "pictures that keep coming, such as advertisements, are not waited for"
 
 
 @pytest.mark.parametrize("vpn", ["", "http://127.0.0.1:1"])

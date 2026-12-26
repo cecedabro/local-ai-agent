@@ -79,7 +79,7 @@ class SwitchTest(GatewayBase):
         self.assertEqual((st["state"], st["stage"], st["elapsed_s"], st["expected_s"]), ("switching", "loading", 30, 45))
         self.pc("uncensored")
         self.assertEqual(self.ask("uncensored", "u")[0], 200)
-        self.clock.t += 599
+        self.clock.t += 3599
         self.assertEqual(self.pc(), "uncensored")
         self.clock.t += 2
         self.pc()
@@ -178,7 +178,7 @@ class SwitchTest(GatewayBase):
         self.assertEqual(self.pick(LOOP)[0], 403)
         self.assertEqual(self.pick("nope")[0], 401)
         self.assertEqual(self.req("POST", "/api/model/agent", {}, token=KEY)[0], 401)
-        self.assertEqual(app.ModelSwitch.IDLE, 600)
+        self.assertEqual(app.ModelSwitch.IDLE, 3600)
 
     # four real loads on 25 December 2026: (MB read from disk, MB in memory) every 3 seconds
     LOADS = [
@@ -207,7 +207,7 @@ class SwitchTest(GatewayBase):
         self.clock.t += seconds
         self.pc("uncensored")
         self.assertEqual((self.model()["state"], self.model()["progress"]), ("ready", None))
-        self.clock.t += 700
+        self.clock.t += 3700
         self.pc("uncensored")
         return seen
 
