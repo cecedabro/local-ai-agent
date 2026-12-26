@@ -699,6 +699,7 @@ async function main() {
     await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await sleep(300);
     await want(`document.documentElement.scrollWidth<=innerWidth&&document.getElementById('im-make').getBoundingClientRect().right<=innerWidth`, "the page is wider than a phone");
+    await want(`Math.abs(document.getElementById('im-make').getBoundingClientRect().y-document.getElementById('im-size').getBoundingClientRect().y)<20`, "Make fell to a line of its own on a phone");
     await shot("images-phone.png");
     // delete on an upright phone, with real taps: the question is on the page, never the browser's own pop-up
     const tap = async (i) => {

@@ -118,7 +118,10 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
   .im-cbar{gap:7px;flex-wrap:wrap}
   .im-form select{padding:8px 24px 8px 10px;font-size:16px;background-position:right 9px center}
   .im-cbar :is(#im-model,#im-style){flex:1 1 40%}
-  .im-cbar #im-size{flex:1 1 30%}
+  .im-cbar #im-size{flex:1 1 80px;min-width:80px}
+  .im-cbar #im-count{width:60px}
+  .im-cbar .spacer{display:none}
+  #im-make{padding:9px 14px;min-width:72px;margin-left:auto}
   .im-more{grid-template-columns:1fr 1fr;max-height:38dvh;overflow-y:auto}
   .im-more input{font-size:16px}
   .im-steps{display:flex;justify-content:space-between;font-size:12px;gap:6px;white-space:nowrap}
