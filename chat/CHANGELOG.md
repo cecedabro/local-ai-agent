@@ -3,6 +3,7 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Choose the image model**, next to the style: Z-Image Turbo (as before), FLUX.2 Klein (the fastest, 4 seconds) or the full Z-Image (28 seconds, the most like a painting).
 - **Cloudflare can no longer read along** (SPEC §24, `ENCRYPTION.md` "On the way"). Everything between your screen and Dewdrop is encrypted once more inside HTTPS: messages, answers,
   titles, files, pictures, passwords. Dewdrop refuses anything that is not. What it still sees: that you use Dewdrop, when, how much, your username and the cookies.
 - **Encrypted inside the homelab too**: Dewdrop talks to the model's gateway, the search engines and the browsers over TLS and accepts only the homelab's own certificates (`HOME_CA`).

@@ -11,19 +11,41 @@ max_steps = 50
 "Landscape" = [1152, 896]
 "Tall" = [768, 1344]
 "Wide" = [1344, 768]
-"Large" = [1536, 1536]        # the most that fits: 11.7 of 12 GB, 22 s
+"Large" = [1536, 1536]        # the most that fits: 11.7 of 12 GB; 22 s with Turbo, 93 s with the full Z-Image
 
 # ---------------------------------------------------------------- models. The first one is the default.
 # files: below the model folder on the PC. recipe: how stable-diffusion.cpp has to run it. cfg 1.0 = off, what these fast models need.
 
 [models.z-image-turbo]
 label = "Z-Image Turbo"
-about = "Fast and realistic. Free to use for anything (Apache 2.0)."
+about = "Fast and realistic, about 8 seconds. Free to use for anything (Apache 2.0)."
 recipe = "z-image-turbo"
 steps = 8
 cfg = 1.0
 [models.z-image-turbo.files]
 diffusion_model = "diffusion_models/z_image_turbo_int8_convrot.safetensors"
+llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
+vae = "vae/flux1-ae.safetensors"
+
+[models.flux2-klein]
+label = "FLUX.2 Klein"
+about = "The fastest, about 4 seconds. Good for trying ideas (Apache 2.0)."
+recipe = "flux2-klein-4b"
+steps = 4
+cfg = 1.0
+[models.flux2-klein.files]
+diffusion_model = "diffusion_models/flux-2-klein-4b-Q8_0.gguf"
+llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
+vae = "vae/flux2-vae.safetensors"
+
+[models.z-image]
+label = "Z-Image, full"
+about = "Slow, about 28 seconds. In our test the most like a real old painting (Apache 2.0)."
+recipe = "z-image"
+steps = 25
+cfg = 4.0
+[models.z-image.files]
+diffusion_model = "diffusion_models/z_image_int8_convrot.safetensors"
 llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
 vae = "vae/flux1-ae.safetensors"
 

@@ -102,7 +102,7 @@ function make() {
   /** Steps and cfg go to what the model needs, the style shows the text it adds. */
   const modelChosen = () => {
     const m = options.models.find((x) => x.id === $("im-model").value);
-    $("im-model-about").textContent = m.about;
+    $("im-model-about").textContent = $("im-model").title = `${m.label}: ${m.about}`;
     $("im-steps").value = m.steps;
     $("im-cfg").value = m.cfg;
   };
@@ -303,7 +303,7 @@ function make() {
   $("im-form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
   $("im-prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); if (!running) submit(); } });
   $("im-prompt").addEventListener("input", () => { keep(); grow(); });
-  $("im-model").addEventListener("change", modelChosen);
+  $("im-model").addEventListener("change", () => { modelChosen(); say($("im-model").title); });
   $("im-style").addEventListener("change", styleChosen);
   $("im-all").addEventListener("click", () => more($("im-more").hidden));
   $("im-hide").addEventListener("click", () => { $("im-job").hidden = true; });

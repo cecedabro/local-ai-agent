@@ -617,6 +617,12 @@ async function main() {
     await waitFor(() => ev(seen("#im-none")), 5000, "the empty page");
     await says("im-pill", /Image model ready/);
     const make = (text) => ev(`(document.getElementById('im-prompt').value=${JSON.stringify(text)},document.getElementById('im-prompt').dispatchEvent(new Event('input')),document.getElementById('im-form').requestSubmit())`);
+    const model = (id) => ev(`(()=>{const m=document.getElementById('im-model');m.value='${id}';m.dispatchEvent(new Event('change'))})()`);
+    await want(seen("#im-model"), "the model can't be chosen without opening all settings");
+    await model("z-image");
+    await says("im-msg", /^Z-Image, full: Slow/);
+    await want(`document.getElementById('im-steps').value==='25'&&document.getElementById('im-cfg').value==='4'`, "the settings of the chosen model");
+    await model("z-image-turbo");
     await click("im-all");
     await ev(`(()=>{const s=document.getElementById('im-style');s.value='dutch-masters';s.dispatchEvent(new Event('change'))})()`);
     await says("im-style-text", /17th-century/);
