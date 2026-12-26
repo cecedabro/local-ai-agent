@@ -97,3 +97,5 @@ chat/tests/test_image_rows.py
 chat/tests/test_traces.py
 chat/tests/fake_images.py
 status/tests/test_unit_images.py
+chat/coder/pictures.py
+chat/tests/test_picture_service.py

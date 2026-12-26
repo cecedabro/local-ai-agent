@@ -5,7 +5,7 @@ on:
     # Not the Makefile: a push here releases Dewdrop, so only what ends up in its image counts.
     paths: [chat/**, tools/webtools/**, imagegen/studio/**, .github/workflows/chat-image.yml]
   pull_request:
-    paths: [chat/**, tools/webtools/**, imagegen/**, Makefile, .github/workflows/chat-image.yml]
+    paths: [chat/**, tools/webtools/**, imagegen/**, mac/dewdrop-pictures, Makefile, .github/workflows/chat-image.yml]
   workflow_dispatch:
 permissions:
   contents: read

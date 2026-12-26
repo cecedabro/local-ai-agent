@@ -37,6 +37,7 @@ Still to do: the automatic check of finished images. See PLAN.md §6.
 |---|---|
 | [PLAN.md](PLAN.md) | what we build, how it fits, how images are encrypted, where restrictions live, the steps, the decisions |
 | [VIDEO.md](VIDEO.md) | videos: licences, models, what was measured, what is still to do |
+| [API.md](API.md) | for Claude sessions: many pictures from a list, with one command |
 | [FINDINGS.md](FINDINGS.md) | the hardware, the models compared, licences, speeds, and where each fact comes from |
 
 ## In short

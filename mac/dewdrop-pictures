@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""dewdrop-pictures: let Claude sessions on this Mac make pictures in bulk with Dewdrop's image models (imagegen/API.md).
+
+    dewdrop-pictures options
+    dewdrop-pictures make LIST OUT_FOLDER [--around TEXT] [--model M] [--style S] [--size S] [--seed N] [--steps N] [--cfg N] [--photo FILE]
+
+LIST: one picture per line, `name: description`; empty lines and lines with # are skipped. Each becomes OUT_FOLDER/name.png.
+A picture that is already there is skipped, so after a stop the same command goes on where it was. To make one again, delete its file.
+The key comes from the keychain (`dewdrop-pictures`) or DEWDROP_PICTURES_KEY. Never print it, or put it in a file or a command."""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+URL = os.environ.get("DEWDROP_PICTURES_URL", "https://pictures.home.cedricschippers.dev")
+PAUSES = [float(x) for x in os.environ.get("DEWDROP_PICTURES_PAUSES", "20,60").split(",")]   # seconds before trying a picture again
+WAIT = 1000                                  # a chat, or loading a model, can go first
+
+
+class Refused(Exception):
+    """Trying again won't help."""
+
+
+def key() -> str:
+    found = os.environ.get("DEWDROP_PICTURES_KEY", "")
+    if not found:
+        r = subprocess.run(["security", "find-generic-password", "-s", "dewdrop-pictures", "-w"], capture_output=True, text=True)
+        found = r.stdout.strip()
+    if not found:
+        sys.exit("No key: there is no `dewdrop-pictures` in the keychain of this Mac.")
+    return found
+
+
+def ask(path: str, form: dict | None = None):
+    data = None if form is None else json.dumps(form).encode()
+    req = urllib.request.Request(URL + path, data, {"Authorization": f"Bearer {key()}", "Content-Type": "application/json"})
+    try:
+        return urllib.request.urlopen(req, timeout=WAIT)
+    except urllib.error.HTTPError as e:
+        try:
+            why = str(json.loads(e.read())["error"])
+        except (ValueError, KeyError, TypeError):
+            why = f"the service answered {e.code}"
+        if e.code < 500:
+            raise Refused(why) from None
+        raise OSError(why) from None
+
+
+def read_list(text: str) -> list[tuple[str, str]]:
+    out, seen = [], set()
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        name, colon, what = (x.strip() for x in line.partition(":"))
+        if not colon or not what or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", name):
+            sys.exit(f"Line {n} must be `name: description`; a name has letters, digits, - _ and . only.")
+        if name.lower() in seen:             # the disk of a Mac sees Egg and egg as one file
+            sys.exit(f"Line {n}: {name} is in the list twice.")
+        seen.add(name.lower())
+        out.append((name, what))
+    return out
+
+
+def picture(form: dict) -> bytes:
+    with ask("/v1/pictures", form) as r:
+        for line in r:
+            event = json.loads(line)
+            if "error" in event:
+                raise OSError(event["error"])
+            if "png" in event:
+                return base64.b64decode(event["png"], validate=True)
+    raise OSError("the connection broke off")
+
+
+def make(args: argparse.Namespace) -> int:
+    todo, folder = read_list(Path(args.list).read_text()), Path(args.folder)
+    if "{item}" not in args.around:
+        sys.exit("--around needs {item} in it: the place for the description.")
+    folder.mkdir(parents=True, exist_ok=True)
+    same = {k: getattr(args, k) for k in ("model", "style", "size", "seed", "steps", "cfg") if getattr(args, k) is not None}
+    if args.photo:
+        same["photo"] = base64.b64encode(Path(args.photo).read_bytes()).decode()
+    failed: list[str] = []
+    away = 0                                 # pictures in a row that failed after every try
+    for n, (name, what) in enumerate(todo, 1):
+        file = folder / f"{name}.png"
+        if file.exists():
+            print(f"{n}/{len(todo)} {name}: already there", flush=True)
+            continue
+        began, why = time.monotonic(), ""
+        for pause in (0, *PAUSES):
+            time.sleep(pause)
+            try:
+                png = picture({**same, "prompt": args.around.replace("{item}", what)})
+            except Refused as e:             # the text or a setting: the next picture may be fine
+                why, away = str(e), 0
+                break
+            except (OSError, ValueError) as e:
+                why = str(e) or type(e).__name__
+                print(f"{n}/{len(todo)} {name}: {why}", flush=True)
+                continue
+            half = file.with_suffix(".part")
+            half.write_bytes(png)
+            half.replace(file)               # never half a picture under the real name
+            why, away = "", 0
+            print(f"{n}/{len(todo)} {name}: made in {time.monotonic() - began:.0f} s", flush=True)
+            break
+        else:
+            away += 1
+        if why:
+            failed.append(name)
+            print(f"{n}/{len(todo)} {name}: FAILED: {why}", flush=True)
+        if away == 2:
+            print("Two pictures in a row failed: the PC is off or busy. Run the same command later; it goes on from here.", flush=True)
+            return 1
+    print(f"{len(todo) - len(failed)} of {len(todo)} are in {folder}" + (f". Failed: {', '.join(failed)}" if failed else ""))
+    return 1 if failed else 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="dewdrop-pictures", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="do", required=True)
+    sub.add_parser("options", help="the models, styles, sizes and limits")
+    m = sub.add_parser("make", help="make every picture of a list")
+    m.add_argument("list")
+    m.add_argument("folder")
+    m.add_argument("--around", default="{item}", help="the text around every description, with {item} in it")
+    m.add_argument("--model")
+    m.add_argument("--style")
+    m.add_argument("--size")
+    m.add_argument("--seed", type=int, default=7, help="the same for every picture, which keeps a set alike (default 7)")
+    m.add_argument("--steps", type=int)
+    m.add_argument("--cfg", type=float)
+    m.add_argument("--photo", help="change this picture instead of starting from nothing (FLUX.2 Klein)")
+    args = p.parse_args()
+    try:
+        if args.do == "make":
+            return make(args)
+        with ask("/v1/options") as r:
+            print(json.dumps(json.load(r), indent=2, ensure_ascii=False))
+        return 0
+    except (Refused, OSError) as e:
+        sys.exit(str(e))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

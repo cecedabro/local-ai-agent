@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Claude sessions can have pictures made in bulk** (`imagegen/API.md`), through a small service of its own with its own key. That key opens no account, chat or stored picture. The same fixed
+  rules, only the models without licence conditions, and chats always go first. Nothing is stored on the server.
 - **Dewdrop can look at pictures** in General and Uncensored: the paperclip, paste or drag. Ask what is on a photo, or let it read a receipt or a screenshot. One picture takes about 6 seconds;
   it sees the newest 6 of a chat. A photo gets smaller on your device first, without the place and the camera, and is kept encrypted like the rest of the chat. Clear Source stays text only.
 - **Deleting a chat now also deletes its files.** They stayed behind, encrypted but unreachable. A photo you take off a message before sending is deleted too.
