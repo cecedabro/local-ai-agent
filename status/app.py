@@ -14,6 +14,7 @@ import http.client
 import json
 import os
 import re
+import resource
 import select
 import socket
 import sqlite3
@@ -2373,6 +2374,7 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
 
 
 def main() -> None:
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))     # prompts pass through: a crash must not write them to a disk
     srv = make_server("0.0.0.0", int(os.environ.get("STATUS_PORT", "8080")),
                       db_path=os.environ.get("STATUS_DB", "/data/status.db"),
                       token=os.environ.get("STATUS_TOKEN", ""),

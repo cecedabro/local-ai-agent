@@ -162,6 +162,27 @@ wiped at sign-out and after 15 minutes without use. A password sign-in opens the
 - The readable backups on the NAS were deleted on 2026-12-25. The off-site bucket has no rule that removes old versions, so the readable
   ones from before that day stay there, encrypted by the backup itself. A rule that deletes old versions needs the owner's yes.
 
+## Traces outside the database
+
+Cédric's rule (2026-12-26): nothing of Dewdrop may be readable anywhere without **both** the master key and the person's passkey. Checked that day with a made-up word, sent to the
+chat model, and with the words of test images; both searched for in every log:
+
+| Place | What is there |
+|---|---|
+| logs of Dewdrop, the gateway and the browser (Loki, 14 days) | no texts: addresses, times and counts. An answer that fails logs only the kind of error |
+| logs on the PC | no texts: token counts and speeds |
+| the gateway's database | times, token counts and errors per request, no texts |
+| SearXNG's logs | search words until 2026-12-25; gone from Loki by 2027-01-08. Cut off since |
+| crash dumps | off in Dewdrop, the gateway, the TLS helper and both model servers |
+| swap | off for the pods (Kubernetes) and on the PC for the model servers and the TLS helper |
+| temporary files (an upload over 1 MB) | `/tmp` of Dewdrop, the gateway and SearXNG is memory, not a disk (homelab repo) |
+
+**Still there:**
+- **Backups from before the lock** (2026-12-25): the master key alone opens those. Off-site they stay until somebody deletes the old versions.
+- **An account whose owner has not switched the lock on:** the master key alone opens it. Only the owner can switch it on. Images need the lock already.
+- **The PC's memory:** the chat model keeps the last texts there until it stops, for speed. Windows can put that memory in its page file (`D:\\pagefile.sys`).
+- **Readable by design:** usernames, dates, profile, sizes and counts.
+
 ## The rest of the path
 
 - Done 2026-12-26: gateway to PC is TLS (`pc/tls-front`, status/SPEC.md §18); the other hops: "On the way".

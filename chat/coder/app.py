@@ -10,7 +10,9 @@ import functools
 import logging
 import os
 import re
+import resource
 import secrets
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -32,6 +34,7 @@ _ADMIN_PATH = re.compile(r"/admin|/api/invites(/\d+)?|/api/users(/.*)?")   # not
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))     # open chats are in memory: a crash must not write them to a disk
     db = DB(app.state.settings.DATA_DIR, app.state.settings.VAULT_KEY, app.state.settings.IMAGES_DIR)
     db.init_schema()
     app.state.db = db
@@ -961,7 +964,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
                 async for chunk in answer.run_answer(db, settings, chat, body.get("mode") == "think", stop=stop, browser=browser):
                     live.add(chunk)
             except Exception as e:  # noqa: BLE001 - the page must hear that it ended
-                log.exception("answer failed: %s", e)
+                at = traceback.extract_tb(e.__traceback__)[-1]                    # never the error's own text: it can hold a piece of the chat
+                log.error("answer failed: %s at %s:%s", type(e).__name__, Path(at.filename).name, at.lineno)
                 live.add(answer.sse("error", {"error": "Something went wrong.", "status": 500}))
             finally:
                 live.finish()
