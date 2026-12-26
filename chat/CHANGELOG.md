@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Fixed: "Maximum call stack size exceeded" when editing a photo.** Turning a large photo into text before encrypting it went wrong in one go; it goes in small pieces now. The tests
+  use a photo of 12 megapixels from now on, no longer a small one.
 - **Edit a photo** in Images: the button with the picture and the plus, or "Edit this" on a picture you made. Say what should change ("give me a red hat"); the rest stays as it was.
   The photo itself is not kept, only the result. Place and camera data in the file never leave your device. Fixed rule: no sexual or undressing edits of photos.
 - **Choose the image model**, next to the style: Z-Image Turbo (as before), FLUX.2 Klein (the fastest), FLUX 3 Klein and Krea 2 Turbo (the highest rated), or the full Z-Image

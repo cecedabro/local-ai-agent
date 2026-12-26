@@ -5,7 +5,11 @@
   "use strict";
   var plain = globalThis.fetch.bind(globalThis), OPEN = "/api/channel", SEALED = "/api/sealed", PLAIN = [OPEN, SEALED, "/api/enter"], STEP = 256;
   var enc = new TextEncoder(), dec = new TextDecoder(), H = { "X-Coder": "1" }, now = null;             // now: a promise of the channel of this page
-  var b64 = function (buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); };
+  var b64 = function (buf) {                                           // in pieces: too many arguments at once is an error, on an iPhone first
+    var bytes = new Uint8Array(buf), out = "";
+    for (var i = 0; i < bytes.length; i += 8192) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return btoa(out);
+  };
   var unb64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
   var aad = function (way, id) { return enc.encode(JSON.stringify(["dewdrop/v1", "channel", way, id])); };
   function nonce(n, frame) { var v = new DataView(new ArrayBuffer(12)); v.setUint32(0, frame); v.setBigUint64(4, BigInt(n)); return new Uint8Array(v.buffer); }

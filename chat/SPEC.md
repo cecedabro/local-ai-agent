@@ -898,7 +898,7 @@ in place of the chat, with its own address `/images` (Back works). The design an
 - `POST /api/images` `{"sealed"}`: the form as JSON `{prompt, model?, style?, size?, count?, seed?, steps?, cfg?}`, encrypted in the browser to the server's key (`parcel`,
   label `image prompt`, at most 10 MB), because Cloudflare is in between. **202**; the job then runs on its own, also when the page closes. One at a time per account (**409**).
   **400** `resend`: sealed for an older key; the page asks for the new one and sends again.
-- **Editing a photo:** `photo` in the form: a JPEG, PNG or WebP in base64, at most 40 megapixels. The browser makes it at most 2048 pixels and draws it again, the server does
+- **Editing a photo:** `photo` in the form: a JPEG, PNG or WebP in base64, at most 40 megapixels. The browser makes it at most 1536 pixels and 4 MB and draws it again, the server does
   that once more: only the pixels go on, without place, camera or name. The shape of the photo decides the size (about 1 megapixel); only models with `edit = true` can do it. The photo is
   **not stored**; the result is, with `edited` in its settings. "Edit this" does the same with a picture made here. The rule on photos holds for those too: the server can't tell them apart.
 - `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error, elapsed_s}`, never the text. `POST /api/images/stop` stops it, on the PC too.
