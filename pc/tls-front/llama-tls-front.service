@@ -15,6 +15,7 @@ ExecStart=/bin/sh -c 'CERT="$CREDENTIALS_DIRECTORY/cert.pem" KEY="$CREDENTIALS_D
 Restart=always
 RestartSec=2
 LimitCORE=0
+MemorySwapMax=0
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

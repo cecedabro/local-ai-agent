@@ -10,6 +10,7 @@ It stores and logs nothing about the traffic. Python 3.11+, standard library onl
 from __future__ import annotations
 
 import os
+import resource
 import select
 import socket
 import ssl
@@ -104,6 +105,7 @@ def _address(text: str) -> tuple[str, int]:
 
 
 def main() -> None:
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))     # chats pass through: a crash must not write them to a disk
     env = os.environ
     front = Front(_address(env.get("LISTEN", "0.0.0.0:8080")), _address(env.get("TARGET", "127.0.0.1:8081")),
                   env.get("CERT", "/etc/llama/tls/cert.pem"), env.get("KEY", "/etc/llama/tls/key.pem"), env.get("PLAIN", "all"))

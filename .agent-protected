@@ -94,5 +94,6 @@ chat/coder/images.py
 chat/static/js/images.js
 chat/tests/test_images.py
 chat/tests/test_image_rows.py
+chat/tests/test_traces.py
 chat/tests/fake_images.py
 status/tests/test_unit_images.py
