@@ -225,8 +225,11 @@ class ProgressTest(unittest.TestCase):
         a.step()
         watch[0] = False
         a.step()
+        a.step()                                             # a moment longer: drawing begins right after loading
+        a.t += 11
         a.step()
-        self.assertEqual(told, [False, False, True, True, False])
+        a.step()
+        self.assertEqual(told, [False, False, True, True, True, True, False])
 
     def test_only_sent_while_loading(self) -> None:
         a = FakeAgent(Path(tempfile.mkdtemp()))

@@ -14,6 +14,7 @@ class HowFar:
         self.phase = 0                                       # 0 reading the text, 1 drawing, 2 decoding, 3 the last bit
         self.began: list[float | None] = [None] * 4          # when each phase began
         self.done, self.of, self.since = 0, 0, 0.0           # counted in this phase, and when the last one was
+        self.first: tuple[float, int] | None = None          # when the first step was done, and which one that was (a fast one can be missed)
         self.best = 0.0
 
     def heard(self, event: dict[str, Any], t: float) -> None:
@@ -36,11 +37,17 @@ class HowFar:
             self.of, done = of, min(at, of)
         if done > self.done:
             self.done, self.since = done, t
+            if phase == 1 and self.first is None:
+                self.first = (t, done)
 
     def _step(self) -> float:
-        """Seconds per step: this job's own speed, as soon as it has one."""
-        begin = self.began[1]
-        return (self.since - begin) / self.done if self.phase == 1 and self.done and begin is not None else self.takes["step"]
+        """Seconds per step: this job's own speed, as soon as it has one. The first step doesn't count: the model often still loads during it."""
+        if self.phase != 1 or self.first is None:
+            return self.takes["step"]
+        if self.done <= self.first[1]:                       # but it took at least as long as one without loading
+            return min(self.takes["step"], (self.first[0] - (self.began[1] or 0.0)) / self.done)
+        at, done = self.first
+        return max(0.05, (self.since - at) / max(1, self.done - done))
 
     def left(self, t: float) -> float:
         def rest(whole: float) -> float:                     # of what runs now; when it takes longer than expected there is always a bit left
