@@ -23,6 +23,7 @@ research profile, has its own page: `docs/CLEAR-SOURCE.md`.
 | `chat/coder/pdfread.py` | Text out of a PDF from the web, in a separate process with little memory and time |
 | `tools/webtools/` | Shared with the homelab assistant: web search (self-hosted SearXNG), opening pages safely, PubMed, MeSH, PubMed Central |
 | `chat/coder/browse.py`, `browser/` | The browser the model can use: tools, questions to you, logins (SPEC §21); Chromium runs in a pod of its own ([README](../browser/README.md)) |
+| `chat/coder/images.py`, `imagegen/studio/` | The Images page (SPEC §22): the rules on what may be made, models and styles, encrypted pictures ([README](../imagegen/README.md)) |
 | `chat/coder/webroute.py` | Which way web requests go: Uncensored through the VPN or not at all, the rest the normal way |
 | `chat/coder/research.py`, `verify.py` | Clear Source's research flow and the quote checker |
 | `chat/coder/files.py` | Files in and out (SPEC §16) |
