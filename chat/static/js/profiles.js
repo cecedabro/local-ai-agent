@@ -1,6 +1,7 @@
 // The profiles page (chat/coder/templates/profiles.html, chat/SPEC.md §12.5). ES module.
 // Each function below is one task. Fill in only the one your task names; keep the others.
 // Never set inline styles except the CSS variable --w on the budget segments.
+import { enter, sure } from "./dialog.js";
 
 const $ = (sel) => document.querySelector(sel);
 const state = { profile: null, data: null, timers: {} };
@@ -231,8 +232,8 @@ function readFilters(card) {
  *   #pf-web change -> PATCH {web: checked}, refresh()
  *   #pf-sources: input on [data-note] -> later("note"+id, PATCH .../sources/ID {note}, refresh());
  *     change on [data-enabled] -> PATCH {enabled}; on a filter control -> PATCH {filters: readFilters(card)}; then refresh();
- *     click on [data-delete] -> confirm("Remove this source?"), DELETE .../sources/ID, refresh()
- *   #add-pubmed -> POST .../sources {kind: "pubmed"}; #add-website -> url = prompt("Website address (for example rivm.nl):"),
+ *     click on [data-delete] -> sure("Remove this source?"), DELETE .../sources/ID, refresh()
+ *   #add-pubmed -> POST .../sources {kind: "pubmed"}; #add-website -> url = enter("Add a website"),
  *     POST {kind: "website", url}; not ok -> say(the error, true); then refresh()
  *   #add-doc change -> for each file: FormData "file", POST .../documents; not ok -> say(error, true) else say("Added NAME.");
  *     clear the input; refresh()
@@ -299,7 +300,8 @@ async function start() {
     if (del) {
       const card = del.closest("[data-source]");
       const id = card.dataset.source;
-      if (confirm("Remove this source?")) {
+      sure("Remove this source?", "You can add it again later.", "Remove").then((yes) => {
+        if (!yes) return;
         const removeCard = () => card.remove();
         const restoreCard = () => {
           const container = $("#pf-sources");
@@ -327,7 +329,7 @@ async function start() {
           }
           refresh();
         })();
-      }
+      });
     }
   });
   $("#add-pubmed").addEventListener("click", async () => {
@@ -345,19 +347,12 @@ async function start() {
     refresh();
   });
   $("#add-website").addEventListener("click", async () => {
-    const url = prompt("Website address (for example rivm.nl):");
+    const url = await enter("Add a website", { hint: "For example rivm.nl", yes: "Add", max: 500, kind: "url", save: async (u) => {
+      const res = await api(`/api/profiles/${state.profile}/sources`, { method: "POST", json: { kind: "website", url: u } });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Failed to add website");
+      return u;
+    } });
     if (!url) return;
-    try {
-      const res = await api(`/api/profiles/${state.profile}/sources`, { method: "POST", json: { kind: "website", url } });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: "Failed to add website" }));
-        say(err.error || "Failed to add website", true);
-        return;
-      }
-    } catch (e) {
-      say(String(e), true);
-      return;
-    }
     refresh();
   });
   $("#add-defaults").addEventListener("click", async () => {

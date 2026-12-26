@@ -64,14 +64,20 @@ async function main() {
     if (j.id && pend[j.id]) { pend[j.id](j); delete pend[j.id]; }
     if (j.method === "Runtime.exceptionThrown") errors.push(j.params.exceptionDetails.exception?.description || j.params.exceptionDetails.text);
     if (j.method === "Runtime.consoleAPICalled" && j.params.type === "error") errors.push(j.params.args.map((a) => a.value ?? a.description).join(" "));
-    if (j.method === "Page.javascriptDialogOpening") {         // prompt() gets "Work", confirm() is accepted
-      const promptText = /Website/.test(j.params.message) ? "nvk.nl" : "Work";
-      ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true, promptText } }));
+    if (j.method === "Page.javascriptDialogOpening") {         // Dewdrop asks on its own page (dialog.js): a phone can block these
+      errors.push("the browser's own pop-up: " + j.params.message);
+      ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: false } }));
     }
   };
   const cmd = (method, params = {}) => new Promise((r) => { pend[++id] = r; ws.send(JSON.stringify({ id, method, params })); })
     .then((j) => { if (j.error) throw new Error(method + ": " + j.error.message); return j.result; });
   const ev = async (expr) => (await cmd("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
+  /** Answer Dewdrop's own question: `re` is its title, `text` goes in its field, `yes` false is Cancel. */
+  const reply = async (re, { text = null, yes = true } = {}) => {
+    await waitFor(() => ev(`${re}.test(document.querySelector('dialog.say[open] h2')?.textContent)`), 5000, `the question ${re}`);
+    if (text !== null) await ev(`document.querySelector('dialog.say input').value=${JSON.stringify(text)}`);
+    await ev(`document.querySelector('dialog.say .say-row button:${yes ? "last" : "first"}-child').click()`);
+  };
   const go = async (path) => { await cmd("Page.navigate", { url: BASE + path }); await sleep(700); await waitFor(() => ev("document.readyState==='complete'"), 15000, path); };
   /** As waitFor, for a new page: also until it is loaded. Before that tunnel.js has not run, and a fetch() from here would go outside the channel. */
   const arrived = async (fn, ms, what) => { await waitFor(fn, ms, what); await waitFor(() => ev("document.readyState==='complete'"), 15000, what); };
@@ -174,6 +180,9 @@ async function main() {
 
   await check("round 2: folders: new folder, move a chat with the menu, delete a chat", async () => {
     await ev(`document.getElementById('new-folder').click()`);
+    await reply(/New folder/, { text: "  " });
+    await waitFor(() => ev(`/Type something/.test(document.querySelector('.say .say-bad').textContent)`), 3000, "a word about the empty name");
+    await reply(/New folder/, { text: "Work" });
     await waitFor(() => ev(`[...document.querySelectorAll('.folder summary span')].some(s=>s.textContent==='Work')`), 5000, "the folder Work");
     const before = await ev(`document.querySelectorAll('#convs .conv').length`);
     await ev(`document.querySelector('#convs .conv [data-chat-menu]').click()`);
@@ -182,7 +191,18 @@ async function main() {
     await waitFor(() => ev(`!!document.querySelector('.folder .conv')`), 5000, "the chat inside the folder");
     await ev(`document.querySelector('.folder .conv [data-chat-menu]').click()`);
     await waitFor(() => ev(`!document.getElementById('cmenu').hidden`), 3000, "the ⋯ menu");
+    await ev(`document.querySelector('#cmenu button[data-act=rename]').click()`);
+    await reply(/Rename chat/, { text: "A new name" });
+    await waitFor(() => ev(`/A new name/.test(document.querySelector('.folder .conv').textContent)&&!document.querySelector('dialog.say')`), 5000, "the new name");
+    await ev(`document.querySelector('.folder .conv [data-chat-menu]').click()`);
     await ev(`document.querySelector('#cmenu button[data-act=delete]').click()`);
+    if ((await ev(`document.activeElement.textContent`)) !== "Cancel") throw new Error("Enter would delete right away");
+    await reply(/Delete this chat/, { yes: false });
+    await sleep(300);
+    if ((await ev(`document.querySelectorAll('#convs .conv').length`)) !== before) throw new Error("Cancel deleted it");
+    await ev(`document.querySelector('.folder .conv [data-chat-menu]').click()`);
+    await ev(`document.querySelector('#cmenu button[data-act=delete]').click()`);
+    await reply(/Delete this chat/);
     await waitFor(() => ev(`document.querySelectorAll('#convs .conv').length===${before - 1}`), 5000, "the chat deleted");
   });
 
@@ -201,6 +221,7 @@ async function main() {
     if (pub.note !== "Alleen RCTs en reviews") throw new Error("the note was not saved: " + JSON.stringify(pub.note));
     if (!pub.filters.types.includes("review")) throw new Error("the filter was not saved: " + JSON.stringify(pub.filters));
     await ev(`document.getElementById('add-website').click()`);
+    await reply(/Add a website/, { text: "nvk.nl" });
     await waitFor(() => ev(`[...document.querySelectorAll('.src-card b')].some(b=>b.textContent==='nvk.nl')`), 5000, "the nvk.nl card");
     const doc = join(data, "richtlijn.md");
     (await import("node:fs")).writeFileSync(doc, "# Richtlijn\n" + "Vitamine D advies. ".repeat(300));
@@ -523,6 +544,8 @@ async function main() {
       const idle = () => waitFor(() => ev(`!document.getElementById('send').classList.contains('stop')`), 30000, "the answer being done");
       await bid();
       await waitFor(() => ev(`!document.getElementById('ask').hidden && /Use shop.example/.test(document.getElementById('ask').textContent)`), 20000, "the question about the site");
+      const free = await ev(`(()=>{const r=(q)=>document.querySelector(q).getBoundingClientRect(),a=r('#ask');return a.bottom<=r('#composer').top&&a.right<=r('#web').left&&a.top>=r('#thread').bottom-1})()`);
+      if (!free) throw new Error("the question covers the message box, the chat or the browser");
       await ev(`document.querySelector('#ask [data-yes=true]').click()`);
       await idle();
       await bid();                                                  // the site is allowed now, the change is not
@@ -780,9 +803,31 @@ async function main() {
     await waitFor(() => ev(`${left(kept - 1)}&&!document.getElementById('im-view').open`), 5000, "one picture less");
     await ev(`document.querySelector('#im-grid button').click()`);
     await want(`${seen("#im-does")}&&!${seen("#im-sure")}`, "the next picture opens with the question");
+    // on to the next picture with a finger, and with the arrows
+    const swipe = async (dx, dy = 0) => {
+      const [x, y] = await ev(`(()=>{const r=document.getElementById('im-pic').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/3]})()`);
+      await cmd("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x - dx / 2, y }] });
+      await cmd("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx / 2, y: y + dy }] });
+      await cmd("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(400);
+    };
+    const which = () => ev(`Number(document.getElementById('im-save').href.match(/images\\/(\\d+)/)[1])`);
+    const ids = await ev(`[...document.querySelectorAll('#im-grid button')].map(b=>Number(b.dataset.id))`);
+    await want(`${seen("#im-next")}&&!${seen("#im-prev")}`, "the arrows of the first picture");
+    await swipe(-160);
+    if ((await which()) !== ids[1]) throw new Error("a swipe to the left does not go on");
+    await swipe(-60, 120);
+    if ((await which()) !== ids[1]) throw new Error("scrolling changes the picture");
+    await shot("image-phone-next.png");
+    await swipe(160);
+    if ((await which()) !== ids[0]) throw new Error("a swipe to the right does not go back");
+    for (let i = 1; i < ids.length; i++) await click("im-next");
+    if ((await which()) !== ids.at(-1)) throw new Error("the arrow does not go on");
+    await want(`!${seen("#im-next")}&&document.activeElement.id!=='im-next'`, "an arrow after the last picture");
     await click("im-close");
-    await make("eel");
+    await make("eel, on a dark oak table with bread, a wedge of old cheese and a pewter jug, soft window light from the left");
     await says("im-load-text", /Drawing/);
+    await want(`['im-job','im-grid','im-bar','im-time','im-steps-list'].every(i=>document.getElementById(i).getBoundingClientRect().right<=innerWidth-10)`, "making an image runs off a phone's screen");
     await shot("images-phone-drawing.png");
     await says("im-msg", /ready, in/);
     await cmd("Emulation.clearDeviceMetricsOverride");
@@ -851,6 +896,7 @@ async function main() {
     await go("/account");
     await waitFor(() => ev(`!document.getElementById('lock-is-on').hidden`), 5000, "the card says it is on");
     await click("lock-off");
+    await reply(/Switch the passkey lock off/);
     await says("lock-msg", /lock is off/);
     if ((await api("/api/chats"))[0] !== 200 || JSON.parse((await api("/api/lock"))[1]).on) throw new Error("not off");
     ws.onmessage = old;

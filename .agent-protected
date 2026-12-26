@@ -62,6 +62,7 @@ chat/coder/openable.py
 chat/coder/pdfread.py
 chat/tests/test_openable.py
 chat/static/js/lock.js
+chat/static/js/dialog.js
 chat/tests/test_lock.py
 chat/tests/test_webroute.py
 chat/static/js/locked.js

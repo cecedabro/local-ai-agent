@@ -101,7 +101,7 @@
       };
       list.addEventListener("click", async (ev) => {
         const b = ev.target.closest("[data-remove]");
-        if (b && confirm("Remove this passkey? You can still sign in with your password.")) {
+        if (b && await (await import("./dialog.js")).sure("Remove this passkey?", "You can still sign in with your password.", "Remove")) {
           const res = await fetch("/api/passkeys/" + b.dataset.remove, { method: "DELETE", headers: { "X-Coder": "1" } });
           document.getElementById("passkey-msg").textContent = res.status === 409 ? (await res.json()).error : "";
           draw();

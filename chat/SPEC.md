@@ -339,6 +339,8 @@ A user's chats can live in folders (one level, no nesting of folders).
 - The menu `#cmenu` (positioned with the CSS variables `--x`/`--y`): for a chat: Rename, "Move
   to" + one button per folder + "No folder" + "New folder…", Delete (confirm first); for a
   folder: Rename, Delete (confirm; its chats are kept).
+- **Questions** (`dialog.js`): `sure()` for yes or no and `enter()` for one line, in Dewdrop's own `<dialog class="say">`. Never the browser's `confirm`, `prompt` or
+  `alert`: a phone can hide or block those. The focus starts on Cancel when something gets deleted; a refusal shows in the dialog, which stays open. `run.mjs` fails on any pop-up.
 
 ## 12. Round 3: profiles, sources and tools
 
@@ -935,6 +937,7 @@ in place of the chat, with its own address `/images` (Back works). The design an
   seconds and **Stop**, and an empty frame per picture. The text stays in the box, also after a reload (sessionStorage) and after a refusal. **Make** works only when the script runs.
   The job goes on while you chat: the link says "making…", then "ready". An error stays on the card until you close it.
   **Delete** asks first, on the page itself in the place of the buttons (never the browser's own pop-up); **Keep it** sits where Delete was, so a double tap deletes nothing.
+- An open picture or video: swipe sideways, the arrows on it or the arrow keys go to the newer or older one, also past the 60 that are loaded.
 - Asking how far a job or the model is does not count as use (§20): the session still locks after 15 minutes.
 
 Judge: `chat/tests/test_images.py`, `chat/tests/js/images.test.mjs`, `imagegen/tests/`, the images part of `chat/tests/browser/run.mjs`.
