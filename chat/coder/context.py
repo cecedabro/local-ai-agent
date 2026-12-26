@@ -6,10 +6,15 @@ title, profile, last_prompt_tokens, last_completion_tokens, ...).
 """
 from __future__ import annotations
 
+import base64
 import math
 import time
 from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable
+
+from studio import rules
+
+from . import files
 
 # TODO (task R02): append to the "general" prompt, after "Use Markdown.", exactly this sentence (SPEC §11.4):
 #   " When you write a complete file, put its file name after the language on the opening fence line,
@@ -35,6 +40,8 @@ SUMMARISE_PROMPT = ("Write notes of this conversation so far, so that you can co
                     "really said; write nothing but the notes.")
 KEEP = 4                      # at least so many messages are kept word for word after a compression ...
 KEEP_PART = 0.6               # ... and as many more of the newest as fit in this part of the conversation's length
+
+PICTURE_TOKENS = 1500         # about what one picture takes, for the estimate before the model has counted
 
 _cache: dict[str, tuple[float, int]] = {}    # STATUS_URL -> (time fetched, n_ctx)
 
@@ -74,7 +81,27 @@ def window(settings: Any) -> dict:
     return {"max": m, "compress_at": (m * 3) // 4}
 
 
-def context_messages(db: Any, chat: dict) -> list[dict]:
+def text_of(content: Any) -> str:
+    """The text of a message as it goes to the model; with pictures its content is a list of parts."""
+    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+
+
+def with_pictures(db: Any, msgs: list[dict]) -> dict[int, list[dict]]:
+    """The newest PICTURES_MOST pictures of these messages (SPEC §16.7), as parts for the model: message id -> parts."""
+    out: dict[int, list[dict]] = {}
+    left = files.PICTURES_MOST
+    for m in reversed(msgs):
+        ids = [f["id"] for f in m.get("files") or [] if f["kind"] == "image"] if m["role"] == "user" and left else []
+        for fid in ids[-left:] if ids else []:
+            data = db.get_file_content(fid)
+            if data:
+                out.setdefault(m["id"], []).append({"type": "image_url", "image_url": {
+                    "url": "data:image/jpeg;base64," + base64.b64encode(bytes(data)).decode()}})
+                left -= 1
+    return out
+
+
+def context_messages(db: Any, chat: dict, pictures: bool = True) -> list[dict]:
     """The chat's history as sent to the model, after the latest summary.
 
     TODO (task S06). Steps:
@@ -92,9 +119,11 @@ def context_messages(db: Any, chat: dict) -> list[dict]:
     out = []
     if last_summary_idx >= 0:
         out.append({"role": "system", "content": SUMMARY_PREFIX + msgs[last_summary_idx]["content"]})
-    for m in msgs[last_summary_idx + 1:]:
-        if m["role"] in ("user", "assistant"):
-            out.append({"role": m["role"], "content": m["content"]})
+    rest = [m for m in msgs[last_summary_idx + 1:] if m["role"] in ("user", "assistant")]
+    parts = with_pictures(db, rest) if pictures else {}
+    for m in rest:
+        seen = parts.get(m.get("id"))
+        out.append({"role": m["role"], "content": [*seen, {"type": "text", "text": m["content"]}] if seen else m["content"]})
     return out
 
 
@@ -102,10 +131,31 @@ def context_messages(db: Any, chat: dict) -> list[dict]:
 #   from . import profiles   (inside the function: profiles imports context)
 #   cfg = profiles.config(db, chat["username"], chat["profile"])
 #   return [{"role": "system", "content": profiles.system_prompt(cfg)}] + context_messages(db, chat)
-def build_messages(db: Any, chat: dict) -> list[dict]:
+def build_messages(db: Any, chat: dict, pictures: bool = True) -> list[dict]:
     from . import profiles
     cfg = profiles.config(db, chat["username"], chat["profile"])
-    return [{"role": "system", "content": profiles.system_prompt(cfg)}] + context_messages(db, chat)
+    return [{"role": "system", "content": profiles.system_prompt(cfg)}] + context_messages(db, chat, pictures)
+
+
+def pictures_seen(db: Any, chat: dict) -> int:
+    """How many pictures of this chat the model sees with the next message."""
+    n = 0
+    for m in reversed(db.get_messages(chat["id"], chat["username"])):
+        if m["role"] == "summary":
+            break
+        n += sum(f["kind"] == "image" for f in m.get("files") or []) if m["role"] == "user" else 0
+    return min(n, files.PICTURES_MOST)
+
+
+def no_pictures(chat: dict, new: int, text: str, db: Any) -> str | None:
+    """Why this message can't go with its pictures (SPEC §16.7), or None. `new` = how many are attached to it."""
+    if new > files.PICTURES_MOST:
+        return f"At most {files.PICTURES_MOST} pictures in one message."
+    if new and chat["profile"] == "evidence":
+        return "Clear Source can't look at pictures. Start a General chat for that."
+    if chat["profile"] == "uncensored" and (new or pictures_seen(db, chat)) and rules.no_sexual_images_of_children({"prompt": text}):
+        return "Dewdrop never talks about anybody under 18 in a sexual way with a picture, and this text could mean that."
+    return None
 
 
 def used(db: Any, chat: dict) -> int:
@@ -117,8 +167,8 @@ def used(db: Any, chat: dict) -> int:
     """
     if chat["last_prompt_tokens"] is not None:
         return chat["last_prompt_tokens"] + (chat["last_completion_tokens"] or 0)
-    total_chars = sum(len(m["content"]) for m in build_messages(db, chat))
-    return math.ceil(total_chars / 4)
+    total_chars = sum(len(m["content"]) for m in build_messages(db, chat, pictures=False))
+    return math.ceil(total_chars / 4) + PICTURE_TOKENS * pictures_seen(db, chat)
 
 
 def info(db: Any, chat: dict, settings: Any) -> dict:

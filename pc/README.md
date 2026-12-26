@@ -22,6 +22,8 @@ Works on Windows 10 (NAT networking, `ai-power.ps1` forwards the ports) and Wind
    ```bash
    pipx install huggingface_hub  # provides `hf`
    hf download unsloth/Qwen3.6-35B-A3B-MTP-GGUF --include "*UD-Q4_K_XL*" --local-dir ~/models
+   # the part that sees pictures, with a name that says which model it belongs to
+   hf download unsloth/Qwen3.6-35B-A3B-MTP-GGUF mmproj-F16.gguf --local-dir ~/models && mv ~/models/mmproj-F16.gguf ~/models/mmproj-Qwen3.6-35B-A3B-F16.gguf
    ```
    Check the filename matches `MODEL` in `pc/llama/llama-server.env`.
 8. `pc/llama/bench.sh` → pick the lowest `--n-cpu-moe` that leaves ~1 GB VRAM free, then confirm on the

@@ -758,8 +758,21 @@ class DB:
     def delete_chat(self, chat_id: int, username: str) -> None:
         with self._lock:
             conn = self._connect()
+            gone = [r[0] for r in conn.execute(                                    # its files go with it (SPEC §16.7)
+                """SELECT DISTINCT mf.file_id FROM message_files mf JOIN messages m ON m.id = mf.message_id JOIN chats c ON c.id = m.chat_id
+                   WHERE c.id = ? AND c.username = ?""", (chat_id, username))]
             conn.execute("DELETE FROM chats WHERE id = ? AND username = ?", (chat_id, username))
+            conn.executemany("DELETE FROM files WHERE id = ? AND id NOT IN (SELECT file_id FROM message_files)", [(i,) for i in gone])
             conn.commit()
+
+    def delete_unsent(self, username: str, file_id: int | None = None, before: str = "") -> bool:
+        """Delete one upload that was never sent, or (no file_id) every picture that was uploaded before a time and never sent."""
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute("DELETE FROM files WHERE username = ? AND id NOT IN (SELECT file_id FROM message_files) AND "
+                               + ("id = ?" if file_id is not None else "kind = 'image' AND created < ?"), (username, before if file_id is None else file_id))
+            conn.commit()
+            return cur.rowcount > 0
 
     def add_message(self, chat_id: int, role: str, content: str,
                     tokens: int | None = None, tps: float | None = None,
