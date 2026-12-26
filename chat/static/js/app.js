@@ -154,15 +154,20 @@ async function openChat(id) {
   const switched = state.chatId !== chat.id;
   state.chatId = chat.id;
   if (switched) loadDraft();
-  setProfile(chat.profile);
-  $("#chat-title").textContent = chat.title;
-  const $messages = $("#messages");
-  $messages.innerHTML = "";
-  if (chat.messages.length === 0) drawWelcome();
-  else chat.messages.forEach((m) => drawMessage(m));
-  drawContext(chat.context);
-  state.follow?.bottom();
+  const show = () => {
+    if (state.chatId !== chat.id) return;          // another chat was opened meanwhile
+    setProfile(chat.profile);
+    $("#chat-title").textContent = chat.title;
+    const $messages = $("#messages");
+    $messages.innerHTML = "";
+    if (chat.messages.length === 0) drawWelcome();
+    else chat.messages.forEach((m) => drawMessage(m));
+    drawContext(chat.context);
+    state.follow?.bottom();
+  };
+  if (switched && chat.profile === "uncensored") await glitch(show); else show();
   await loadChats();
+  if (state.chatId !== chat.id) return;
   const last = chat.messages[chat.messages.length - 1];
   if (last && last.role === "user") followLive(chat.id);
 }
@@ -1031,9 +1036,13 @@ async function start() {
     if (state.busy) return;
     state.chatId = null;
     loadDraft();
-    $("#chat-title").textContent = "New chat";
-    if (state.ctx) drawContext({ ...state.ctx, used: 0 });
-    drawWelcome();
+    const show = () => {
+      if (state.chatId !== null) return;           // another chat was opened meanwhile
+      $("#chat-title").textContent = "New chat";
+      if (state.ctx) drawContext({ ...state.ctx, used: 0 });
+      drawWelcome();
+    };
+    if (state.profile === "uncensored") glitch(show); else show();
     loadChats();
   });
   $("#chat-title").addEventListener("dblclick", async () => {
@@ -1058,7 +1067,7 @@ async function start() {
         if (state.ctx) drawContext({ ...state.ctx, used: 0 });
         drawWelcome();
       };
-      if (opt.dataset.profile === "uncensored" && state.profile !== "uncensored") glitch(pick);
+      if (opt.dataset.profile === "uncensored") glitch(pick);
       else pick();
     });
   });
