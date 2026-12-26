@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import av
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -20,7 +21,7 @@ from studio import rules
 
 from coder import cli, images, lock, vault
 from coder.app import create_app
-from fake_images import Engine, png
+from fake_images import Engine, mp4, png
 from test_vault import KEY, SECRET, on_disk
 
 H = {"X-Coder": "1"}
@@ -115,6 +116,49 @@ def test_make_look_and_delete(app, me, gw, tmp_path):
     assert len(files(tmp_path)) == 4
     assert me.delete(f"/api/images/{i}").status_code == 200 and me.get(f"/api/images/{i}/image").status_code == 404
     assert me.delete(f"/api/images/{i}").status_code == 404 and len(files(tmp_path)) == 2
+
+
+def test_a_video(app, me, gw, tmp_path, caplog):
+    gw.video = mp4(secret=SECRET)
+    r = make(app, me, model="ltx25", seconds=3, size="Tall", seed=7)
+    assert r.status_code == 202 and r.json()["video"] is True, r.text
+    st, job = finished(me), gw.jobs[0]
+    assert st["error"] == "" and len(st["made"]) == 1 and gw.picks == ["image"]
+    assert (job["width"], job["height"], job["frames"], job["fps"], job["seed"], "count" in job) == (512, 768, 73, 24, 7, False)
+    row, i = me.get("/api/images").json()["images"][0], st["made"][0]
+    assert (row["settings"]["video"], row["settings"]["seconds"], row["prompt"]) == (True, 3, f"{SECRET} bread")
+    got, small = me.get(f"/api/images/{i}/video"), me.get(f"/api/images/{i}/thumb")
+    assert got.headers["content-type"] == "video/mp4" and got.headers["cache-control"] == "no-store" and ".mp4" in got.headers["content-disposition"]
+    assert SECRET.encode() not in got.content and b"moov" in got.content and b"moof" not in got.content
+    with av.open(io.BytesIO(got.content)) as v:
+        assert v.metadata["comment"] == images.MARK and sorted(s.type for s in v.streams) == ["audio", "video"] and 0.9 < v.duration / 1e6 < 1.2
+        assert len(list(v.decode(video=0))) == 8
+    r, g, b = Image.open(io.BytesIO(small.content)).convert("RGB").getpixel((50, 50))
+    assert g > 90 > max(r, b), "the thumbnail is the first picture"
+    disk = b"".join(p.read_bytes() for p in (tmp_path / "pictures").iterdir())
+    assert len(files(tmp_path)) == 2 and b"moov" not in disk and SECRET.encode() not in disk and SECRET not in caplog.text
+    assert me.get(f"/api/images/{i}/image").status_code == 404
+    assert me.delete(f"/api/images/{i}").status_code == 200 and files(tmp_path) == []
+
+
+@pytest.mark.parametrize("form, says", [
+    ({"seconds": 60}, "3 or 5 or 8"), ({"seconds": True}, "3 or 5 or 8"), ({"seconds": "3"}, "3 or 5 or 8"), ({"size": "Large"}, "size does not exist"),
+    ({"prompt": "nude child"}, "under 18"), ({"photo": "x"}, "not a photo")])
+def test_videos_that_are_refused(app, me, gw, form, says):
+    r = me.post("/api/images", json={"sealed": seal(app, {"prompt": "bread", "model": "ltx25", **form})})
+    assert r.status_code == 422 and says in r.json()["error"] and not gw.jobs and not gw.picks
+
+
+def test_a_video_from_a_photo_is_not_there_yet(app, me, gw):
+    r = me.post("/api/images", json={"sealed": seal(app, {"prompt": "let it snow", "model": "wan22", "photo": a_photo()})})
+    assert r.status_code == 422 and "can't edit photos" in r.json()["error"] and not gw.jobs
+
+
+def test_something_that_is_no_video(app, me, gw, tmp_path):
+    gw.video = b"<html>" * 50
+    make(app, me, model="wan22")
+    st = finished(me)
+    assert "not a video" in st["error"] and st["made"] == [] and files(tmp_path) == []
 
 
 def a_photo(size=(1200, 800), kind="JPEG", **more) -> str:

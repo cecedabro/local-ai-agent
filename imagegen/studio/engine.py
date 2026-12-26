@@ -16,6 +16,7 @@ import httpx
 PRESETS = Path(__file__).with_name("presets.toml")
 PROMPT_MAX = 4000
 PNG = b"\x89PNG\r\n\x1a\n"
+PARTS = ("shift", "high_steps", "sigmas")          # what only some video models have
 
 
 class Wrong(ValueError):
@@ -34,11 +35,16 @@ def presets(path: Path = PRESETS) -> dict[str, Any]:
     return p
 
 
+def _sizes(table: dict[str, list[int]]) -> list[dict[str, Any]]:
+    return [{"id": k, "width": w, "height": h} for k, (w, h) in table.items()]
+
+
 def options(p: dict[str, Any]) -> dict[str, Any]:
     """What the page needs to draw its form."""
-    return {"models": [{"id": k, "label": m["label"], "about": m.get("about", ""), "steps": m["steps"], "cfg": m["cfg"], "edit": m.get("edit", False)} for k, m in p["models"].items()],
+    return {"models": [{"id": k, "label": m["label"], "about": m.get("about", ""), "steps": m["steps"], "cfg": m["cfg"], "edit": m.get("edit", False),
+                        "video": m.get("kind") == "video", "seconds": m.get("seconds", []), "sizes": _sizes(m.get("sizes", {}))} for k, m in p["models"].items()],
             "styles": [{"id": k, "label": s["label"], "text": s["text"], "model": s.get("model")} for k, s in p["styles"].items()],
-            "sizes": [{"id": k, "width": w, "height": h} for k, (w, h) in p["sizes"].items()], "limits": p["limits"], "prompt_max": PROMPT_MAX}
+            "sizes": _sizes(p["sizes"]), "limits": p["limits"], "prompt_max": PROMPT_MAX}
 
 
 def shape(width: int, height: int) -> tuple[int, int]:
@@ -51,7 +57,7 @@ def shape(width: int, height: int) -> tuple[int, int]:
 
 def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the job for the gateway, the settings to remember with the image). form: prompt, and what differs from the defaults of
-    model, style, size, count, seed, steps and cfg. Without a seed a random one is picked, so every image can be made again.
+    model, style, size, count, seed, steps and cfg; for a video also seconds. Without a seed a random one is picked, so every image can be made again.
     photo: the width and height of the picture that is edited; the caller adds the picture itself to the job."""
     def whole(key: str, default: int, low: int, high: int) -> int:
         v = form.get(key)
@@ -69,7 +75,7 @@ def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None =
 
     prompt = form.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
-        raise Wrong("Describe the image first.")
+        raise Wrong("Describe it first.")
     prompt = prompt.strip()
     if len(prompt) > PROMPT_MAX:
         raise Wrong(f"The text can be at most {PROMPT_MAX} characters.")
@@ -79,27 +85,40 @@ def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None =
         raise Wrong(f"{p['models'][model]['label']} can't edit photos. Choose a FLUX model.")
     if p["styles"][style].get("model", model) != model:
         raise Wrong("This style works only with its own model.")
-    size = one_of("size", p["sizes"], next(iter(p["sizes"])))
-    m, (width, height) = p["models"][model], shape(*photo) if photo else p["sizes"][size]
+    m = p["models"][model]
+    video, sizes = m.get("kind") == "video", m.get("sizes", p["sizes"])
+    size = one_of("size", sizes, next(iter(sizes)))
+    width, height = shape(*photo) if photo else sizes[size]
     cfg = form.get("cfg", m["cfg"])
     if isinstance(cfg, bool) or not isinstance(cfg, (int, float)) or not 0 <= cfg <= 20:
         raise Wrong("cfg must be a number from 0 to 20.")
     settings = {"model": model, "style": style, "size": size, "width": width, "height": height, "steps": whole("steps", m["steps"], 1, p["limits"]["max_steps"]),
                 "cfg": cfg, "seed": whole("seed", secrets.randbelow(2**31 - 8), 0, 2**31 - 8), **({"edited": True} if photo else {})}
+    if video:
+        seconds = form.get("seconds", m["seconds"][-1])
+        if isinstance(seconds, bool) or seconds not in m["seconds"]:
+            raise Wrong(f"This model makes videos of {' or '.join(map(str, m['seconds']))} seconds.")
+        settings.update(video=True, seconds=seconds, fps=m["fps"])
     out = {"prompt": p["styles"][style]["text"].replace("{prompt}", prompt.rstrip(".")), "width": width, "height": height, "seed": settings["seed"],
-           "count": whole("count", 1, 1, p["limits"]["max_images"]), "steps": settings["steps"], "cfg": cfg,
-           "model": {"recipe": m["recipe"], "files": m["files"]}, "loras": p["styles"][style].get("loras", [])}
+           "count": 1 if video else whole("count", 1, 1, p["limits"]["max_images"]), "steps": settings["steps"], "cfg": cfg,
+           "model": {"recipe": m["recipe"], "files": m["files"]}, "loras": [*m.get("loras", []), *p["styles"][style].get("loras", [])]}
+    if video:                                                # the engine wants a multiple of `step` frames, and one
+        out.update(frames=settings["seconds"] * m["fps"] // m["step"] * m["step"] + 1, fps=m["fps"], **{k: m[k] for k in PARTS if k in m})
+        del out["count"]
+        if settings["steps"] != m["steps"]:                  # the fixed noise levels belong to the model's own number of steps
+            out.pop("sigmas", None)
     out.update({k: m[k] for k in ("sampler", "scheduler") if k in m})
     return out, settings
 
 
 async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None, verify: Any = True) -> AsyncIterator[dict[str, Any]]:
-    """{"stage", "at", "of"} while it draws, then {"png": bytes, "n": which} per image. Failed says why it stopped. Leaving the loop, or
+    """{"stage", "at", "of"} while it draws, then {"png": bytes, "n": which} per image, or {"mp4": bytes, "n": 0}. Failed says why it stopped. Leaving the loop, or
     cancelling the task, closes the connection; the gateway then stops the engine."""
-    wait = httpx.Timeout(10, read=960)                       # nothing comes back while another answer is being written
+    path = "/videos" if "frames" in body else "/images"
+    wait = httpx.Timeout(10, read=2800 if "frames" in body else 960)      # nothing comes back while another answer is being written
     try:
         async with httpx.AsyncClient(timeout=wait, transport=transport, verify=verify) as client:
-            async with client.stream("POST", url.rstrip("/") + "/images", json=body, headers={"Authorization": f"Bearer {key}"}) as r:
+            async with client.stream("POST", url.rstrip("/") + path, json=body, headers={"Authorization": f"Bearer {key}"}) as r:
                 if r.status_code != 200:
                     raise Failed(_reason(await r.aread()))
                 done = False
@@ -114,6 +133,8 @@ async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncB
                         if not png.startswith(PNG):
                             raise Failed("The image engine sent something that is not an image.")
                         yield {"png": png, "n": int(event["image"])}
+                    elif "mp4" in event:
+                        yield {"mp4": base64.b64decode(event["mp4"], validate=True), "n": 0}
                     elif event.get("done"):
                         done = True
                     else:

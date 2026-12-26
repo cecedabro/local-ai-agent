@@ -848,9 +848,9 @@ GATEWAY_MAX_BODY = 16 * 1024 * 1024
 SPECIAL = {"uncensored": {"name": "The uncensored model", "idle": 3600, "id": "uncensored"},
            "image": {"name": "The image model", "idle": 600, "id": "sd-cpp-local"}}
 MODELS = ("coder", *SPECIAL)
-IMAGE_PATH = "/v1/images"
+IMAGE_PATH, VIDEO_PATH = "/v1/images", "/v1/videos"
 IMAGE_MAX_BODY = 12 * 1024 * 1024        # room for one photo to edit
-IMAGE_TIMEOUT = 900
+IMAGE_TIMEOUT, VIDEO_TIMEOUT = 900, 2700
 IMAGE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*")     # a file below the model folder, never an absolute path
 
 
@@ -1289,15 +1289,16 @@ class Gateway:
             return json.loads(r.read())
 
     def draw(self, handler: BaseHTTPRequestHandler, req: dict, job: dict) -> None:
-        """One image job (SPEC §19): hand it to the engine, tell the caller how far it is, then give the images. If the caller
+        """One image or video job (SPEC §19): hand it to the engine, tell the caller how far it is, then give the images. If the caller
         leaves, the engine stops. The prompt and the engine's own words go nowhere else: not in the record, not in a log."""
         if self.wrong_model(req):
             handler.send(503, {"error": {"message": "the model is being switched", "type": "model_switch"}},
                          headers={"Retry-After": "5"})
             self.record(req, 503, error="another model was loaded")
             return
+        video = "video_frames" in job
         try:
-            ident = str(self.call("POST", "/sdcpp/v1/img_gen", job)["id"])
+            ident = str(self.call("POST", "/sdcpp/v1/vid_gen" if video else "/sdcpp/v1/img_gen", job)["id"])
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", ident):
                 raise ValueError
         except urllib.error.HTTPError as exc:
@@ -1323,7 +1324,7 @@ class Gateway:
             handler.send_header("Content-Type", "text/event-stream")
             handler.send_header("Cache-Control", "no-store")
             handler.end_headers()
-            end, missed = time.monotonic() + IMAGE_TIMEOUT, 0
+            end, missed = time.monotonic() + (VIDEO_TIMEOUT if video else IMAGE_TIMEOUT), 0
             while not done:
                 if handler.client_gone():  # type: ignore[attr-defined]
                     raise BrokenPipeError
@@ -1339,13 +1340,17 @@ class Gateway:
                 state = st.get("status")
                 if state == "completed":
                     done = True
-                    images = [i["b64_json"] for i in (st.get("result") or {}).get("images", [])]
+                    result = st.get("result") or {}
+                    if video:
+                        tell({"image": 0, "of": 1, "mp4": result["b64_json"]})
+                    images = [] if video else [i["b64_json"] for i in result.get("images", [])]
                     for n, png in enumerate(images):
                         tell({"image": n, "of": len(images), "png": png})
                     tell({"done": True})
                 elif state in ("failed", "cancelled"):
                     done, status, error = True, 502, f"image job {state}"
-                    tell({"error": "The image engine could not make this. A smaller size may work."})
+                    tell({"error": "The image engine could not make this. A shorter video or a smaller size may work." if video
+                          else "The image engine could not make this. A smaller size may work."})
                 else:
                     pr = st.get("progress") or {}
                     tell({"stage": str(pr.get("stage") or state)[:40], "pass": pr.get("pass"), "at": pr.get("completed"),
@@ -1413,12 +1418,13 @@ class Gateway:
         }
 
 
-def image_job(body: object) -> dict:
+def image_job(body: object, video: bool = False) -> dict:
     """The job for the image engine, built from the few fields a caller may send (SPEC §19). The engine can do much more (run scripts,
     read files): anything unknown is refused here, not passed on. ValueError says what is wrong."""
     if not isinstance(body, dict):
         raise ValueError("not an object")
-    if extra := set(body) - {"prompt", "width", "height", "seed", "count", "steps", "cfg", "sampler", "scheduler", "model", "loras", "photo"}:
+    if extra := set(body) - {"prompt", "width", "height", "seed", "steps", "cfg", "sampler", "scheduler", "model", "loras",
+                             *(("frames", "fps", "shift", "high_steps", "sigmas") if video else ("count", "photo"))}:
         raise ValueError(f"unknown field: {sorted(map(str, extra))[0][:40]}")
 
     def whole(key: str, low: int, high: int, default: int | None = None) -> int:
@@ -1452,7 +1458,8 @@ def image_job(body: object) -> dict:
     if not isinstance(model, dict) or set(model) != {"recipe", "files"} or not isinstance(model["files"], dict) or not 1 <= len(model["files"]) <= 6:
         raise ValueError("model must have a recipe and files")
     loras = body.get("loras", [])
-    if not isinstance(loras, list) or len(loras) > 4 or not all(isinstance(x, dict) and set(x) == {"file", "strength"} for x in loras):
+    if not isinstance(loras, list) or len(loras) > 4 or not all(
+            isinstance(x, dict) and set(x) - ({"high"} if video else set()) == {"file", "strength"} and isinstance(x.get("high", False), bool) for x in loras):
         raise ValueError("loras must be at most 4 of {file, strength}")
     refs = {}
     if "photo" in body:                                        # the picture to edit: base64 of a PNG or JPEG, never an address or a path
@@ -1463,11 +1470,24 @@ def image_job(body: object) -> dict:
         if start != b"\x89PNG\r\n\x1a\n" and not start.startswith(b"\xff\xd8\xff"):
             raise ValueError("photo must be a PNG or JPEG in base64")
         refs = {"ref_images": [body["photo"]]}
-    return {**refs, "prompt": prompt, "width": width, "height": height, "seed": whole("seed", 0, 2**31 - 1), "batch_count": whole("count", 1, 4, 1),
-            "sample_params": sample, "embed_image_metadata": False, "output_format": "png", "preview": "none",
+    if video:
+        sigmas = body.get("sigmas", [])
+        if not isinstance(sigmas, list) or len(sigmas) > 81:
+            raise ValueError("sigmas must be a list of numbers")
+        if "shift" in body:
+            sample["flow_shift"] = number(body["shift"], "shift", 0, 30)
+        kind = {"video_frames": whole("frames", 1, 481), "fps": whole("fps", 1, 60), "output_format": "mp4"}
+        if "high_steps" in body:                               # Wan 2.2 is two models: one for the first steps, one for the rest
+            kind["high_noise_sample_params"] = {**sample, "sample_steps": whole("high_steps", 1, 80)}
+        if sigmas:
+            sample["custom_sigmas"] = [number(s, "sigmas", 0, 1) for s in sigmas]
+    else:
+        kind = {**refs, "batch_count": whole("count", 1, 4, 1), "embed_image_metadata": False, "output_format": "png"}
+    return {**kind, "prompt": prompt, "width": width, "height": height, "seed": whole("seed", 0, 2**31 - 1), "sample_params": sample, "preview": "none",
             "model": {"recipe": name(model["recipe"], "recipe"),
                       "models": {name(k, "model part"): name(v, "model file") for k, v in model["files"].items()}},
-            "lora": [{"path": name(x["file"], "lora"), "multiplier": number(x["strength"], "strength", -2, 2)} for x in loras]}
+            "lora": [{"path": name(x["file"], "lora"), "multiplier": number(x["strength"], "strength", -2, 2), **({"is_high_noise": True} if x.get("high") else {})}
+                     for x in loras]}
 
 
 # ---------------------------------------------------------------------------- page
@@ -2235,7 +2255,7 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                     return self.send(exc.code, exc.read())
                 except (OSError, ValueError):
                     return self.send(502, {"error": {"message": "model unreachable (PC asleep?)"}})
-            if path == IMAGE_PATH and client[0] not in gw.image_clients:
+            if path in (IMAGE_PATH, VIDEO_PATH) and client[0] not in gw.image_clients:
                 return self.send(403, {"error": {"message": "not for this client"}})
             if path == "/v1/model":
                 if client[1] != "interactive":
@@ -2250,7 +2270,7 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 if model == "image" and client[0] not in gw.image_clients:
                     return self.send(403, {"error": {"message": "not for this client"}})
                 return self.send(*gw.pick(model))
-            if path not in GATEWAY_PATHS and path != IMAGE_PATH:
+            if path not in (*GATEWAY_PATHS, IMAGE_PATH, VIDEO_PATH):
                 return self.send(404, {"error": {"message": "not found"}})
             try:
                 n = int(self.headers.get("Content-Length", 0))
@@ -2266,9 +2286,9 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
             if not isinstance(body, dict):
                 return self.send(400, {"error": {"message": "not an object"}})
             job = None
-            if path == IMAGE_PATH:
+            if path in (IMAGE_PATH, VIDEO_PATH):
                 try:
-                    job = image_job(body)
+                    job = image_job(body, video=path == VIDEO_PATH)
                 except ValueError as exc:
                     return self.send(400, {"error": {"message": str(exc), "type": "bad_request"}})
             model = "image" if job else "uncensored" if body.get("model") == "uncensored" else "coder"

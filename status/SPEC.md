@@ -570,9 +570,11 @@ Judge: `status/tests/test_unit_tls.py`, `pc/tls-front/tests/`.
 - `POST /v1/images`: `{"prompt", "width", "height", "seed", "steps", "model": {"recipe", "files": {part: file}}, "count"?: 1–4, "cfg"?, "sampler"?, "scheduler"?,
   "loras"?: [{"file", "strength"}], "photo"?: base64 of a PNG or JPEG to edit}`, at most 12 MB. Sizes are multiples of 16 from 256 to 2048. File names are below the model folder, never absolute, never with `..`.
   **Any other field → 400.** The engine can also read files and run scripts; the gateway builds the job itself, so none of that can be reached.
+- `POST /v1/videos`: one video. The same fields without `count` and `photo`, plus `"frames"` (at most 481), `"fps"`, and optional `"shift"`, `"high_steps"` (the first of Wan's
+  two models), `"sigmas"` and `"high": true` in a lora. The last line is `{"image": 0, "of": 1, "mp4": base64}`. At most 45 minutes.
 - It waits in the queue of §11 like a chat, and for its model like §17. Then the answer is a stream of `data:` lines: `{"stage", "pass", "at", "of"}` twice a second,
   one `{"image": n, "of", "png": base64}` per picture, and `{"done": true}`; or `{"error": text}`.
-- When the caller leaves, the engine is told to stop. At most 15 minutes.
+- When the caller leaves, the engine is told to stop. Images at most 15 minutes.
 - The prompt and the engine's own error texts are never stored, logged or shown on the status page. Pictures are made without the prompt in the file.
 
 Judge: `status/tests/test_unit_images.py`.
