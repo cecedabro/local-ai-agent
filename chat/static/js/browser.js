@@ -1,6 +1,7 @@
 // The browser panel (chat/SPEC.md §21). Human-owned (security code). A picture of a browser that runs in the homelab: you see what the model does,
 // and take over to log in. What you type goes encrypted to Dewdrop's server (parcel), so Cloudflare in between can't read a password.
 import { lockInfo, parcel } from "./lock.js";
+import { sure } from "./dialog.js";
 
 const $ = (s) => document.querySelector(s);
 const JSON_HEAD = { "Content-Type": "application/json", "X-Coder": "1" };
@@ -245,7 +246,9 @@ function ask(q) {
   }
   card.replaceChildren(...body, row);
   card.dataset.id = q.id;
-  card.hidden = false;
+  const t = $("#thread"), low = t.scrollHeight - t.scrollTop - t.clientHeight < 120;
+  card.hidden = false;                                                    // it takes room from the chat: stay at the end
+  if (low) t.scrollTop = t.scrollHeight;
 }
 
 /** The events of an answer that are about the browser. */
@@ -275,7 +278,7 @@ export function setupBrowser() {
   $("#web-reload").addEventListener("click", () => user({ t: "reload" }));
   $("#web-bar").addEventListener("submit", (e) => { e.preventDefault(); const u = $("#web-url").value.trim(); $("#web-url").blur(); if (u) user({ t: "go", url: u }); });
   $("#web-forget").addEventListener("click", async () => {
-    if (!confirm("Forget every login in this browser? You are then logged out here on all sites.")) return;
+    if (!await sure("Forget every login in this browser?", "You are then logged out here on all sites.", "Forget all")) return;
     await post("forget", { logins: true });
     closePanel(); now = null;
     say("");

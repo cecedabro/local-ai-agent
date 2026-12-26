@@ -46,7 +46,9 @@
     </form>
   </div>
   <dialog class="im-view" id="im-view" aria-label="Image">
-    <img id="im-big" alt=""><video id="im-play" controls playsinline loop hidden></video>
+    <div class="im-pic" id="im-pic"><img id="im-big" alt=""><video id="im-play" controls playsinline loop hidden></video>
+      <button type="button" class="im-go" id="im-prev" title="Newer" aria-label="Newer" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button type="button" class="im-go" id="im-next" title="Older" aria-label="Older" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
     <div class="im-info">
       <p id="im-text"></p><p class="small muted" id="im-facts"></p>
       <div class="im-does" id="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-edit">Edit this</button><button type="button" id="im-again">Use these settings</button>

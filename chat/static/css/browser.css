@@ -26,8 +26,12 @@
 #web-open.busy[aria-expanded=true] .web-watch{display:none}
 #web-tip{margin:0;padding:10px 12px;border-radius:12px;background:var(--field);border:1px solid var(--warn);font-size:13.5px}
 #web-tip[hidden]{display:none}
-.ask{position:fixed;z-index:60;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:16px 18px;
+/* the question stands in the chat, right above the message box; only a browser that covers the chat gets it on top */
+.ask{flex:none;box-sizing:border-box;width:min(780px,100% - 44px);max-height:60dvh;overflow:auto;margin:4px auto 12px;padding:16px 18px;
   border-radius:20px;background:var(--menu);border:1px solid var(--accent);box-shadow:var(--shadow),0 0 0 4px var(--glow);color:var(--ink)}
+@media (max-width:1100px){body.with-web .ask{position:fixed;z-index:60;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));width:min(460px,100vw - 24px);margin:0 auto}}
+@media (max-width:760px){.ask{width:calc(100% - 20px)}}
+.ask:not([hidden])+.dock .jump{display:none}
 .ask p{margin:0 0 8px;overflow-wrap:anywhere}
 .ask .ask-what{font-weight:650;font-size:15.5px}
 .ask .ask-more{font-size:13.5px;color:var(--muted)}

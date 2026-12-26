@@ -10,6 +10,7 @@ import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
 import { setupImages } from "./images.js";
 import { isPicture, smaller } from "./photo.js";
+import { enter, sure } from "./dialog.js";
 
 const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
@@ -872,18 +873,27 @@ async function moveChat(chatId, folderId) {
   await loadChats();
 }
 
-/**
- * TODO (task R13). name = prompt("Folder name:") trimmed; empty -> return null. POST /api/folders {name};
- * not ok -> alert("A folder name needs 1 to 60 characters."), return null; else return the new folder's id.
- */
+/** PATCH, or an Error with the reason for the dialog that asked. */
+async function patch(path, json) {
+  const res = await api(path, { method: "PATCH", json });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "That did not work. Try again.");
+}
+
+/** Ask a chat's new title and save it. */
+async function renameChat(id, value) {
+  const title = await enter("Rename chat", { value, save: async (t) => { await patch(`/api/chats/${encodeURIComponent(id)}`, { title: t }); return t; } });
+  if (!title) return;
+  if (state.chatId === id) $("#chat-title").textContent = title;
+  await loadChats();
+}
+
+/** Ask a name and make the folder: its id, or null. */
 async function newFolder() {
-  const name = prompt("Folder name:");
-  if (name === null) return null;
-  const trimmed = name.trim();
-  if (!trimmed) { alert("A folder name needs 1 to 60 characters."); return null; }
-  const res = await api("/api/folders", { method: "POST", json: { name: trimmed } });
-  if (!res.ok) { alert("A folder name needs 1 to 60 characters."); return null; }
-  return (await res.json()).id;
+  return enter("New folder", { hint: "Name", yes: "Make folder", max: 60, save: async (name) => {
+    const res = await api("/api/folders", { method: "POST", json: { name } });
+    if (!res.ok) throw new Error("That did not work. Try again.");
+    return (await res.json()).id;
+  } });
 }
 
 /**
@@ -938,14 +948,13 @@ function folderMenu(button, folderId) {
 
 /**
  * TODO (task R13). Run a menu choice. chatId = Number(#cmenu.dataset.chat), folderId = Number(#cmenu.dataset.folder); closeMenu(); then
- *   rename        -> title = prompt("Rename chat:", its title) trimmed; empty: stop; PATCH {title}; when it is the open chat
- *                    set #chat-title; loadChats()
+ *   rename        -> renameChat(chatId, its title)
  *   move          -> moveChat(chatId, btn.dataset.folder ? Number(btn.dataset.folder) : null)
  *   newfolder     -> id = await newFolder(); if id: moveChat(chatId, id)
- *   delete        -> confirm("Delete this chat? This cannot be undone.") or stop; DELETE /api/chats/ID; when it was the
+ *   delete        -> sure("Delete this chat?", …) or stop; DELETE /api/chats/ID; when it was the
  *                    open chat: state.chatId = null, #chat-title "New chat", drawWelcome(); loadChats()
- *   rename-folder -> name = prompt("Rename folder:", its name) trimmed; empty: stop; PATCH /api/folders/ID {name}; loadChats()
- *   delete-folder -> confirm("Delete this folder? Its chats are kept.") or stop; DELETE /api/folders/ID; loadChats()
+ *   rename-folder -> enter("Rename folder", …): PATCH /api/folders/ID {name}; loadChats()
+ *   delete-folder -> sure("Delete this folder?", …) or stop; DELETE /api/folders/ID; loadChats()
  */
 async function menuAction(act, btn) {
   const menu = $("#cmenu");
@@ -955,11 +964,7 @@ async function menuAction(act, btn) {
 
   if (act === "rename" && chatId) {
     const chat = state.chats.find((c) => c.id === chatId);
-    const title = prompt("Rename chat:", chat?.title || "");
-    if (!title) return;
-    await api(`/api/chats/${encodeURIComponent(chatId)}`, { method: "PATCH", json: { title } });
-    if (state.chatId === chatId) $("#chat-title").textContent = title;
-    await loadChats();
+    await renameChat(chatId, chat?.title || "");
   } else if (act === "move" && chatId) {
     const folderVal = btn.dataset.folder;
     await moveChat(chatId, folderVal ? Number(folderVal) : null);
@@ -967,7 +972,7 @@ async function menuAction(act, btn) {
     const id = await newFolder();
     if (id) await moveChat(chatId, id);
   } else if (act === "delete" && chatId) {
-    if (!confirm("Delete this chat? This cannot be undone.")) return;
+    if (!await sure("Delete this chat?", "This cannot be undone.")) return;
     const wasOpen = state.chatId === chatId;
     await api(`/api/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" });
     if (wasOpen) {
@@ -978,12 +983,11 @@ async function menuAction(act, btn) {
     await loadChats();
   } else if (act === "rename-folder" && folderId) {
     const folder = state.folders.find((f) => f.id === folderId);
-    const name = prompt("Rename folder:", folder?.name || "");
-    if (!name) return;
-    await api(`/api/folders/${encodeURIComponent(folderId)}`, { method: "PATCH", json: { name } });
-    await loadChats();
+    const name = await enter("Rename folder", { value: folder?.name || "", max: 60,
+      save: async (n) => { await patch(`/api/folders/${encodeURIComponent(folderId)}`, { name: n }); return n; } });
+    if (name) await loadChats();
   } else if (act === "delete-folder" && folderId) {
-    if (!confirm("Delete this folder? Its chats are kept.")) return;
+    if (!await sure("Delete this folder?", "Its chats are kept.")) return;
     await api(`/api/folders/${encodeURIComponent(folderId)}`, { method: "DELETE" });
     await loadChats();
   }
@@ -1111,14 +1115,7 @@ async function start() {
     if (state.profile === "uncensored") glitch(show); else show();
     loadChats();
   });
-  $("#chat-title").addEventListener("dblclick", async () => {
-    if (!state.chatId) return;
-    const newTitle = (prompt("Rename chat:", $("#chat-title").textContent) || "").trim();
-    if (!newTitle) return;
-    await api(`/api/chats/${encodeURIComponent(state.chatId)}`, { method: "PATCH", json: { title: newTitle } });
-    $("#chat-title").textContent = newTitle;
-    await loadChats();
-  });
+  $("#chat-title").addEventListener("dblclick", () => { if (state.chatId) renameChat(state.chatId, $("#chat-title").textContent); });
   $("#search").addEventListener("input", () => loadChats());
   $("#profile").addEventListener("click", () => $("#pmenu").classList.toggle("hidden"));
   $("#pmenu").querySelectorAll(".opt").forEach((opt) => {

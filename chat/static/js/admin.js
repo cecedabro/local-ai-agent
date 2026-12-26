@@ -104,13 +104,13 @@ async function handleInviteCreate(e) {
 }
 
 /** Handle delete buttons: DELETE /api/invites/<id> and DELETE /api/users/<username>. */
-function handleDeletes(e) {
+async function handleDeletes(e) {
   var delInvite = e.target.closest("button[data-del-invite]");
   if (delInvite) {
     e.preventDefault();
     var id = Number(delInvite.dataset.delInvite);
-    if (!confirm("Delete this invite?")) return;
-    api("/api/invites/" + id, { method: "DELETE" });
+    if (!await (await import("./dialog.js")).sure("Delete this invite?")) return;
+    await api("/api/invites/" + id, { method: "DELETE" });
     loadInvites();
     return;
   }
@@ -118,8 +118,8 @@ function handleDeletes(e) {
   if (delUser) {
     e.preventDefault();
     var username = delUser.dataset.delUser;
-    if (!confirm("Delete user " + username + "?")) return;
-    api("/api/users/" + encodeURIComponent(username), { method: "DELETE" });
+    if (!await (await import("./dialog.js")).sure("Delete user " + username + "?", "Their chats and files are deleted too.")) return;
+    await api("/api/users/" + encodeURIComponent(username), { method: "DELETE" });
     loadUsers();
   }
 }

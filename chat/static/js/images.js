@@ -210,6 +210,7 @@ function make() {
     });
     $("im-grid").replaceChildren(...Array.from({ length: running ? Math.max(0, count - had) : 0 }, empty), ...tiles);
     $("im-none").hidden = !loaded || shown.length > 0 || running;
+    arrows();
   };
   async function load(older = false) {
     const d = await api(`/api/images${older && shown.length ? `?before=${shown.at(-1).id}` : ""}`);
@@ -241,6 +242,9 @@ function make() {
     $("im-big").hidden = video;
     $("im-edit").hidden = video;
     $("im-view").setAttribute("aria-label", video ? "Video" : "Image");
+    $("im-pic").classList.toggle("film", video);
+    for (const [k, v] of [["--w", image.settings.width], ["--h", image.settings.height]]) $("im-pic").style.setProperty(k, String(Number(v) || 1024));      // its room, before it is there
+    arrows();
     picture(image.id, part).then((blob) => {
       if (open !== image) { URL.revokeObjectURL(blob); return; }
       big = blob; at.src = blob;
@@ -255,7 +259,39 @@ function make() {
     if (!$("im-view").open) $("im-view").showModal();
   }
   const close = () => $("im-view").close();
-  const next = (by) => { const x = shown[shown.findIndex((i) => i.id === open?.id) + by]; if (x) view(x); };
+  const place = () => shown.findIndex((i) => i.id === open?.id);
+  /** Which way you can go on; an arrow that goes away gives the keyboard to the other. */
+  function arrows() {
+    if (!open) return;
+    const here = document.activeElement;
+    $("im-prev").hidden = place() < 1;
+    $("im-next").hidden = place() === shown.length - 1 && $("im-older").hidden;
+    if (here?.hidden && here.classList.contains("im-go")) (here.id === "im-next" ? $("im-prev") : $("im-next")).focus();
+  }
+  async function next(by) {
+    const from = open;
+    if (by > 0 && place() === shown.length - 1 && !$("im-older").hidden) await load(true).catch(() => {});
+    if (!open || open !== from) return;                                  // closed, or already further
+    const x = shown[place() + by];
+    if (!x) return;
+    $("im-pic").dataset.from = by > 0 ? "right" : "left";
+    view(x);
+  }
+  /** One finger sideways over the picture. Not while it is zoomed in, and not from a video's own controls. */
+  function swipes(box) {
+    let from = null;
+    box.addEventListener("touchstart", (e) => {
+      const t = e.touches[0], low = box.getBoundingClientRect().bottom - t.clientY < 64;
+      from = e.touches.length > 1 || (visualViewport?.scale || 1) > 1.05 || (low && !$("im-play").hidden) ? null : [t.clientX, t.clientY];
+    }, { passive: true });
+    box.addEventListener("touchcancel", () => { from = null; });
+    box.addEventListener("touchend", (e) => {
+      if (!from) return;
+      const t = e.changedTouches[0], x = t.clientX - from[0], y = t.clientY - from[1];
+      from = null;
+      if (Math.abs(x) > 45 && Math.abs(x) > 1.5 * Math.abs(y)) next(x < 0 ? 1 : -1);
+    });
+  }
 
   // ---------------------------------------------------------------- the job
   const STEPS = [...$("im-steps-list").children];
@@ -421,10 +457,13 @@ function make() {
   $("im-all").addEventListener("click", () => more($("im-more").hidden));
   $("im-hide").addEventListener("click", () => { $("im-job").hidden = true; });
   $("im-older").addEventListener("click", () => load(true).catch((e) => say(e.message, true)));
-  $("im-view").addEventListener("close", () => { open = null; putAway(); });
+  $("im-view").addEventListener("close", () => { open = null; putAway(); delete $("im-pic").dataset.from; });
   $("im-view").addEventListener("click", (e) => { if (e.target === $("im-view")) close(); });
   $("im-view").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") next(1); else if (e.key === "ArrowLeft") next(-1); });
   $("im-close").addEventListener("click", close);
+  $("im-prev").addEventListener("click", () => next(-1));
+  $("im-next").addEventListener("click", () => next(1));
+  swipes($("im-pic"));
   $("im-again").addEventListener("click", () => {
     const s = open.settings, needs = s.edited && !photo;
     if (photo && !s.edited) edit(null);

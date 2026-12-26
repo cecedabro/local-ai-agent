@@ -22,7 +22,7 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 #im-pill[data-is=busy]::before{background:var(--accent);animation:im-breathe 1s ease-in-out infinite}
 /* ---------------------------------------------------------------- pictures */
 .im-scroll{flex:1;overflow-y:auto;min-height:0;padding:8px 22px 24px}
-.im-col{max-width:1180px;margin:0 auto;display:grid;gap:14px}
+.im-col{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .im-col>[hidden],.im-more[hidden],.im-bar[hidden],#im-hide[hidden]{display:none}
 #im-nolock{max-width:620px;margin:0 auto}
 .im-none{text-align:center;margin:12vh 0 0}
@@ -39,7 +39,7 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-grid .making{background:linear-gradient(110deg,var(--glass) 30%,var(--hi-soft) 48%,var(--glass) 66%) 0 0/220% 100%;animation:im-sweep 1.8s linear infinite}
 #im-older{justify-self:center}
 /* ---------------------------------------------------------------- the job */
-.im-job{display:grid;gap:12px;padding:16px 18px;border-radius:22px;background:var(--panel);border:1px solid var(--stroke);box-shadow:var(--shadow),inset 0 1px 0 var(--hi);animation:im-in .3s ease-out}
+.im-job{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px 18px;border-radius:22px;background:var(--panel);border:1px solid var(--stroke);box-shadow:var(--shadow),inset 0 1px 0 var(--hi);animation:im-in .3s ease-out}
 .im-job-top{display:flex;align-items:center;gap:13px}
 .im-job-top>div{flex:1;min-width:0}
 .im-job-top b{font-size:15.5px}
@@ -96,8 +96,20 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-view{border:0;padding:0;margin:auto;max-width:min(1500px,96vw);max-height:96dvh;border-radius:20px;color:var(--ink);background:var(--menu);overflow:auto}
 .im-view[open]{display:grid;grid-template-columns:minmax(0,auto) minmax(240px,320px);animation:im-in .22s ease-out}
 .im-view::backdrop{background:rgba(0,0,0,.72)}
-.im-view :is(img,video){display:block;max-width:100%;max-height:96dvh;object-fit:contain;background:#000}
-.im-view video{width:min(1100px,64vw)}
+/* its room is there before the picture is (--w and --h are its size), so going on to the next doesn't make everything jump */
+.im-pic{position:relative;align-self:stretch;overflow:hidden;background:#000;touch-action:pan-y pinch-zoom;aspect-ratio:var(--w)/var(--h);
+  width:min(var(--w)*1px,96vw - 320px,1180px,96dvh*var(--w)/var(--h))}
+.im-pic.film{width:min(1100px,64vw,96dvh*var(--w)/var(--h))}
+.im-pic :is(img,video){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.im-pic img:not([src]){visibility:hidden}
+.im-pic[data-from] :is(img,video)[src]{animation:im-from .22s ease-out}
+.im-pic[data-from=left]{--from:-28px}
+.im-go{position:absolute;top:50%;left:10px;width:44px;height:44px;margin-top:-22px;padding:0;display:grid;place-items:center;color:#fff;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.35);box-shadow:none}
+.im-go[hidden],.im-pic [hidden]{display:none}
+.im-go svg{width:20px;height:20px}
+#im-next{left:auto;right:10px}
+.im-go:active{transform:none}
+@keyframes im-from{from{opacity:0;transform:translateX(var(--from,28px))}}
 .im-info{padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .im-info p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .im-does{display:grid;gap:8px;margin-top:auto}
@@ -132,7 +144,7 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
   .im-more input{font-size:16px}
   .im-steps{display:flex;justify-content:space-between;font-size:12px;gap:6px;white-space:nowrap}
   .im-view[open]{grid-template-columns:minmax(0,1fr)}
-  .im-view :is(img,video){max-height:62dvh;margin:auto}
-  .im-view video{width:100%}
+  .im-pic,.im-pic.film{width:100%;aspect-ratio:auto;height:min(62dvh,96vw*var(--h)/var(--w))}
   .im-does{grid-template-columns:1fr 1fr}
+  .im-pic:not(.film)+.im-info #im-close{grid-column:1/-1}
 }

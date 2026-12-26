@@ -3,6 +3,7 @@
 //   box          the device part encrypted with a key that only the passkey (WebAuthn PRF) or the recovery code can make.
 //   parcel       the device part encrypted to the server's key of this moment: unlocking hands it over, Cloudflare can't read it.
 // What a passkey makes, and the recovery code, never leave this page.
+import { sure } from "./dialog.js";
 const enc = new TextEncoder();
 const SALT = enc.encode("dewdrop/v1");
 const PRF = { eval: { first: enc.encode("dewdrop/passkey-lock/v1") } };
@@ -233,7 +234,7 @@ function settingsCard() {
     msg.textContent = "That passkey can unlock your chats too.";
   }));
   $("lock-off").addEventListener("click", act(async () => {
-    if (!confirm("Switch the passkey lock off? The server can then open your chats on its own again.")) return;
+    if (!await sure("Switch the passkey lock off?", "The server can then open your chats on its own again.", "Switch off")) return;
     await post("off", { main: await parcel(await getPart(info), info) });
     msg.textContent = "The passkey lock is off. Your chats are still encrypted with the server's key.";
     await draw();

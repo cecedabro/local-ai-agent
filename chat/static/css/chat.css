@@ -246,7 +246,24 @@ body.admin header a{margin-left:auto}
 .dock{position:relative}
 .jump{position:absolute;left:50%;top:-48px;z-index:5;transform:translateX(-50%);padding:6px 14px;font-size:13px;
   box-shadow:var(--shadow),inset 0 1px 0 var(--hi)}
+.jump,.jump:hover{background:var(--menu)}                 /* text runs under it: not see-through */
 .jump[hidden]{display:none}
+/* Dewdrop's own questions (dialog.js) */
+.say{box-sizing:border-box;width:min(420px,100vw - 32px);max-height:90dvh;margin:auto;padding:0;border:1px solid var(--stroke);border-radius:22px;color:var(--ink);background:var(--menu);box-shadow:var(--shadow);animation:say-in .18s ease-out}
+.say::backdrop{background:rgba(0,14,26,.5)}
+.say form{display:grid;gap:12px;padding:20px}
+.say h2::before{content:none}
+.say h2{margin:0;text-transform:none;letter-spacing:0;font-size:17px;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
+.say p{margin:0;font-size:14px;line-height:1.45}
+.say-more{color:var(--muted)}
+.say-bad{color:var(--bad)}
+.say-bad:empty{display:none}
+.say input{box-sizing:border-box;width:100%;min-height:44px;padding:0 14px;font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--stroke);border-radius:14px}
+.say-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+.say-row button{min-height:44px}
+@keyframes say-in{from{opacity:0;transform:translateY(8px)}}
+@media (max-width:760px){.say{margin-top:18dvh}}               /* clear of the keyboard */
+@media (prefers-reduced-motion:reduce){.say{animation:none}}
 /* code blocks: head with the file name, Copy and Download; colours by highlight.js */
 .ai .bub .code{margin:8px 0 12px;border-radius:14px;overflow:hidden;background:#0d1b2a;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
 .ai .bub .code pre{margin:0;border-radius:0;background:none}
