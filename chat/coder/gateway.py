@@ -199,14 +199,14 @@ MODEL_STATES = ("ready", "switching", "waiting", "blocked", "unavailable", "fail
 MODEL_KEYS = ("model", "state", "stage", "elapsed_s", "expected_s", "detail", "progress", "mb", "total_mb")
 
 
-async def model_state(settings: Any, pick: bool = False) -> dict:
-    """Which model runs, or is being loaded (SPEC §19); pick=True asks for the uncensored one. Never raises."""
+async def model_state(settings: Any, pick: bool = False, model: str = "uncensored") -> dict:
+    """Which model runs, or is being loaded (SPEC §19), as seen by somebody who wants `model`; pick=True asks for it. Never raises."""
     headers = {"Authorization": f"Bearer {settings.GATEWAY_KEY}"} if settings.GATEWAY_KEY else {}
     url = settings.GATEWAY_URL.rstrip("/") + "/model"
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await (client.post(url, json={"model": "uncensored"}, headers=headers) if pick
-                          else client.get(url, headers=headers))
+            resp = await (client.post(url, json={"model": model}, headers=headers) if pick
+                          else client.get(url, params={"model": model} if model != "uncensored" else None, headers=headers))
         out = resp.json()
         if resp.status_code in (200, 202, 409) and isinstance(out, dict) and out.get("state") in MODEL_STATES:
             return {k: out.get(k) for k in MODEL_KEYS}

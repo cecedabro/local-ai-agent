@@ -11,12 +11,12 @@ import argparse
 import sys
 from datetime import datetime, timezone
 
-from . import gate
+from . import gate, images
 from .config import Settings
 from .db import DB
 from .vault import VaultError
 
-RIGHTS = ("chat", "evidence", "uncensored", "browser", "admin")
+RIGHTS = ("chat", "evidence", "uncensored", "browser", "images", "admin")
 
 
 def _db(settings: Settings) -> DB:
@@ -111,6 +111,7 @@ def cmd_user_delete(a, s: Settings) -> int:
         print(f"This deletes {a.username!r} with all their chats, files and devices, for good. "
               "Run again with --yes to do it.", file=sys.stderr)
         return 2
+    images.forget(s, db, a.username)
     db.delete_user(a.username)
     print(f"User {a.username} deleted.")
     return 0

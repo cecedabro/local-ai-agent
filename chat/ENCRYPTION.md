@@ -23,6 +23,11 @@ Switching on (needs Cédric's yes: a new secret, and it changes every stored cha
    One transaction; each value is opened again and compared before it replaces the old one.
 3. Undo: `vault-decrypt --yes`, then remove `VAULT_KEY` and restart. An older Dewdrop version can't read an encrypted database.
 
+## Pictures (chat/SPEC.md §22)
+
+Each picture has its own random key, which encrypts its two files (`imagegen/studio/store.py`). That key and the text it was made from are in the database, encrypted with the
+account key like a chat. New pictures need the passkey lock to be on. They are not in the backups; the rows are. Cloudflare can't read the text, but it can see the pictures.
+
 ## The passkey lock: two keys for one account
 
 Cédric's wish (2026-12-25): stored chats open only with the person's passkey **and** the server's master key together.

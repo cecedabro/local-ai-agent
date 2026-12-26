@@ -1,0 +1,222 @@
+"""Images in Dewdrop (chat/SPEC.md §22): the page, the /api/images routes, and the one job per account that runs. Human-owned (security code).
+
+What may be made is in imagegen/studio/rules.py, the models and styles in imagegen/studio/presets.toml. This file joins them to Dewdrop:
+the text comes in sealed (Cloudflare can't read it), the rules look at it, the gateway draws it, and the picture is encrypted before it touches
+the disk. Only accounts with the passkey lock on can make images. Texts never go in a log.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from PIL import Image
+
+from studio import engine, rules
+from studio.store import Damaged, Store
+
+from . import gateway, vault
+
+log = logging.getLogger("dewdrop.images")
+RIGHT = "images"                               # given by name; an admin does not have it by itself
+LABEL = "image prompt"                         # what the browser seals, as in lock.js `parcel`
+THUMB = 512
+PAGE = 60
+
+
+def allowed(settings: Any, username: str, rights: list[str]) -> bool:
+    return bool(settings.IMAGES_DIR and settings.VAULT_KEY) and RIGHT in rights and rules.may_use(username, settings.ADMIN_USER)
+
+
+class Drawing:
+    """One job. It goes on when the page closes; the page asks how far it is."""
+
+    def __init__(self, count: int) -> None:
+        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "made": [], "error": ""}
+        self.task: asyncio.Task | None = None
+
+
+def is_drawing(app: FastAPI, username: str) -> bool:
+    d = app.state.drawings.get(username)
+    return bool(d and d.state["running"])
+
+
+def forget(settings: Any, db: Any, username: str) -> None:
+    """The picture files of an account that is about to be deleted."""
+    if settings.IMAGES_DIR and Path(settings.IMAGES_DIR).is_dir():
+        store = Store(settings.IMAGES_DIR)
+        for name in db.image_files(username):
+            store.delete(name)
+
+
+def thumbnail(png: bytes) -> bytes:
+    with Image.open(io.BytesIO(png), formats=("PNG",)) as im:
+        small = im.convert("RGB")
+        small.thumbnail((THUMB, THUMB))
+        out = io.BytesIO()
+        small.save(out, "WEBP", quality=82)
+        return out.getvalue()
+
+
+def public(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: row[k] for k in ("id", "prompt", "settings", "created")}
+
+
+def install(app: FastAPI, require_session: Callable) -> None:
+    settings = app.state.settings
+    app.state.drawings = {}
+    presets = engine.presets()                       # a mistake in presets.toml stops the start, not the first image
+    store = Store(settings.IMAGES_DIR) if settings.IMAGES_DIR and settings.VAULT_KEY else None
+    templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+    def who(request: Request, unlocked: bool = True) -> str | Response:
+        r = require_session(request, app.state.db)
+        if isinstance(r, Response):
+            return r
+        if not allowed(settings, r[0], r[1]["rights"]):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        if unlocked:
+            app.state.db.require_open(r[0])
+        return r[0]
+
+    @app.get("/images")
+    def images_page(request: Request) -> Response:
+        r = require_session(request, app.state.db)
+        if isinstance(r, Response):
+            return RedirectResponse("/login", status_code=303)
+        if not allowed(settings, r[0], r[1]["rights"]):
+            return RedirectResponse("/", status_code=303)
+        lock_on = app.state.db.lock_info(r[0])["on"]
+        if lock_on and r[0] not in vault.UNLOCKED.get():
+            return RedirectResponse("/unlock", status_code=303)
+        return templates.TemplateResponse(request, "images.html", {"me": {"username": r[0]}, "lock_on": lock_on, "options": engine.options(presets)})
+
+    @app.get("/api/images")
+    def list_(request: Request, before: int = 0) -> Response:
+        u = who(request)
+        if isinstance(u, Response):
+            return u
+        rows = app.state.db.list_images(u, max(0, before), PAGE)
+        return JSONResponse({"images": [public(r) for r in rows], "more": len(rows) == PAGE})
+
+    @app.get("/api/images/now")
+    def now(request: Request) -> Response:
+        u = who(request, unlocked=False)
+        if isinstance(u, Response):
+            return u
+        d = app.state.drawings.get(u)
+        return JSONResponse(d.state if d else {"running": False, "made": [], "error": ""})
+
+    @app.get("/api/images/model")
+    async def model(request: Request) -> Response:
+        u = who(request, unlocked=False)
+        return u if isinstance(u, Response) else JSONResponse(await gateway.model_state(settings, model="image"))
+
+    @app.post("/api/images/model")
+    async def pick(request: Request) -> Response:
+        u = who(request)
+        return u if isinstance(u, Response) else JSONResponse(await gateway.model_state(settings, pick=True, model="image"))
+
+    @app.post("/api/images/stop")
+    async def stop(request: Request) -> Response:
+        u = who(request, unlocked=False)
+        if isinstance(u, Response):
+            return u
+        if is_drawing(app, u):
+            app.state.drawings[u].task.cancel()
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/images")
+    async def make(request: Request) -> Response:
+        """{"sealed": the form as JSON, encrypted to this server's key}. Answers at once; /api/images/now tells how far it is."""
+        u = who(request)
+        if isinstance(u, Response):
+            return u
+        if not app.state.db.lock_info(u)["on"]:
+            return JSONResponse({"error": "Images need the passkey lock. Switch it on in Settings first."}, status_code=409)
+        if is_drawing(app, u):
+            return JSONResponse({"error": "An image is already being made."}, status_code=409)
+        try:
+            form = json.loads(app.state.courier.open_text((await request.json()).get("sealed"), u, LABEL))
+            if not isinstance(form, dict):
+                raise ValueError
+        except (vault.VaultError, ValueError, AttributeError):
+            return JSONResponse({"error": "resend"}, status_code=400)              # the server restarted: its key is another one
+        try:
+            job, remember = engine.job(presets, form)
+        except engine.Wrong as e:
+            return JSONResponse({"error": str(e)}, status_code=422)
+        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height", "count")}, "made_today": app.state.db.images_today(u)}, u)
+        if why:
+            return JSONResponse({"error": why}, status_code=422)
+        d = app.state.drawings[u] = Drawing(job["count"])
+        d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
+        return JSONResponse(d.state, status_code=202)
+
+    def keep(username: str, png: bytes, prompt: str, remember: dict[str, Any]) -> int:
+        """Encrypt and store one picture: first the files, then the row with their key."""
+        name, key = store.save(username, {"image": png, "thumb": thumbnail(png)})
+        try:
+            return app.state.db.add_image(username, name, key, prompt, remember)
+        except BaseException:
+            store.delete(name)
+            raise
+
+    async def run(username: str, d: Drawing, job: dict[str, Any], prompt: str, remember: dict[str, Any]) -> None:
+        st = d.state
+        try:
+            model = await gateway.model_state(settings, pick=True, model="image")
+            if model["state"] not in ("ready", "switching", "waiting"):
+                raise engine.Failed(model.get("detail") or "The image model is not available right now.")
+            async for event in engine.draw(settings.GATEWAY_URL, settings.GATEWAY_KEY, job):
+                if "png" in event:
+                    st["stage"] = "saving"
+                    st["made"].append(await asyncio.to_thread(keep, username, event["png"], prompt, {**remember, "seed": remember["seed"] + event["n"]}))
+                else:
+                    st.update(event)
+        except asyncio.CancelledError:
+            st["error"] = "Stopped."
+        except engine.Failed as e:
+            st["error"] = str(e)
+        except vault.Locked:
+            st["error"] = "The passkey lock changed, so this image could not be kept."
+        except OSError:
+            log.exception("an image could not be stored")
+            st["error"] = "The image could not be stored. The disk may be full."
+        except Exception as e:                                                    # only the kind: a message could hold the text
+            log.error("an image failed: %s", type(e).__name__)
+            st["error"] = "Something went wrong with this image."
+        finally:
+            st["running"] = False
+
+    @app.get("/api/images/{image_id}/{part}")
+    def picture(image_id: int, part: str, request: Request) -> Response:
+        u = who(request)
+        if isinstance(u, Response):
+            return u
+        row = app.state.db.get_image(image_id, u) if part in ("image", "thumb") else None
+        if row is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        try:
+            data = store.open(u, row["file"], row["key"], part)
+        except Damaged:
+            return JSONResponse({"error": "This image can't be opened."}, status_code=404)
+        return Response(data, media_type="image/png" if part == "image" else "image/webp", headers={
+            "Cache-Control": "no-store", "Content-Disposition": f'inline; filename="dewdrop-{image_id}.{"png" if part == "image" else "webp"}"'})
+
+    @app.delete("/api/images/{image_id}")
+    def delete(image_id: int, request: Request) -> Response:
+        u = who(request)
+        if isinstance(u, Response):
+            return u
+        name = app.state.db.delete_image(image_id, u)
+        if name is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        store.delete(name)
+        return JSONResponse({"ok": True})

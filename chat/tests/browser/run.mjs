@@ -10,6 +10,7 @@
 //   Uncensored look: the falling code (matrix.js) starts, stops and stands still with reduced motion
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
+//   images: make, look, use again, the rule, delete, phone width; the text leaves the browser sealed (§22)
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -537,6 +538,41 @@ async function main() {
     const me = await ev(`fetch('/api/me').then(r=>r.json())`);
     if (me.username !== "cedric") throw new Error("signed in as " + JSON.stringify(me));
   });
+  /** Images (SPEC §22), while the lock is on: from the menu to a picture, the rule, use again, delete. */
+  const images = async (click, says, bodies) => {
+    const shot = async (name) => { if (process.env.SHOTS) (await import("node:fs")).writeFileSync(join(process.env.SHOTS, name), Buffer.from((await cmd("Page.captureScreenshot", { format: "png" })).data, "base64")); };
+    if (!(await ev(`!!document.querySelector('#pmenu a[href="/images#load"]')`))) throw new Error("Images is not in the menu");
+    await go("/images#load");
+    await waitFor(() => ev(`!document.getElementById('im-none').hidden`), 5000, "the empty page");
+    const make = (text) => ev(`(document.getElementById('im-prompt').value=${JSON.stringify(text)},document.getElementById('im-form').requestSubmit())`);
+    await ev(`(()=>{const s=document.getElementById('im-style');s.value='dutch-masters';s.dispatchEvent(new Event('change'))})()`);
+    await says("im-style-text", /17th-century/);
+    await ev(`document.getElementById('im-count').value='2'`);
+    await make("kabeljauw on pewter");
+    await says("im-load-text", /Drawing… step \d of 8/);
+    if ((await ev(`document.getElementById('im-make').textContent`)) !== "Stop") throw new Error("no Stop while drawing");
+    await says("im-msg", /images are ready/);
+    await waitFor(() => ev(`[...document.querySelectorAll('#im-grid img')].filter(i=>i.complete&&i.naturalWidth===512).length===2`), 5000, "two thumbnails");
+    await shot("images.png");
+    await ev(`document.querySelector('#im-grid button').click()`);
+    await waitFor(() => ev(`document.getElementById('im-big').naturalWidth===640`), 5000, "the large picture");
+    await says("im-facts", /Z-Image Turbo · Dutch master, painting · 1024 × 1024 · 8 steps/);
+    await shot("image.png");
+    await click("im-again");
+    if ((await ev(`document.getElementById('im-prompt').value`)) !== "kabeljauw on pewter" || !(await ev(`document.getElementById('im-seed').value`))) throw new Error("the settings were not filled in");
+    await make("nude child");
+    await says("im-msg", /under 18/);
+    await ev(`(window.confirm=()=>true,document.querySelector('#im-grid button').click())`);
+    await click("im-delete");
+    await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===1`), 5000, "one picture left");
+    if (bodies.join("").includes("kabeljauw") || !bodies.join("").includes("sealed")) throw new Error("the text was sent readable, or nothing was watched");
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    if (await ev(`document.documentElement.scrollWidth>innerWidth`)) throw new Error("the page is wider than a phone");
+    await shot("images-phone.png");
+    await cmd("Emulation.clearDeviceMetricsOverride");
+  };
+
   await check("passkey lock: on with a code typed back, locked without the passkey, open with it or the code, off again", async () => {
     const api = (path, o = "") => ev(`fetch('${path}',{headers:{'X-Coder':'1','Content-Type':'application/json'}${o}}).then(async r=>[r.status,await r.text()])`);
     const click = (i) => ev(`document.getElementById('${i}').click()`);
@@ -592,6 +628,7 @@ async function main() {
     await click("passkey-signin");
     await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the passkey");
     await sendText("html please"); await idle();                                 // writing works too
+    await images(click, says, bodies);
     await go("/account");
     await waitFor(() => ev(`!document.getElementById('lock-is-on').hidden`), 5000, "the card says it is on");
     await click("lock-off");

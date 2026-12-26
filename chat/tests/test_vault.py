@@ -30,6 +30,7 @@ def fill(d: DB, user: str) -> dict:
     src = d.add_source(user, "general", "doc", f"{SECRET} doc", domain=f"{SECRET}.nl", note=SECRET, filters={"x": SECRET}, content=SECRET)["id"]
     d.add_browser_site(user, "home", f"{SECRET}.example")
     d.set_browser_state(user, "home", {"cookies": [{"name": "x", "value": SECRET}]})
+    d.add_image(user, "0" * 32, SECRET.encode(), f"{SECRET} bread", {"style": SECRET})
     return {"chat": chat, "q": q, "a": a, "file": f, "folder": folder, "src": src}
 
 
@@ -39,7 +40,7 @@ def view(d: DB, user: str, i: dict) -> list:
             d.get_message(i["a"], user), d.get_file(i["file"], user), d.get_file(i["file"]), d.get_file_content(i["file"]),
             d.get_file_text(i["file"]), d.list_folders(user), d.get_folder(i["folder"], user), d.get_profile_settings(user, "uncensored"),
             d.list_sources(user, "general"), d.get_source(i["src"], user),
-            d.browser_sites(user, "home"), d.browser_state(user, "home")]
+            d.browser_sites(user, "home"), d.browser_state(user, "home"), d.list_images(user)]
 
 
 def on_disk(tmp_path) -> bytes:
@@ -185,7 +186,8 @@ def test_all_text_columns_are_covered(tmp_path):
     readable = {"chats": {"username", "profile", "created", "updated"}, "messages": {"role", "created"},
                 "files": {"username", "created", "kind"}, "folders": {"username", "created"},
                 "profile_settings": {"username", "profile"}, "sources": {"username", "profile", "kind", "created"},
-                "browser_sites": {"username", "way", "created"}, "browser_logins": {"username", "way", "created"}}
+                "browser_sites": {"username", "way", "created"}, "browser_logins": {"username", "way", "created"},
+                "images": {"username", "file", "created"}}
     conn = make(tmp_path)._connect()
     for table, _, cols in SEALED:
         text = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})") if r["type"] in ("TEXT", "BLOB")}

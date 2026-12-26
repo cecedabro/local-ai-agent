@@ -38,6 +38,9 @@
     {% if 'uncensored' in me.rights %}
     <button class="opt" data-profile="uncensored"><b>Uncensored</b><small>A model that refuses less. Takes a moment to load.</small></button>
     {% endif %}
+    {% if images %}
+    <a class="opt" href="/images#load"><b>Images</b><small>Make pictures. Takes a moment to load.</small></a>
+    {% endif %}
     <a class="opt settings" href="/profiles"><b>Profile settings…</b><small>Instructions, sources, documents.</small></a>
   </div>
   <div class="thread" id="thread"><div class="col" id="messages"></div></div>

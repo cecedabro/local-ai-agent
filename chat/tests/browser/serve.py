@@ -11,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))      # chat/
 sys.path.insert(0, str(HERE.parent))             # chat/tests (fake_gateway)
+sys.path.insert(0, str(HERE.parents[2] / "imagegen"))   # the rules and presets for images (studio)
 sys.path.insert(0, str(HERE.parents[2] / "tools"))      # the shared tools (webtools)
 
 import uvicorn  # noqa: E402
@@ -18,7 +19,7 @@ import uvicorn  # noqa: E402
 from coder.app import create_app  # noqa: E402
 from coder.db import DB  # noqa: E402
 from fake_browser import KEY as BROWSER_KEY, FakeBrowser  # noqa: E402
-from fake_gateway import FakeGateway  # noqa: E402
+from fake_images import Engine  # noqa: E402
 
 ANSWER = ("Go a bit lower than for search: around **150–200 ms**.\n\n```javascript\nconst onInput = debounce(e => "
           "suggest(e.target.value), 180);\n```\n\n- Cancel the previous request.\n- Cache recent prefixes.\n\n"
@@ -64,7 +65,8 @@ class Script(dict):
 
 def main() -> None:
     port, data = int(sys.argv[1]), sys.argv[2]
-    gw = FakeGateway()
+    gw = Engine()
+    gw.pause = 0.15                               # a picture takes about a second
     gw.script = Script(gw)
     handler = gw.server.RequestHandlerClass
     post = handler.do_POST
@@ -99,14 +101,14 @@ def main() -> None:
     db = DB(data, key)
     db.init_schema()
     db.seed_admin("cedric", "browser-test-password")
-    db.set_user_rights("cedric", sorted({*db.get_user("cedric")["rights"], "browser"}))     # SPEC §21: given by name
+    db.set_user_rights("cedric", sorted({*db.get_user("cedric")["rights"], "browser", "images"}))     # SPEC §21: given by name
     db.close()
     app = create_app({"DATA_DIR": data, "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url,
                       "ADMIN_USER": "cedric", "ADMIN_PASSWORD": "browser-test-password", "SECURE_COOKIES": "0",
                       "RP_ID": "localhost", "ORIGIN": f"http://localhost:{port}", "SEARXNG_URL": gw.url,
                       "DEVICE_GATE": "0", "WEB_ADMIN": "1", "BROWSER_URL": os.environ.get("BROWSER_URL") or FakeBrowser().url, "BROWSER_VPN_URL": "",
                       "BROWSER_KEY": os.environ.get("BROWSER_KEY") or BROWSER_KEY,
-                      "VAULT_KEY": key})      # the gate has its own tests (test_gate.py)
+                      "VAULT_KEY": key, "IMAGES_DIR": os.path.join(data, "pictures")})      # the gate has its own tests (test_gate.py)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

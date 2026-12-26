@@ -5,7 +5,7 @@ PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
 
 # The homelab assistant and the shared tools have their own: assistant/Makefile and tools/Makefile. Changes there do not touch Dewdrop.
-.PHONY: lint test check status-test chat-test chat-browser-test
+.PHONY: lint test check status-test chat-test image-test chat-browser-test
 lint:
 	shellcheck $(SH_FILES)
 	python3 -m py_compile $(PY_FILES)
@@ -40,7 +40,11 @@ $(CHAT_VENV)/.stamp: chat/requirements.txt
 	touch $@
 
 chat-test: $(CHAT_VENV)/.stamp
-	cd chat && PYTHONPATH=.:../tools .venv/bin/python -m pytest -q -p no:cacheprovider tests $(if $(K),-k "$(K)")
+	cd chat && PYTHONPATH=.:../tools:../imagegen .venv/bin/python -m pytest -q -p no:cacheprovider tests $(if $(K),-k "$(K)")
+
+# The rules on images, the presets and the encrypted files (imagegen/studio).
+image-test: $(CHAT_VENV)/.stamp
+	$(CHAT_VENV)/bin/python -m unittest discover -q -s imagegen/tests
 
 # Dewdrop in a real headless Chromium: sign in, send a message, add and use a passkey (chat/tests/browser/).
 chat-browser-test: $(CHAT_VENV)/.stamp

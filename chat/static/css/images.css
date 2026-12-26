@@ -1,0 +1,48 @@
+/* The Images page (chat/SPEC.md §22). Colours from tokens.css. Human-owned. */
+.im{display:grid;grid-template-columns:minmax(0,350px) minmax(0,1fr);align-items:start;gap:16px;padding:16px;max-width:1280px;margin:0 auto}
+.im>#im-nolock{grid-column:1/-1;max-width:620px}
+.im-form{display:grid;gap:8px;position:sticky;top:12px}
+.im-form>label,.im-more>label,.im-sizes legend{font-weight:600;margin-top:6px;padding:0}
+.im-form p{margin:0}
+.im-form :is(textarea,select,input[type=number]){width:100%;min-width:0;font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--stroke);
+  border-radius:12px;padding:9px 11px}
+.im-form textarea{resize:vertical;min-height:110px}
+.im-form select{appearance:none;padding-right:36px;background:no-repeat right 12px center/14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8a99' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E") var(--field)}
+.im-form select option{color:var(--ink);background:var(--menu)}
+.im-form :is(textarea,select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.im-form small{font-weight:400}
+.im-sizes{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.im-sizes legend{margin-bottom:6px}
+.im-sizes label{display:grid;justify-items:center;gap:3px;padding:8px 2px;font-size:11.5px;border:1px solid var(--stroke);border-radius:12px;background:var(--chip);cursor:pointer}
+.im-sizes input{position:absolute;opacity:0;pointer-events:none}
+.im-sizes svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6}
+.im-sizes label:has(:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);color:var(--link)}
+.im-sizes label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.im-form summary{cursor:pointer;padding:6px 0}
+.im-more{display:grid;gap:6px}
+#im-make{padding:12px;font-size:16px;margin-top:4px}
+#im-msg.bad{color:var(--bad)}
+.im-form .model-load{margin:0;width:auto}
+.im-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.im-grid button{padding:0;aspect-ratio:1;overflow:hidden;border-radius:16px;border:1px solid var(--stroke);background:var(--glass);cursor:zoom-in}
+.im-grid img{display:block;width:100%;height:100%;object-fit:cover}
+.im-grid button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#im-older{margin:14px auto;display:block}
+.im-view{border:0;padding:0;margin:auto;max-width:min(1500px,96vw);max-height:96dvh;border-radius:20px;color:var(--ink);background:var(--menu);overflow:auto}
+.im-view[open]{display:grid;grid-template-columns:minmax(0,auto) minmax(240px,320px)}
+.im-view::backdrop{background:rgba(0,0,0,.72)}
+.im-view img{display:block;max-width:100%;max-height:96dvh;object-fit:contain;background:#000}
+.im-info{padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.im-info p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.im-does{display:grid;gap:8px;margin-top:auto}
+.im-does>*{display:grid;place-items:center;min-height:40px;box-sizing:border-box}
+.im-does .btn{border-radius:999px;font-weight:600;text-decoration:none;color:var(--ink);background:var(--btn);border:1px solid var(--stroke);box-shadow:0 2px 8px rgba(30,90,140,.12)}
+@media (max-width:860px){
+  .im{grid-template-columns:minmax(0,1fr);padding:12px}
+  .im-form{position:static}
+  .im-grid{grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:6px}
+  .im-grid button{border-radius:10px}
+  .im-view[open]{grid-template-columns:minmax(0,1fr)}
+  .im-view img{max-height:66dvh;margin:auto}
+  .im-does{grid-template-columns:1fr 1fr}
+}

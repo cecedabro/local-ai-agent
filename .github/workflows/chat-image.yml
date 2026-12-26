@@ -3,9 +3,9 @@ on:
   push:
     branches: [main]
     # Not the Makefile: a push here releases Dewdrop, so only what ends up in its image counts.
-    paths: [chat/**, tools/webtools/**, .github/workflows/chat-image.yml]
+    paths: [chat/**, tools/webtools/**, imagegen/studio/**, .github/workflows/chat-image.yml]
   pull_request:
-    paths: [chat/**, tools/webtools/**, Makefile, .github/workflows/chat-image.yml]
+    paths: [chat/**, tools/webtools/**, imagegen/**, Makefile, .github/workflows/chat-image.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,7 @@ jobs:
       # Until the agent has written chat/coder/app.py there is nothing to test or build.
       - run: |
           if [ ! -f chat/coder/app.py ]; then echo "chat/coder not written yet; skipping"; exit 0; fi
+          make image-test
           make chat-test
           CHROME_BIN="$(command -v google-chrome || command -v chromium)" make chat-browser-test
   # Every chat change on main that passes the tests is a release: image tags X.Y.Z (patch

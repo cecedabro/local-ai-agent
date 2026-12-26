@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 
 import hashlib
 
-from . import answer, browse, context, files, gateway, passkeys, profiles
+from . import answer, browse, context, files, gateway, images, passkeys, profiles
 from . import gate as gatemod
 from . import lock
 from .config import Settings
@@ -137,6 +137,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
 
     lock.install(app, _require_session)              # the passkey lock (chat/ENCRYPTION.md)
     browse.install(app, _require_session)            # the browser (SPEC §21)
+    images.install(app, _require_session)            # images (SPEC §22)
 
     @app.middleware("http")
     async def csrf_middleware(request: Request, call_next):
@@ -247,7 +248,8 @@ def create_app(settings: dict | None = None) -> FastAPI:
             return RedirectResponse("/unlock", status_code=303)
         me = {"username": username, "rights": sorted(user.get("rights", []))}
         return templates.TemplateResponse(request, "chat.html", {"me": me, "settings": app.state.settings,
-                                                               "browser": [p for p in browse.WAYS if browse.allowed(app.state.settings, me["rights"], p)]})
+                                                               "browser": [p for p in browse.WAYS if browse.allowed(app.state.settings, me["rights"], p)],
+                                                               "images": images.allowed(app.state.settings, username, me["rights"])})
 
     @app.get("/login", response_class=HTMLResponse)
     async def login_page(request: Request):
@@ -1024,7 +1026,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         rights = body.get("rights", [])
         if not isinstance(rights, list) or len(rights) == 0:
             return JSONResponse({"error": "rights must be a non-empty list"}, status_code=400)
-        valid_rights = {"chat", "evidence", "uncensored", "browser", "admin"}
+        valid_rights = {"chat", "evidence", "uncensored", "browser", "images", "admin"}
         for r in rights:
             if r not in valid_rights:
                 return JSONResponse({"error": f"invalid right: {r}"}, status_code=400)
@@ -1135,6 +1137,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         username, _ = result
         if target_username == username:
             return JSONResponse({"error": "cannot delete yourself"}, status_code=400)
+        images.forget(app.state.settings, app.state.db, target_username)
         app.state.db.delete_user(target_username)
         return Response(status_code=204)
 

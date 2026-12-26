@@ -1,5 +1,6 @@
 """Checks the rule that keeps the parts of this repo apart: Dewdrop (chat/) and the homelab assistant (assistant/) never import
-each other's code, Dewdrop's browser (browser/) is only reached over HTTP, and the shared tools (tools/) import none of them. Run: python tools/check_boundaries.py
+each other's code, Dewdrop's browser (browser/) is only reached over HTTP, and the shared tools (tools/) and
+the image rules and storage (imagegen/) import none of them. Run: python tools/check_boundaries.py
 """
 from __future__ import annotations
 
@@ -10,10 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEWDROP = {"coder"}
 BROWSER = {"browserd"}
+STUDIO = {"studio"}
 ASSISTANT = {"agent", "hands", "helper", "reader", "terminal"}
 # folder -> the packages that its code may not import
-FORBIDDEN = {"chat": ASSISTANT | BROWSER, "assistant": DEWDROP | BROWSER, "tools": DEWDROP | ASSISTANT | BROWSER,
-             "browser": DEWDROP | ASSISTANT}
+FORBIDDEN = {"chat": ASSISTANT | BROWSER, "assistant": DEWDROP | BROWSER | STUDIO, "tools": DEWDROP | ASSISTANT | BROWSER | STUDIO,
+             "browser": DEWDROP | ASSISTANT | STUDIO, "imagegen": DEWDROP | ASSISTANT | BROWSER}
 NOT_OURS = {".venv", "node_modules", "__pycache__"}
 
 

@@ -5,6 +5,7 @@ Times are ISO-8601 UTC strings.
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 
@@ -190,6 +191,16 @@ CREATE TABLE IF NOT EXISTS browser_logins (
     state    TEXT NOT NULL,
     created  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS images (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    file     TEXT NOT NULL,
+    prompt   TEXT NOT NULL,
+    settings TEXT NOT NULL,
+    key      TEXT NOT NULL,
+    created  TEXT NOT NULL
+);
 """
 
 # What people write, per table: (table, id column, encrypted columns). Everything else stays readable (ENCRYPTION.md).
@@ -202,6 +213,7 @@ SEALED = (
     ("sources", "id", ("title", "domain", "note", "filters", "content")),
     ("browser_sites", "id", ("site",)),
     ("browser_logins", "id", ("state",)),
+    ("images", "id", ("prompt", "settings", "key")),       # the pictures are files, each with its own key (imagegen/studio/store.py)
 )
 
 
@@ -418,7 +430,7 @@ class DB:
 
     @staticmethod
     def _scope(table: str, row: Any, chat_id: Any = None) -> str:
-        return {"chats": f"chat:{row}", "messages": f"chat:{chat_id}", "files": f"file:{row}"}.get(table, "account")
+        return {"chats": f"chat:{row}", "messages": f"chat:{chat_id}", "files": f"file:{row}", "images": f"image:{row}"}.get(table, "account")
 
     def _seal(self, conn: sqlite3.Connection, username: str, table: str, row: Any, values: dict[str, Any],
               chat_id: Any = None) -> dict[str, Any]:
@@ -957,6 +969,7 @@ class DB:
             conn.execute("DELETE FROM locks WHERE username = ?", (username,))
             conn.execute("DELETE FROM browser_sites WHERE username = ?", (username,))
             conn.execute("DELETE FROM browser_logins WHERE username = ?", (username,))
+            conn.execute("DELETE FROM images WHERE username = ?", (username,))
             conn.execute("DELETE FROM account_keys WHERE username = ?", (username,))
             conn.execute("DELETE FROM users WHERE username = ?", (username,))
             conn.commit()
@@ -1257,6 +1270,55 @@ class DB:
             if state is not None:
                 self._add_browser_row(username, way, "browser_logins", {"state": json.dumps(state)})
             conn.commit()
+
+    # ── images (SPEC §22): the text, the settings and the key of each picture; the pictures are files
+
+    def add_image(self, username: str, file: str, key: bytes, prompt: str, settings: dict[str, Any]) -> int:
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute("INSERT INTO images (username, file, prompt, settings, key, created) VALUES (?, ?, '', '', '', ?)",
+                               (username, file, _now_iso()))
+            self._store(conn, username, "images", cur.lastrowid,
+                        {"prompt": prompt, "settings": json.dumps(settings), "key": base64.b64encode(key).decode()})
+            conn.commit()
+            return int(cur.lastrowid)
+
+    def _image(self, conn: sqlite3.Connection, username: str, row: Any, key: bytes | None = None) -> dict[str, Any]:
+        d = self._open(conn, username, "images", row, key=key)
+        return {**d, "settings": json.loads(d["settings"]), "key": base64.b64decode(d["key"])}
+
+    def get_image(self, image_id: int, username: str) -> dict[str, Any] | None:
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute("SELECT * FROM images WHERE id = ? AND username = ?", (image_id, username)).fetchone()
+            return self._image(conn, username, row) if row else None
+
+    def list_images(self, username: str, before: int = 0, limit: int = 60) -> list[dict[str, Any]]:
+        """Newest first; before: only older than this id."""
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute("SELECT * FROM images WHERE username = ? AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?",
+                                (username, before, before, limit)).fetchall()
+            key = self._key(conn, username) if rows and self._vault is not None else None
+            return [self._image(conn, username, r, key) for r in rows]
+
+    def delete_image(self, image_id: int, username: str) -> str | None:
+        """The name of its file, which the caller deletes. Works on a locked account too: nothing is read."""
+        with self._lock:
+            conn = self._connect()
+            row = conn.execute("SELECT file FROM images WHERE id = ? AND username = ?", (image_id, username)).fetchone()
+            conn.execute("DELETE FROM images WHERE id = ? AND username = ?", (image_id, username))
+            conn.commit()
+            return row["file"] if row else None
+
+    def image_files(self, username: str) -> list[str]:
+        with self._lock:
+            return [r["file"] for r in self._connect().execute("SELECT file FROM images WHERE username = ?", (username,))]
+
+    def images_today(self, username: str) -> int:
+        with self._lock:
+            return self._connect().execute("SELECT COUNT(*) FROM images WHERE username = ? AND substr(created, 1, 10) = ?",
+                                           (username, _now_iso()[:10])).fetchone()[0]
 
     def add_source(self, username: str, profile: str, kind: str, title: str,
                    domain: str = "", note: str = "", filters: Any = None, content: str = "") -> dict[str, Any]:
