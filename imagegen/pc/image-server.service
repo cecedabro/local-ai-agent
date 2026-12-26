@@ -26,6 +26,8 @@ TimeoutStartSec=180
 # Prompts are private: no crash dumps on disk, and nothing of this process in the swap file.
 LimitCORE=0
 MemorySwapMax=0
+# A video needs nearly all memory of WSL. If it ever is too much, this one stops, not something else.
+OOMScoreAdjust=500
 # It reads models and answers the front door. It can't reach the network, write anywhere but its own /run folder, or get more rights.
 IPAddressDeny=any
 IPAddressAllow=localhost

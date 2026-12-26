@@ -74,6 +74,30 @@ diffusion_model = "diffusion_models/z_image_int8_convrot.safetensors"
 llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
 vae = "vae/flux1-ae.safetensors"
 
+# ---------------------------------------------------------------- videos. kind = "video"; its own sizes, seconds and frames per second.
+# step: the engine makes a multiple of so many frames, and one. loras with high = true belong to the first of Wan's two models.
+
+[models.wan22]
+label = "Wan 2.2"
+about = "Video without sound. 5 seconds take about 4 minutes. Free to use for anything (Apache 2.0)."
+kind = "video"
+recipe = "wan22-t2v"
+steps = 2                      # per round: Wan draws with two models, one after the other
+rounds = 2
+shift = 5.0
+cfg = 1.0
+fps = 16
+step = 4
+seconds = [3, 5]
+loras = [{ file = "wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", strength = 1.0 },
+         { file = "wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", strength = 1.0, high = true }]
+sizes = { "Wide" = [832, 480], "Tall" = [480, 832], "Square" = [640, 640] }
+[models.wan22.files]
+diffusion_model = "diffusion_models/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf"
+high_noise_diffusion_model = "diffusion_models/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"
+t5xxl = "text_encoders/umt5_xxl_int8_convrot.safetensors"
+vae = "vae/wan_2.1_vae.safetensors"
+
 # Don't name a camera or a lens in a style: the model then draws one on the table (tried 2026-12-26).
 # ---------------------------------------------------------------- styles. {prompt} is what you typed; the rest is added around it.
 # Optional: loras = [{ file = "name.safetensors", strength = 0.8 }]   (files in loras/ on the PC, made for `model`)

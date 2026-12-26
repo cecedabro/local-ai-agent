@@ -15,6 +15,15 @@ test("every stage of a job has words, and the bar never goes back", () => {
   }
   assert.deepEqual(progress({ stage: "sampling", at: 3, of: 8 }).text, "Drawing: step 3 of 8");
 });
+test("a video that is drawn in two rounds has one bar", () => {
+  const at = (pass, n) => progress({ stage: "sampling", at: n, of: 4, pass, passes: 2 }, { ...ready, video: true });
+  assert.match(at(1, 4).text, /^Drawing: step 4 of 8\. A video takes minutes/);
+  assert.match(at(2, 1).text, /^Drawing: step 5 of 8/);
+  assert.ok(at(1, 4).pct < at(2, 1).pct && at(2, 4).pct === 88);
+});
+test("a video sends its length, not how many", () => {
+  assert.deepEqual(form({ prompt: "x", style: "s", model: "wan22", size: "Wide", count: "2", seconds: "5", steps: "", cfg: "", seed: "" }), { prompt: "x", style: "s", model: "wan22", size: "Wide", seconds: 5 });
+});
 test("before the engine starts it says what the PC does", () => {
   assert.match(progress({ stage: "waiting" }, { model: "image", state: "switching", stage: "stopping" }).text, /Stopping the other model/);
   assert.match(progress({ stage: "waiting" }, { model: "coder", state: "waiting" }).text, /current answer/);

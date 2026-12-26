@@ -1,6 +1,6 @@
-# Image generation
+# Image and video generation
 
-Making pictures at home: our own page in Dewdrop, our own switch, our own encrypted storage, and one open-source engine on the
+Making pictures and short videos at home: our own page in Dewdrop, our own switch, our own encrypted storage, and one open-source engine on the
 PC that does the drawing. No ComfyUI, no downloaded chat interface.
 
 **Status (2026-12-26): built, and tested on the real GPU.** Only Cédric can use it, until finished images are checked automatically.
@@ -26,6 +26,8 @@ PC that does the drawing. No ComfyUI, no downloaded chat interface.
 
 Another model than last time loads first: 5 to 10 s more.
 
+**Videos** ([VIDEO.md](VIDEO.md)): Wan 2.2, 5 seconds of 832 × 480 without sound, in about 4 minutes. Same page, same rules, same storage.
+
 **A new model:** a line in [`pc/models.txt`](pc/models.txt), `pc/fetch-models.sh` on the PC (it also tells the running engine to look again), a few lines
 in `studio/presets.toml`, `make image-test`. The fixed rule in `rules.py` is asked before every job, whichever model is chosen.
 
@@ -34,6 +36,7 @@ Still to do: the automatic check of finished images. See PLAN.md §6.
 | Read this | To learn |
 |---|---|
 | [PLAN.md](PLAN.md) | what we build, how it fits, how images are encrypted, where restrictions live, the steps, the decisions |
+| [VIDEO.md](VIDEO.md) | videos: licences, models, what was measured, what is still to do |
 | [FINDINGS.md](FINDINGS.md) | the hardware, the models compared, licences, speeds, and where each fact comes from |
 
 ## In short

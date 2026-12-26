@@ -122,7 +122,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
     # ------------------------------------------------------------------ #
     #  Security middleware (CSRF + headers)                               #
     # ------------------------------------------------------------------ #
-    CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    CSP = "default-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):

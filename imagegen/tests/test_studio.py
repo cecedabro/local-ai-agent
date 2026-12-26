@@ -46,14 +46,30 @@ class Job(unittest.TestCase):
                 engine.job(P, form, photo)
         self.assertEqual([m["id"] for m in engine.options(P)["models"] if m["edit"]], ["flux2-klein", "flux3-klein"])
 
+    def test_a_video(self) -> None:
+        wan, keep = engine.job(P, {"prompt": "waves", "model": "wan22", "seconds": 3, "seed": 5})
+        self.assertEqual((wan["frames"], wan["fps"], wan["width"], wan["height"], "count" in wan), (49, 16, 832, 480, False))
+        self.assertEqual([x.get("high", False) for x in wan["loras"]], [False, True])
+        self.assertEqual((keep["video"], keep["seconds"], keep["seed"]), (True, 3, 5))
+        self.assertEqual((wan["steps"], wan["high_steps"]), (2, 2))
+        fixed = {**P, "models": {**P["models"], "x": {**P["models"]["wan22"], "sigmas": [1.0, 0.5, 0.0]}}}      # noise levels that belong to a number of steps
+        self.assertEqual(engine.job(fixed, {"prompt": "waves", "model": "x"})[0]["sigmas"], [1.0, 0.5, 0.0])
+        self.assertNotIn("sigmas", engine.job(fixed, {"prompt": "waves", "model": "x", "steps": 12})[0])
+        for form in ({"seconds": 60}, {"seconds": "3"}, {"seconds": True}, {"size": "Large"}):
+            with self.assertRaises(engine.Wrong):
+                engine.job(P, {"prompt": "x", "model": "wan22", **form})
+        self.assertNotIn("video", engine.job(P, {"prompt": "x", "seconds": 5})[1])
+
     def test_every_preset_fits_what_the_gateway_takes(self) -> None:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "status"))
         import app as status
         files = (Path(__file__).resolve().parents[1] / "pc" / "models.txt").read_text()
         for style, s in P["styles"].items():
             for model in [s["model"]] if s.get("model") else P["models"]:
-                for size in P["sizes"]:
-                    job = status.image_job(engine.job(P, {"prompt": "bread", "style": style, "model": model, "size": size})[0])
+                video = P["models"][model].get("kind") == "video"
+                for size in P["models"][model].get("sizes", P["sizes"]):
+                    job = status.image_job(engine.job(P, {"prompt": "bread", "style": style, "model": model, "size": size})[0], video=video)
+                    self.assertEqual("video_frames" in job, video)
                     for f in job["model"]["models"].values():
                         self.assertIn(f" {f} ", files)
                     for lora in job["lora"]:
@@ -70,9 +86,13 @@ class Draw(unittest.TestCase):
     def lines(*events: dict) -> bytes:
         return b"".join(f"data: {json.dumps(e)}\n\n".encode() for e in events)
 
+    def test_a_video(self) -> None:
+        got = self.go(self.lines({"stage": "sampling", "at": 1, "of": 4}, {"image": 0, "of": 1, "mp4": base64.b64encode(b"film").decode()}, {"done": True}))
+        self.assertEqual(got[-1], {"mp4": b"film", "n": 0})
+
     def test_progress_and_pictures(self) -> None:
         got = self.go(self.lines({"stage": "sampling", "pass": 1, "at": 3, "of": 8}, {"image": 0, "of": 1, "png": base64.b64encode(PNG).decode()}, {"done": True}))
-        self.assertEqual(got, [{"stage": "sampling", "at": 3, "of": 8}, {"png": PNG, "n": 0}])
+        self.assertEqual(got, [{"stage": "sampling", "at": 3, "of": 8, "pass": 1}, {"png": PNG, "n": 0}])
 
     def test_reasons(self) -> None:
         for body, code, text in ((b'{"error": {"message": "An agent job is using the model."}}', 503, "An agent job"), (b"<html>", 502, "can't be reached"),

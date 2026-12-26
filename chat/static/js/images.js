@@ -6,11 +6,11 @@ import { IMAGES, label, percent, pickModel, watchModel } from "./model.js";
 const $ = (id) => document.getElementById(id);
 const JSON_HEAD = { "Content-Type": "application/json", "X-Coder": "1" };
 const DRAFT = "dewdrop-image-draft";            // sessionStorage: gone when the tab closes
-const CHOICE = "dewdrop-image-form", CHOSEN = ["im-style", "im-model", "im-size", "im-count"];      // localStorage: the last style, model, shape and number
+const CHOICE = "dewdrop-image-form", CHOSEN = ["im-style", "im-model", "im-size", "im-count", "im-seconds"];      // localStorage: the last choices
 
 /** The form as the server wants it: only what is filled in. */
 export function form(v) {
-  const out = { prompt: v.prompt.trim(), style: v.style, model: v.model, size: v.size, count: Number(v.count) };
+  const out = { prompt: v.prompt.trim(), style: v.style, model: v.model, size: v.size, ...(v.seconds ? { seconds: Number(v.seconds) } : { count: Number(v.count) }) };
   for (const k of ["steps", "cfg", "seed"]) if (String(v[k]).trim() !== "") out[k] = Number(v[k]);
   if (v.photo) out.photo = v.photo;
   return out;
@@ -38,7 +38,7 @@ async function shrink(from) {                     // a File, or the address of a
 
 const STAGES = {
   loading: [1, "Loading the image model into the graphics card…", 8], preparing: [2, "Reading your text…", 12], sampling: [2, "Drawing…", 15],
-  vae_decode: [2, "Turning it into a picture…", 90], encoding: [2, "Finishing the picture…", 94], saving: [3, "Encrypting and saving…", 97],
+  vae_decode: [2, "Turning it into pictures…", 90], encoding: [2, "Finishing…", 94], saving: [3, "Encrypting and saving…", 97],
 };
 /** What happens now: which of the four steps (sent, model, drawing, saved), the words, and how far in all (null: nobody knows). `model` is the
  * last answer about the model on the PC. */
@@ -49,8 +49,10 @@ export function progress(st, model) {
   }
   let [step, text, pct] = STAGES[st.stage];
   if (st.stage === "sampling" && st.of > 0) {
-    text = `Drawing: step ${Math.min(st.at, st.of)} of ${st.of}`;
-    pct = 15 + 73 * Math.min(1, st.at / st.of);
+    const passes = st.passes || 1, before = passes > 1 ? Math.min(st.pass || 1, passes) - 1 : 0;      // Wan draws in two rounds, with two models
+    text = `Drawing: step ${before * st.of + Math.min(st.at, st.of)} of ${passes * st.of}`;
+    pct = 15 + 73 * (before + Math.min(1, st.at / st.of)) / passes;
+    if (model?.video) text += ". A video takes minutes; you can close the page";
   }
   return { step, text, pct };
 }
@@ -64,7 +66,7 @@ export function pill(m) {
 /** One line about an image. */
 export function facts(image, options) {
   const s = image.settings, name = (list, id) => list.find((x) => x.id === id)?.label || id;
-  return `${name(options.models, s.model)} · ${name(options.styles, s.style)} · ${s.edited ? "edited photo · " : ""}${s.width} × ${s.height} · ${s.steps} steps · cfg ${s.cfg} · seed ${s.seed}`;
+  return `${name(options.models, s.model)} · ${name(options.styles, s.style)} · ${s.edited ? "edited photo · " : ""}${s.video ? `${s.seconds} seconds · ` : ""}${s.width} × ${s.height} · ${s.steps} steps · cfg ${s.cfg} · seed ${s.seed}`;
 }
 
 async function api(path, opts = {}) {
@@ -115,18 +117,29 @@ function make() {
   const gone = new Set();                                               // deleted here: a list that was on its way can't bring them back
   let shown = [], loaded = false, open = null;
   let photo = "", before = null;                                        // the photo to edit (a data address), and the style and model of before it
+  let filming = false;                                                  // the job is a video
   let timer = 0, tick = 0, round = 0, running = false, had = 0, count = 1, far = 0, began = 0, sending = false;
   const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
   const visible = () => document.body.dataset.view === "images";
   const say = (text, bad = false) => { $("im-msg").textContent = text || ""; $("im-msg").classList.toggle("bad", bad); };
 
   // ---------------------------------------------------------------- the form
-  /** Steps and cfg go to what the model needs, the style shows the text it adds. */
+  /** Other choices in a menu; what was chosen stays, when it is there. */
+  const fill = (id, list) => {
+    const was = $(id).value;
+    $(id).replaceChildren(...list.map(([value, text, title = ""]) => Object.assign(new Option(text, value), { title })));
+    if (list.some(([v]) => v === was)) $(id).value = was;
+  };
+  /** Steps and cfg go to what the model needs, a video model has its own shapes and lengths, the style shows the text it adds. */
   const modelChosen = () => {
     const m = options.models.find((x) => x.id === $("im-model").value);
     $("im-model-about").textContent = $("im-model").title = `${m.label}: ${m.about}`;
     $("im-steps").value = m.steps;
     $("im-cfg").value = m.cfg;
+    fill("im-size", (m.video ? m.sizes : options.sizes).map((s) => [s.id, s.id, `${s.width} × ${s.height}`]));
+    if (m.video) fill("im-seconds", m.seconds.map((s) => [String(s), `${s} s`]));
+    $("im-seconds").hidden = !m.video;
+    $("im-count").hidden = m.video;
   };
   const styleChosen = () => {
     const s = options.styles.find((x) => x.id === $("im-style").value), added = s.text.replace("{prompt}", "").replace(/^[.,\s]+/, "").trim();
@@ -158,7 +171,12 @@ function make() {
 
   const has = (id, v) => [...$(id).options].some((o) => o.value === v);
   const remember = () => { if (photo) return; try { localStorage.setItem(CHOICE, JSON.stringify(CHOSEN.map((id) => $(id).value))); } catch { /* private mode */ } };
-  const recall = () => { try { (JSON.parse(localStorage.getItem(CHOICE)) || []).forEach((v, i) => { if (has(CHOSEN[i], v)) $(CHOSEN[i]).value = v; }); } catch { /* private mode */ } };
+  const recall = () => {
+    try {
+      const was = JSON.parse(localStorage.getItem(CHOICE)) || [];
+      for (let twice = 0; twice < 2; twice++) { was.forEach((v, i) => { if (has(CHOSEN[i], v)) $(CHOSEN[i]).value = v; }); modelChosen(); }      // the model decides which shapes there are
+    } catch { /* private mode */ }
+  };
 
   // ---------------------------------------------------------------- the pictures
   /** A picture as an address for <img>. It comes with fetch, so through the sealed channel (tunnel.js); an <img> by itself would ask outside it. */
@@ -166,7 +184,7 @@ function make() {
     const r = await fetch(`/api/images/${id}/${part}`, { headers: { "X-Coder": "1" } });
     if (r.status === 423) { location.replace("/unlock"); throw new Error("locked"); }
     if (!r.ok) throw new Error("This image can't be opened.");
-    return URL.createObjectURL(await r.blob());
+    return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: { image: "image/png", video: "video/mp4", thumb: "image/webp" }[part] }));
   };
   const near = new IntersectionObserver((seen) => seen.filter((x) => x.isIntersecting).forEach(({ target: img }) => {
     near.unobserve(img);
@@ -180,6 +198,7 @@ function make() {
     img.addEventListener("load", () => b.classList.add("in"));
     img.dataset.id = image.id;
     b.append(img);
+    if (image.settings.video) { b.dataset.video = `▶ ${image.settings.seconds} s`; b.setAttribute("aria-label", `Video: ${img.alt}`); }
     near.observe(img);
     b.addEventListener("click", () => view(image));
     return b;
@@ -211,21 +230,30 @@ function make() {
   const ask = (on) => {
     $("im-does").hidden = on;
     $("im-sure").hidden = !on;
-    $("im-sure-text").textContent = on ? "Delete this image? There is no backup: it is gone for good." : "";
+    $("im-sure-text").textContent = on ? `Delete this ${open.settings.video ? "video" : "image"}? There is no backup: it is gone for good.` : "";
     $("im-gone").disabled = false;
     if (on) { $("im-keep").focus({ preventScroll: true }); $("im-sure").scrollIntoView({ block: "nearest" }); }
   };
   let big = "";                                                          // the address of the picture that is open
-  const putAway = () => { $("im-big").removeAttribute("src"); if (big) URL.revokeObjectURL(big); big = ""; };
+  const putAway = () => { $("im-big").removeAttribute("src"); if ($("im-play").hasAttribute("src")) { $("im-play").pause(); $("im-play").removeAttribute("src"); $("im-play").load(); } if (big) URL.revokeObjectURL(big); big = ""; };
   function view(image) {
     open = image;
     ask(false);
-    const url = `/api/images/${image.id}/image`;
+    const video = !!image.settings.video, part = video ? "video" : "image", at = $(video ? "im-play" : "im-big");
     putAway();
-    picture(image.id, "image").then((blob) => { if (open !== image) { URL.revokeObjectURL(blob); return; } big = blob; $("im-big").src = blob; }).catch((e) => say(e.message, true));
+    $("im-play").hidden = !video;
+    $("im-big").hidden = video;
+    $("im-edit").hidden = video;
+    $("im-view").setAttribute("aria-label", video ? "Video" : "Image");
+    picture(image.id, part).then((blob) => {
+      if (open !== image) { URL.revokeObjectURL(blob); return; }
+      big = blob; at.src = blob;
+      if (video && !calm()) at.play().catch(() => {});                   // you tapped it; where that isn't enough, the play button is there
+    }).catch((e) => say(e.message, true));
     $("im-big").alt = image.prompt.slice(0, 200);
-    $("im-save").href = url;
-    $("im-save").download = `dewdrop-${image.id}.png`;
+    $("im-play").setAttribute("aria-label", image.prompt.slice(0, 200));
+    $("im-save").href = `/api/images/${image.id}/${part}`;
+    $("im-save").download = `dewdrop-${image.id}.${video ? "mp4" : "png"}`;
     $("im-text").textContent = image.prompt;
     $("im-facts").textContent = facts(image, options);
     if (!$("im-view").open) $("im-view").showModal();
@@ -286,7 +314,8 @@ function make() {
       count = st.count;
       had = st.made.length;
       if (!was) start(st.elapsed_s);                                   // the page was opened while it runs
-      const p = progress(st, me.model);
+      filming = !!st.video;
+      const p = progress(st, { ...me.model, video: filming });
       card(p.step, p.text + (had ? ` · ${had} of ${count} ready` : ""), p.pct);
       if (!was || had > before) { if (had > before) await load().catch(() => {}); else draw(); }
       if (mine !== round) return;
@@ -300,7 +329,7 @@ function make() {
       if (st.error) card(Math.max(0, STEPS.findIndex((li) => li.className === "now")), st.error, null, st.error === "Stopped." ? "stopped" : "failed");
       else {
         $("im-job").hidden = true;
-        say(`${made > 1 ? `${made} images` : "Your image is"} ready, in ${took} seconds.`);
+        say(`${made > 1 ? `${made} images` : filming ? "Your video is" : "Your image is"} ready, in ${took} seconds.`);
       }
       if (made) $("im-scroll").scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
     }
@@ -311,13 +340,14 @@ function make() {
     if (sending) return;
     if (running) { $("im-make").disabled = true; await api("/api/images/stop", { method: "POST" }).catch(() => {}); return follow(); }
     const wish = form({ prompt: $("im-prompt").value, style: $("im-style").value, model: $("im-model").value, size: $("im-size").value,
-      count: $("im-count").value, steps: $("im-steps").value, cfg: $("im-cfg").value, seed: $("im-seed").value, photo: photo.split(",")[1] });
-    if (!wish.prompt) { say(photo ? "Say what should change first." : "Describe the image first.", true); $("im-prompt").focus(); return; }
+      count: $("im-count").value, seconds: $("im-seconds").hidden ? "" : $("im-seconds").value, steps: $("im-steps").value, cfg: $("im-cfg").value, seed: $("im-seed").value, photo: photo.split(",")[1] });
+    if (!wish.prompt) { say(photo ? "Say what should change first." : "Describe it first.", true); $("im-prompt").focus(); return; }
     say("");
     more(false);
     remember();
     sending = true;
-    count = wish.count;
+    count = wish.count || 1;
+    filming = !!wish.seconds;
     had = 0;
     $("im-job-prompt").textContent = wish.prompt;
     start();
@@ -372,8 +402,9 @@ function make() {
     const s = open.settings, needs = s.edited && !photo;
     if (photo && !s.edited) edit(null);
     $("im-prompt").value = open.prompt;
-    for (const [id, v] of [["im-style", s.style], ["im-model", s.model], ["im-size", s.size]]) if (has(id, v)) $(id).value = v;
+    for (const [id, v] of [["im-style", s.style], ["im-model", s.model]]) if (has(id, v)) $(id).value = v;
     styleChosen(); modelChosen();
+    for (const [id, v] of [["im-size", s.size], ["im-seconds", String(s.seconds)]]) if (has(id, v)) $(id).value = v;
     $("im-steps").value = s.steps; $("im-cfg").value = s.cfg; $("im-seed").value = s.seed;
     close();
     keep(); grow(); more(true);

@@ -674,6 +674,24 @@ async function main() {
     await click("im-edit");
     await waitFor(() => ev(`${seen("#im-photo")}&&!document.getElementById('im-view').open&&document.getElementById('im-photo-img').naturalWidth===640`), 5000, "an own picture to edit");
     await click("im-photo-off");
+    await model("wan22");                                                         // a video: other shapes, a length, a player
+    await want(`${seen("#im-seconds")}&&!${seen("#im-count")}&&[...document.getElementById('im-seconds').options].map(o=>o.value).join()==='3,5'&&document.getElementById('im-size').options.length===3`, "a video model has no length, or the shapes of an image");
+    await ev(`document.getElementById('im-seconds').value='3'`);
+    await make("waves, zeepaardje");
+    await says("im-load-text", /Drawing: step \d+ of 16\. A video takes minutes/);
+    await says("im-msg", /Your video is ready/, 15000);
+    await waitFor(() => ev(`document.querySelector('#im-grid button').dataset.video==='▶ 3 s'&&document.querySelector('#im-grid img').naturalWidth===320`), 5000, "the tile of the video");
+    await ev(`document.querySelector('#im-grid button').click()`);
+    await waitFor(() => ev(`(v=>v.videoWidth===320&&v.duration>.9&&v.duration<1.2&&v.src.startsWith('blob:'))(document.getElementById('im-play'))`), 8000, "the video in the player");
+    await want(`${seen("#im-play")}&&!${seen("#im-big")}&&!${seen("#im-edit")}&&document.getElementById('im-save').download.endsWith('.mp4')`, "a video looks like an image");
+    await says("im-facts", /Wan 2\.2 · .* · 3 seconds · 640 × 640/);
+    await shot("video.png");
+    await click("im-delete");
+    await says("im-sure-text", /Delete this video/);
+    await click("im-gone");
+    await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===4&&!document.getElementById('im-view').open&&!document.getElementById('im-play').hasAttribute('src')`), 5000, "the video gone");
+    await model("z-image-turbo");
+    await want(`!${seen("#im-seconds")}&&${seen("#im-count")}&&document.getElementById('im-size').options.length===6`, "an image model kept the choices of a video");
     await make("nude child");
     await says("im-msg", /under 18/);
     await want(`document.getElementById('im-prompt').value==='nude child'&&!${seen("#im-job")}`, "a refusal took the text away, or the card stayed");
@@ -696,7 +714,7 @@ async function main() {
     const kept = await ev(`fetch('/api/images',{headers:{'X-Coder':'1'}}).then(r=>r.json()).then(d=>d.images.length)`);
     if (kept !== 6) throw new Error(`${kept} pictures after Stop`);
     await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===${kept}`), 5000, "the pictures the server has, on the page");
-    if (/kabeljauw|mackerel/.test(bodies.join("")) || !bodies.join("").includes("sealed")) throw new Error("the text was sent readable, or nothing was watched");
+    if (/kabeljauw|mackerel|zeepaardje/.test(bodies.join("")) || !bodies.join("").includes("sealed")) throw new Error("the text was sent readable, or nothing was watched");
     await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await sleep(300);
     await want(`document.documentElement.scrollWidth<=innerWidth&&document.getElementById('im-make').getBoundingClientRect().right<=innerWidth`, "the page is wider than a phone");

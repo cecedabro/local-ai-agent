@@ -23,4 +23,6 @@ et_xmlfile==2.0.0
 fpdf2==2.8.1
 defusedxml==0.7.1
 pillow==13.0.0
+# videos (SPEC §22): the first picture, and an MP4 that an iPhone plays; brings its own FFmpeg
+av==18.1.1
 fonttools==4.68.0

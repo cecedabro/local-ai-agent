@@ -11,7 +11,7 @@ stable-diffusion.cpp's `sd-server`, built from source, behind the same front doo
 
 ## Install (in WSL, from the repo)
 
-As the normal user:
+As root, for videos (MP4): `apt-get install --no-install-recommends ffmpeg`. As the normal user:
 
 ```bash
 imagegen/pc/build-engine.sh

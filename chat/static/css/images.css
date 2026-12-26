@@ -28,7 +28,8 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-none{text-align:center;margin:12vh 0 0}
 .im-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
 .im-grid>*{aspect-ratio:1;overflow:hidden;border-radius:16px;border:1px solid var(--stroke);background:var(--glass)}
-.im-grid button{padding:0;cursor:zoom-in}
+.im-grid button{position:relative;padding:0;cursor:zoom-in}
+.im-grid [data-video]::after{content:attr(data-video);position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:650;color:#fff;background:rgba(0,0,0,.6)}
 .im-grid img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s,transform .35s cubic-bezier(.2,.8,.2,1)}
 .im-grid .in img{opacity:1}
 .im-grid .fresh img{transform:scale(1.06)}
@@ -70,13 +71,13 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-form option{color:var(--ink);background:var(--menu)}
 .im-form :is(select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .im-cbar .iconbtn{flex:none}
-.im-cbar select[hidden]{display:none}
+.im-cbar select[hidden],.im-view [hidden]{display:none}
 .im-photo{display:flex;align-items:center;gap:12px;padding:4px 6px 8px;animation:im-in .2s ease-out}
 .im-photo[hidden]{display:none}
 .im-photo img{width:56px;height:56px;object-fit:cover;border-radius:12px;border:1px solid var(--stroke)}
 .im-photo span{flex:1;display:grid;gap:2px;font-size:13.5px;min-width:0}
 .im-photo small{color:var(--muted)}
-.im-cbar #im-count{flex:none;width:66px}
+.im-cbar :is(#im-count,#im-seconds){flex:none;width:66px}
 .im-cbar{flex-wrap:wrap}
 .im-cbar #im-model{font-weight:600}
 .im-cbar :is(#im-model,#im-style){min-width:142px}
@@ -92,7 +93,8 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-view{border:0;padding:0;margin:auto;max-width:min(1500px,96vw);max-height:96dvh;border-radius:20px;color:var(--ink);background:var(--menu);overflow:auto}
 .im-view[open]{display:grid;grid-template-columns:minmax(0,auto) minmax(240px,320px);animation:im-in .22s ease-out}
 .im-view::backdrop{background:rgba(0,0,0,.72)}
-.im-view img{display:block;max-width:100%;max-height:96dvh;object-fit:contain;background:#000}
+.im-view :is(img,video){display:block;max-width:100%;max-height:96dvh;object-fit:contain;background:#000}
+.im-view video{width:min(1100px,64vw)}
 .im-info{padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .im-info p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .im-does{display:grid;gap:8px;margin-top:auto}
@@ -120,12 +122,14 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
   .im-cbar :is(#im-model,#im-style){flex:1 1 40%}
   .im-cbar #im-size{flex:1 1 80px;min-width:80px}
   .im-cbar #im-count{width:60px}
+  .im-cbar #im-seconds{width:64px}
   .im-cbar .spacer{display:none}
   #im-make{padding:9px 14px;min-width:72px;margin-left:auto}
   .im-more{grid-template-columns:1fr 1fr;max-height:38dvh;overflow-y:auto}
   .im-more input{font-size:16px}
   .im-steps{display:flex;justify-content:space-between;font-size:12px;gap:6px;white-space:nowrap}
   .im-view[open]{grid-template-columns:minmax(0,1fr)}
-  .im-view img{max-height:62dvh;margin:auto}
+  .im-view :is(img,video){max-height:62dvh;margin:auto}
+  .im-view video{width:100%}
   .im-does{grid-template-columns:1fr 1fr}
 }

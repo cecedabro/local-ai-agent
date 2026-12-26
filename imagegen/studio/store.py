@@ -1,6 +1,6 @@
 """Images on disk, encrypted before they get there. Human-owned (security code).
 
-One image = one random name, one random 256-bit key, and files next to each other: the image and its thumbnail. The key is not here: Dewdrop keeps it in
+One image = one random name, one random 256-bit key, and files next to each other: the image (or video) and its thumbnail. The key is not here: Dewdrop keeps it in
 its database, encrypted with the account's key (VAULT_KEY from OpenBao + the owner's passkey, chat/ENCRYPTION.md). AES-256-GCM, the format of
 chat/coder/vault.py: nonce 12 + ciphertext + tag 16. Account, file name and part are bound in, so a file that was swapped does not open.
 Another place to keep the files (S3) means another class with these four functions."""
@@ -14,7 +14,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-PARTS = ("image", "thumb")
+PARTS = ("image", "video", "thumb")          # an image or a video, and its small picture
 _NAME = re.compile(r"[0-9a-f]{32}")
 
 

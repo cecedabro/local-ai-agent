@@ -1,8 +1,8 @@
-"""What may be made, and by whom. Every restriction on images that is ours is in this file (imagegen/PLAN.md §5). Human-owned.
+"""What may be made, and by whom. Every restriction on images and videos that is ours is in this file (imagegen/PLAN.md §5). Human-owned.
 
     ALWAYS       for everybody, also the admin. Not a setting: nothing below, in presets.toml or in a right switches it off.
     RULES        your own rules, per person. Add or remove a line here.
-    OWNER_ONLY   only the account of ADMIN_USER may make images. Goes to False once finished images are checked by a program.
+    OWNER_ONLY   only the account of ADMIN_USER may make images and videos. Goes to False once what is finished is checked by a program.
 
 Dewdrop calls `check` on the server with the whole text that goes to the engine, right before every job, so the page can't skip it.
 A rule gets the job and returns None (fine) or the sentence that the person sees. A refusal is never stored or logged.
@@ -116,7 +116,7 @@ def no_sexual_images_of_children(job: dict) -> str | None:
     sexual = found(_SEXUAL, _SEXUAL_IN, _SEXUAL_SP) or any(_SEXUAL_P.search(t) for t in texts)
     young = found(_UNDER, _UNDER_IN, _UNDER_SP) or any(_young(t) for t in texts)
     if never or (sexual and young):
-        return ("Dewdrop never makes sexual images of anybody under 18, and this text could mean that. "
+        return ("Dewdrop never makes sexual images or videos of anybody under 18, and this text could mean that. "
                 "If it is about adults, say so with other words: “woman” or “man”, and no ages under 18.")
     return None
 

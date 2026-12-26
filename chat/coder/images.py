@@ -1,4 +1,4 @@
-"""Images in Dewdrop (chat/SPEC.md §22): the page, the /api/images routes, and the one job per account that runs. Human-owned (security code).
+"""Images and videos in Dewdrop (chat/SPEC.md §22): the page, the /api/images routes, and the one job per account that runs. Human-owned (security code).
 
 What may be made is in imagegen/studio/rules.py, the models and styles in imagegen/studio/presets.toml. This file joins them to Dewdrop:
 the text comes in sealed (Cloudflare can't read it), the rules look at it, the gateway draws it, and the picture is encrypted before it touches
@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+import av
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
@@ -32,6 +33,8 @@ THUMB = 512
 SEALED_MOST = 10_000_000                       # a form with a photo in it
 PHOTO_PIXELS = 40_000_000
 PAGE = 60
+TYPES = {"image": ("image/png", "png"), "video": ("video/mp4", "mp4"), "thumb": ("image/webp", "webp")}
+MARK = "Made with AI in Dewdrop"               # in the file itself: LTX-2.5's licence wants a video to say so. Never the text it was made from.
 
 
 def allowed(settings: Any, username: str, rights: list[str]) -> bool:
@@ -48,8 +51,8 @@ def for_page(app: FastAPI, username: str, rights: list[str]) -> dict[str, Any] |
 class Drawing:
     """One job. It goes on when the page closes; the page asks how far it is."""
 
-    def __init__(self, count: int) -> None:
-        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "made": [], "error": ""}
+    def __init__(self, count: int, video: bool = False, passes: int = 1) -> None:
+        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "video": video, "pass": 1, "passes": passes, "made": [], "error": ""}
         self.task: asyncio.Task | None = None
         self.began = time.monotonic()
         self.ended: float | None = None
@@ -71,13 +74,37 @@ def forget(settings: Any, db: Any, username: str) -> None:
             store.delete(name)
 
 
+def small(im: Image.Image) -> bytes:
+    im = im.convert("RGB")
+    im.thumbnail((THUMB, THUMB))
+    out = io.BytesIO()
+    im.save(out, "WEBP", quality=82)
+    return out.getvalue()
+
+
 def thumbnail(png: bytes) -> bytes:
     with Image.open(io.BytesIO(png), formats=("PNG",)) as im:
-        small = im.convert("RGB")
-        small.thumbnail((THUMB, THUMB))
-        out = io.BytesIO()
-        small.save(out, "WEBP", quality=82)
-        return out.getvalue()
+        return small(im)
+
+
+def video_parts(mp4: bytes) -> dict[str, bytes]:
+    """The video as it is kept, and its first picture. The engine writes an MP4 in pieces, of which an iPhone doesn't know the length: the same picture and sound
+    are packed again as an ordinary one, in memory, with nothing in it but MARK."""
+    out, first = io.BytesIO(), None
+    try:
+        with av.open(io.BytesIO(mp4), format="mp4") as old:
+            first = next(old.decode(video=0)).to_image()
+            old.seek(0)
+            with av.open(out, "w", format="mp4") as new:
+                new.metadata["comment"] = MARK
+                tracks = {s.index: new.add_stream_from_template(s) for s in old.streams if s.type in ("video", "audio")}
+                for packet in old.demux([s for s in old.streams if s.index in tracks]):
+                    if packet.dts is not None:
+                        packet.stream = tracks[packet.stream.index]
+                        new.mux(packet)
+    except (av.error.FFmpegError, StopIteration, ValueError):
+        raise engine.Failed("The image engine sent something that is not a video.") from None
+    return {"video": out.getvalue(), "thumb": small(first)}
 
 
 def open_photo(text: Any) -> Image.Image:
@@ -166,7 +193,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
         if not app.state.db.lock_info(u)["on"]:
             return JSONResponse({"error": "Images need the passkey lock. Switch it on in Settings first."}, status_code=409)
         if is_drawing(app, u):
-            return JSONResponse({"error": "An image is already being made."}, status_code=409)
+            return JSONResponse({"error": "Something is already being made."}, status_code=409)
         try:
             form = json.loads(app.state.courier.open_text((await request.json()).get("sealed"), u, LABEL, SEALED_MOST))
             if not isinstance(form, dict):
@@ -178,20 +205,20 @@ def install(app: FastAPI, require_session: Callable) -> None:
             job, remember = engine.job(presets, form, photo.size if photo else None)
         except engine.Wrong as e:
             return JSONResponse({"error": str(e)}, status_code=422)
-        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height", "count")}, "made_today": app.state.db.images_today(u), "photo": photo is not None}, u)
+        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height")}, "count": job.get("count", 1), "made_today": app.state.db.images_today(u), "photo": photo is not None}, u)
         if why:
             return JSONResponse({"error": why}, status_code=422)
         if photo:
             job["photo"] = await asyncio.to_thread(for_engine, photo, job["width"], job["height"])
         if is_drawing(app, u):                                                    # another one began while the photo was opened
-            return JSONResponse({"error": "An image is already being made."}, status_code=409)
-        d = app.state.drawings[u] = Drawing(job["count"])
+            return JSONResponse({"error": "Something is already being made."}, status_code=409)
+        d = app.state.drawings[u] = Drawing(job.get("count", 1), "frames" in job, 2 if "high_steps" in job else 1)
         d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
         return JSONResponse(d.now(), status_code=202)
 
-    def keep(username: str, png: bytes, prompt: str, remember: dict[str, Any]) -> int:
-        """Encrypt and store one picture: first the files, then the row with their key."""
-        name, key = store.save(username, {"image": png, "thumb": thumbnail(png)})
+    def keep(username: str, event: dict[str, Any], prompt: str, remember: dict[str, Any]) -> int:
+        """Encrypt and store one picture or video: first the files, then the row with their key."""
+        name, key = store.save(username, video_parts(event["mp4"]) if "mp4" in event else {"image": event["png"], "thumb": thumbnail(event["png"])})
         try:
             return app.state.db.add_image(username, name, key, prompt, remember)
         except BaseException:
@@ -205,9 +232,9 @@ def install(app: FastAPI, require_session: Callable) -> None:
             if model["state"] not in ("ready", "switching", "waiting"):
                 raise engine.Failed(model.get("detail") or "The image model is not available right now.")
             async for event in engine.draw(settings.GATEWAY_URL, settings.GATEWAY_KEY, job, verify=inside.verify(settings)):
-                if "png" in event:
+                if "png" in event or "mp4" in event:
                     st["stage"] = "saving"
-                    saving = asyncio.ensure_future(asyncio.to_thread(keep, username, event["png"], prompt, {**remember, "seed": remember["seed"] + event["n"]}))
+                    saving = asyncio.ensure_future(asyncio.to_thread(keep, username, event, prompt, {**remember, "seed": remember["seed"] + event["n"]}))
                     try:
                         st["made"].append(await asyncio.shield(saving))
                     except asyncio.CancelledError:                                # Stop while it is being stored: it is finished, so it counts
@@ -236,15 +263,15 @@ def install(app: FastAPI, require_session: Callable) -> None:
         u = who(request)
         if isinstance(u, Response):
             return u
-        row = app.state.db.get_image(image_id, u) if part in ("image", "thumb") else None
+        row = app.state.db.get_image(image_id, u) if part in TYPES else None
         if row is None:
             return JSONResponse({"error": "not found"}, status_code=404)
         try:
             data = store.open(u, row["file"], row["key"], part)
         except Damaged:
             return JSONResponse({"error": "This image can't be opened."}, status_code=404)
-        return Response(data, media_type="image/png" if part == "image" else "image/webp", headers={
-            "Cache-Control": "no-store", "Content-Disposition": f'inline; filename="dewdrop-{image_id}.{"png" if part == "image" else "webp"}"'})
+        kind, ending = TYPES[part]
+        return Response(data, media_type=kind, headers={"Cache-Control": "no-store", "Content-Disposition": f'inline; filename="dewdrop-{image_id}.{ending}"'})
 
     @app.delete("/api/images/{image_id}")
     def delete(image_id: int, request: Request) -> Response:

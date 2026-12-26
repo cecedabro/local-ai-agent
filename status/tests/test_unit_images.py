@@ -16,6 +16,9 @@ KEYS = {DEW: ("dewdrop", "interactive"), OTHER: ("scrum-agent", "interactive")}
 JOB = {"prompt": "SECRET-WORDS bread and cheese", "width": 1024, "height": 768, "seed": 7, "steps": 8,
        "model": {"recipe": "z-image-turbo", "files": {"diffusion_model": "diffusion_models/z.safetensors"}}}
 
+VIDEO = {**{k: v for k, v in JOB.items() if k != "steps"}, "width": 832, "height": 480, "frames": 81, "fps": 16, "steps": 4, "high_steps": 2, "shift": 5, "sigmas": [1, 0.5, 0],
+         "loras": [{"file": "low.safetensors", "strength": 1}, {"file": "high.safetensors", "strength": 1, "high": True}]}
+
 
 class FakePC:
     """llama-server and the image engine in one: `runs` says which of the two answers."""
@@ -36,7 +39,8 @@ class FakePC:
 
             def do_POST(self) -> None:  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if self.path == "/sdcpp/v1/img_gen":
+                if self.path in ("/sdcpp/v1/img_gen", "/sdcpp/v1/vid_gen"):
+                    outer.path = self.path
                     outer.jobs.append(body)
                     return self.say(202, {"id": "job_1", "status": "queued"})
                 if self.path.endswith("/cancel"):
@@ -117,6 +121,32 @@ class ImageTest(Base):
         self.assertEqual((job["batch_count"], job["lora"]), (2, [{"path": "aelst.safetensors", "multiplier": 0.8}]))
         self.assertEqual(set(job), {"prompt", "width", "height", "seed", "batch_count", "sample_params", "embed_image_metadata",
                                     "output_format", "preview", "model", "lora"})
+
+    def test_a_video(self) -> None:
+        self.load()
+        self.fake.answer = lambda n: {"status": "completed", "result": {"output_format": "mp4", "b64_json": "UE5H"}} if n > 2 else {"status": "generating"}
+        code, _, raw = self.req("POST", "/v1/videos", VIDEO, token=DEW)
+        text = raw.decode() if isinstance(raw, bytes) else raw
+        seen = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+        self.assertEqual((code, seen[-2:]), (200, [{"image": 0, "of": 1, "mp4": "UE5H"}, {"done": True}]))
+        job = self.fake.jobs[0]
+        self.assertEqual(self.fake.path, "/sdcpp/v1/vid_gen")
+        self.assertEqual((job["video_frames"], job["fps"], job["output_format"], job["preview"]), (81, 16, "mp4", "none"))
+        self.assertEqual(job["sample_params"], {"sample_steps": 4, "guidance": {"txt_cfg": 1.0}, "flow_shift": 5.0, "custom_sigmas": [1.0, 0.5, 0.0]})
+        self.assertEqual(job["high_noise_sample_params"], {"sample_steps": 2, "guidance": {"txt_cfg": 1.0}, "flow_shift": 5.0})
+        self.assertEqual(job["lora"], [{"path": "low.safetensors", "multiplier": 1.0}, {"path": "high.safetensors", "multiplier": 1.0, "is_high_noise": True}])
+        self.assertNotIn("batch_count", job)
+        self.assertEqual(job["vae_tiling_params"], {"enabled": True, "temporal_tiling": True})
+
+    def test_videos_that_are_refused(self) -> None:
+        self.load()
+        for wrong in ({"frames": 5000}, {"frames": None}, {"fps": 0}, {"count": 2}, {"photo": "x"}, {"init_image": "x"}, {"control_video": "/etc/passwd"}, {"output_format": "avi"},
+                      {"shift": "5"}, {"high_steps": 0}, {"sigmas": "1"}, {"sigmas": [2]}, {"sigmas": [0.5] * 99}, {"loras": [{"file": "a", "strength": 1, "high": "yes"}]}):
+            self.assertEqual(self.req("POST", "/v1/videos", {**VIDEO, **wrong}, token=DEW)[0], 400, wrong)
+        self.assertEqual(self.req("POST", "/v1/videos", VIDEO, token=OTHER)[0], 403)
+        self.assertEqual(self.draw({**JOB, "frames": 81})[0], 400)
+        self.assertEqual(self.draw({**JOB, "loras": [{"file": "a", "strength": 1, "high": True}]})[0], 400)
+        self.assertEqual(self.fake.jobs, [])
 
     def test_everything_else_is_refused_before_it_waits(self) -> None:
         self.load()
