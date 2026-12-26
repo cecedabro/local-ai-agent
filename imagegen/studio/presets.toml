@@ -15,6 +15,7 @@ max_steps = 50
 
 # ---------------------------------------------------------------- models. The first one is the default.
 # files: below the model folder on the PC. recipe: how stable-diffusion.cpp has to run it. cfg 1.0 = off, what these fast models need.
+# edit = true: it can change a photo (the engine calls that ref_images).
 
 [models.z-image-turbo]
 label = "Z-Image Turbo"
@@ -29,14 +30,38 @@ vae = "vae/flux1-ae.safetensors"
 
 [models.flux2-klein]
 label = "FLUX.2 Klein"
-about = "The fastest, about 4 seconds. Good for trying ideas (Apache 2.0)."
+about = "The fastest, about 4 seconds, and an edited photo in 7. Good for trying ideas (Apache 2.0)."
 recipe = "flux2-klein-4b"
 steps = 4
 cfg = 1.0
+edit = true
 [models.flux2-klein.files]
 diffusion_model = "diffusion_models/flux-2-klein-4b-Q8_0.gguf"
 llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
 vae = "vae/flux2-vae.safetensors"
+
+[models.flux3-klein]
+label = "FLUX 3 Klein"
+about = "The most realistic in our test, about 12 seconds. Also edits photos, slower than FLUX.2. For private use free."
+recipe = "flux3-klein"
+steps = 16
+cfg = 1.0
+edit = true
+[models.flux3-klein.files]
+diffusion_model = "diffusion_models/flux3-image-klein-Q8_0.gguf"
+llm = "text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+vae = "vae/flux2-vae.safetensors"
+
+[models.krea2-turbo]
+label = "Krea 2 Turbo"
+about = "The best old master in our test, about 17 seconds. Look at every picture yourself: its licence asks for that."
+recipe = "krea2-turbo"
+steps = 8
+cfg = 1.0
+[models.krea2-turbo.files]
+diffusion_model = "diffusion_models/krea2_turbo-Q4_K_M.gguf"
+llm = "text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+vae = "vae/qwen_image_vae.safetensors"
 
 [models.z-image]
 label = "Z-Image, full"

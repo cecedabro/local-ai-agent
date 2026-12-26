@@ -7,6 +7,8 @@ the disk. Only accounts with the passkey lock on can make images. Texts never go
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import io
 import json
 import logging
@@ -16,7 +18,7 @@ from typing import Any, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
-from PIL import Image
+from PIL import Image, ImageOps
 
 from studio import engine, rules
 from studio.store import Damaged, Store
@@ -27,6 +29,8 @@ log = logging.getLogger("dewdrop.images")
 RIGHT = "images"                               # given by name; an admin does not have it by itself
 LABEL = "image prompt"                         # what the browser seals, as in lock.js `parcel`
 THUMB = 512
+SEALED_MOST = 10_000_000                       # a form with a photo in it
+PHOTO_PIXELS = 40_000_000
 PAGE = 60
 
 
@@ -74,6 +78,28 @@ def thumbnail(png: bytes) -> bytes:
         out = io.BytesIO()
         small.save(out, "WEBP", quality=82)
         return out.getvalue()
+
+
+def open_photo(text: Any) -> Image.Image:
+    """The photo to edit, from the form. Only the pixels go on: no place, camera or name that was hidden in the file. It is not stored."""
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(text, validate=True)), formats=("JPEG", "PNG", "WEBP")) as im:
+            if im.width * im.height > PHOTO_PIXELS:
+                raise engine.Wrong("This photo is too big.")
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+    except engine.Wrong:
+        raise
+    except (TypeError, ValueError, binascii.Error, OSError, SyntaxError, Image.DecompressionBombError):
+        raise engine.Wrong("This file is not a photo that Dewdrop can open.") from None
+    flat = Image.new("RGB", im.size, "white")
+    flat.paste(im, mask=im.getchannel("A"))
+    return flat
+
+
+def for_engine(photo: Image.Image, width: int, height: int) -> str:
+    out = io.BytesIO()
+    photo.resize((width, height), Image.Resampling.LANCZOS).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
 
 
 def public(row: dict[str, Any]) -> dict[str, Any]:
@@ -142,18 +168,23 @@ def install(app: FastAPI, require_session: Callable) -> None:
         if is_drawing(app, u):
             return JSONResponse({"error": "An image is already being made."}, status_code=409)
         try:
-            form = json.loads(app.state.courier.open_text((await request.json()).get("sealed"), u, LABEL))
+            form = json.loads(app.state.courier.open_text((await request.json()).get("sealed"), u, LABEL, SEALED_MOST))
             if not isinstance(form, dict):
                 raise ValueError
         except (vault.VaultError, ValueError, AttributeError):
             return JSONResponse({"error": "resend"}, status_code=400)              # the server restarted: its key is another one
         try:
-            job, remember = engine.job(presets, form)
+            photo = await asyncio.to_thread(open_photo, form["photo"]) if form.get("photo") is not None else None
+            job, remember = engine.job(presets, form, photo.size if photo else None)
         except engine.Wrong as e:
             return JSONResponse({"error": str(e)}, status_code=422)
-        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height", "count")}, "made_today": app.state.db.images_today(u)}, u)
+        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height", "count")}, "made_today": app.state.db.images_today(u), "photo": photo is not None}, u)
         if why:
             return JSONResponse({"error": why}, status_code=422)
+        if photo:
+            job["photo"] = await asyncio.to_thread(for_engine, photo, job["width"], job["height"])
+        if is_drawing(app, u):                                                    # another one began while the photo was opened
+            return JSONResponse({"error": "An image is already being made."}, status_code=409)
         d = app.state.drawings[u] = Drawing(job["count"])
         d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
         return JSONResponse(d.now(), status_code=202)

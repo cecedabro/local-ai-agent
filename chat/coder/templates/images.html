@@ -20,6 +20,8 @@
   <div class="im-dock">
     <p id="im-msg" class="small" role="status"></p>
     <form class="composer im-form" id="im-form" autocomplete="off">
+      <div class="im-photo" id="im-photo" hidden><img id="im-photo-img" alt="The photo you are editing"><span><b>Editing this photo</b><small>It is not kept, only the result.</small></span>
+        <button type="button" class="iconbtn" id="im-photo-off" title="Remove the photo" aria-label="Remove the photo">✕</button></div>
       <textarea id="im-prompt" rows="2" maxlength="{{ images.options.prompt_max }}" placeholder="Describe an image: bread, a wedge of old cheese and a pewter jug" aria-label="What do you want to see?"></textarea>
       <div class="im-more" id="im-more" hidden>
         <p class="small muted" id="im-model-about"></p>
@@ -33,6 +35,8 @@
         <select id="im-style" aria-label="Style" title="Style">{% for s in images.options.styles %}<option value="{{ s.id }}">{{ s.label }}</option>{% endfor %}</select>
         <select id="im-size" aria-label="Shape" title="Shape">{% for s in images.options.sizes %}<option value="{{ s.id }}" title="{{ s.width }} × {{ s.height }}">{{ s.id }}</option>{% endfor %}</select>
         <select id="im-count" aria-label="How many" title="How many">{% for n in range(1, images.options.limits.max_images + 1) %}<option value="{{ n }}">{{ n }}×</option>{% endfor %}</select>
+        <button type="button" class="iconbtn" id="im-add" title="Edit a photo" aria-label="Edit a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M4 17l4.5-4.5 3 3L14 13l6 5M18.5 2.5v6M15.5 5.5h6"/></svg></button>
+        <input type="file" id="im-file" accept="image/jpeg,image/png,image/webp" hidden>
         <button type="button" class="iconbtn" id="im-all" title="All settings" aria-label="All settings" aria-expanded="false" aria-controls="im-more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M20 7h0M4 17h2M12 17h8"/><circle cx="17" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg></button>
         <span class="spacer"></span>
         <button class="primary" id="im-make" type="submit" disabled>Make</button>
@@ -43,7 +47,7 @@
     <img id="im-big" alt="">
     <div class="im-info">
       <p id="im-text"></p><p class="small muted" id="im-facts"></p>
-      <div class="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-again">Use these settings</button>
+      <div class="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-edit">Edit this</button><button type="button" id="im-again">Use these settings</button>
         <button type="button" id="im-delete">Delete</button><button type="button" class="primary" id="im-close">Close</button></div>
     </div>
   </dialog>

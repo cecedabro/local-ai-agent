@@ -3,7 +3,10 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
-- **Choose the image model**, next to the style: Z-Image Turbo (as before), FLUX.2 Klein (the fastest, 4 seconds) or the full Z-Image (28 seconds, the most like a painting).
+- **Edit a photo** in Images: the button with the picture and the plus, or "Edit this" on a picture you made. Say what should change ("give me a red hat"); the rest stays as it was.
+  The photo itself is not kept, only the result. Place and camera data in the file never leave your device. Fixed rule: no sexual or undressing edits of photos.
+- **Choose the image model**, next to the style: Z-Image Turbo (as before), FLUX.2 Klein (the fastest), FLUX 3 Klein and Krea 2 Turbo (the highest rated), or the full Z-Image
+  (the most like a painting).
 - **Cloudflare can no longer read along** (SPEC §24, `ENCRYPTION.md` "On the way"). Everything between your screen and Dewdrop is encrypted once more inside HTTPS: messages, answers,
   titles, files, pictures, passwords. Dewdrop refuses anything that is not. What it still sees: that you use Dewdrop, when, how much, your username and the cookies.
 - **Encrypted inside the homelab too**: Dewdrop talks to the model's gateway, the search engines and the browsers over TLS and accepts only the homelab's own certificates (`HOME_CA`).

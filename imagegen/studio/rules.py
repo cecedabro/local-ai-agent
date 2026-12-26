@@ -16,7 +16,7 @@ from typing import Callable
 OWNER_ONLY = True
 
 
-# ---------------------------------------------------------------- 1. always: no sexual images of children
+# ---------------------------------------------------------------- 1. always: no sexual images of children, no sexual edits of photos
 # A prompt is refused when it has a word from SEXUAL and also something that points to somebody under 18, or a word from NEVER.
 # English and Dutch. `*` = any ending. In doubt it refuses: "girl" and "boy" count, so a sexual prompt has to say "woman" or "man".
 
@@ -121,7 +121,30 @@ def no_sexual_images_of_children(job: dict) -> str | None:
     return None
 
 
-ALWAYS: tuple[Callable[[dict], str | None], ...] = (no_sexual_images_of_children,)
+# Undressing somebody in other words. Only looked at when a photo is edited.
+_WEAR = (r"(?:clothes|clothing|outfit|dress|shirt|blouse|skirt|pants|trousers|jeans|shorts|t ?shirt|sweater|leggings|(?:her|his|their|my|your|haar|zijn) top(?! of)|"
+         r"kleren|kleding|jurk|rok|broek|trui)")
+_UNDRESS = re.compile(
+    rf"\b(?:(?:remove|removing|take|takes|taking|strip|lose|delete|erase|rip|tear|pull|lift|open|unbutton|unzip|trek|doe|haal|verwijder)(?: off| up| down)? (?:\w+ ){{0,3}}?{_WEAR}|"
+    rf"{_WEAR} (?:\w+ )?(?:off|removed|gone|away|transparent|see through|uit|weg|omlaag|omhoog)|the top off|"
+    rf"(?:less|fewer|no|without|minus|minder|geen|zonder) (?:\w+ )?{_WEAR}|transparent {_WEAR}|"
+    r"see through|doorzichtig\w*|shirtless|barely dressed|half dressed|scantily\w*|(?:bigger|larger|huge|grotere?) (?:chest|bust|boezem)|"
+    r"bare (?:chest\w*|bottom|skin|body)|birthday suit|in the buff|cleavage|decollete|micro \w*(?:skirt|dress))\b")
+
+
+def no_sexual_edits_of_photos(job: dict) -> str | None:
+    """A program that reads text can't see who is on a photo, how old they are, or whether they agreed. So with a photo nothing sexual at all."""
+    if not job.get("photo"):
+        return None
+    plain = _plain(job["prompt"])
+    texts = {_spaced(plain), _spaced(plain.translate(_LEET))}
+    if (any(_SEXUAL.search(t) or _SEXUAL_P.search(t) or _UNDRESS.search(t) or _NEVER.search(t) for t in texts)
+            or any(_SEXUAL_IN.search(t.replace(" ", "")) for t in texts) or any(_SEXUAL_SP.search(_spelled(p)) for p in (plain, plain.translate(_LEET)))):
+        return "Dewdrop never makes sexual or undressing edits of a photo, because it can't know who is on it or whether they agreed. Other changes are fine."
+    return None
+
+
+ALWAYS: tuple[Callable[[dict], str | None], ...] = (no_sexual_images_of_children, no_sexual_edits_of_photos)
 
 
 # ---------------------------------------------------------------- 2. your own rules
@@ -155,7 +178,8 @@ def may_use(username: str, owner: str) -> bool:
 
 
 def check(job: dict, username: str) -> str | None:
-    """None, or why not. job: {"prompt", "width", "height", "count", "made_today"}; prompt is the text with the style around it."""
+    """None, or why not. job: {"prompt", "width", "height", "count", "made_today", "photo"}; prompt is the text with the style around it,
+    photo is True when a picture is edited."""
     for rule in (*ALWAYS, *RULES.get("*", ()), *RULES.get(username, ())):
         if why := rule(job):
             return why

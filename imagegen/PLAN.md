@@ -156,7 +156,10 @@ RULES = {
 It goes to `False` when there is an automatic check of the finished image. That check gets its place in the same file, as a list `AFTER` that
 runs before an image is saved.
 
-What the rule can't do: it reads words, not pictures. A model can draw something nobody asked for, and a stubborn person can find a way around
+**Editing photos** has a second fixed rule in `ALWAYS`: nothing sexual and no undressing, for anybody. The program can't see who is on a photo, how old they are or whether
+they agreed. FLUX's usage policy asks the same for real people.
+
+What the rules can't do: they read words, not pictures. A model can draw something nobody asked for, and a stubborn person can find a way around
 a word list. That is why the image check comes before a second user.
 
 Every other place where a limit could sit:

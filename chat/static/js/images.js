@@ -12,7 +12,26 @@ const CHOICE = "dewdrop-image-form", CHOSEN = ["im-style", "im-model", "im-size"
 export function form(v) {
   const out = { prompt: v.prompt.trim(), style: v.style, model: v.model, size: v.size, count: Number(v.count) };
   for (const k of ["steps", "cfg", "seed"]) if (String(v[k]).trim() !== "") out[k] = Number(v[k]);
+  if (v.photo) out.photo = v.photo;
   return out;
+}
+
+const PHOTO_SIDE = 2048;
+/** A photo as a JPEG in base64, at most 2048 pixels wide or high. Drawn again here, so the place and the camera in the file never leave the device. */
+async function shrink(from) {                     // a File, or the address of a picture that is open here
+  const own = typeof from !== "string", url = own ? URL.createObjectURL(from) : from, img = new Image();
+  try {
+    img.src = url;
+    await img.decode().catch(() => { throw new Error("This file is not a photo that can be opened here."); });
+    const by = Math.min(1, PHOTO_SIDE / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * by));
+    c.height = Math.max(1, Math.round(img.naturalHeight * by));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.92);
+  } finally { if (own) URL.revokeObjectURL(url); }
 }
 
 const STAGES = {
@@ -43,7 +62,7 @@ export function pill(m) {
 /** One line about an image. */
 export function facts(image, options) {
   const s = image.settings, name = (list, id) => list.find((x) => x.id === id)?.label || id;
-  return `${name(options.models, s.model)} · ${name(options.styles, s.style)} · ${s.width} × ${s.height} · ${s.steps} steps · cfg ${s.cfg} · seed ${s.seed}`;
+  return `${name(options.models, s.model)} · ${name(options.styles, s.style)} · ${s.edited ? "edited photo · " : ""}${s.width} × ${s.height} · ${s.steps} steps · cfg ${s.cfg} · seed ${s.seed}`;
 }
 
 async function api(path, opts = {}) {
@@ -93,6 +112,7 @@ function make() {
   const me = { model: null, opened, closed };
   const gone = new Set();                                               // deleted here: a list that was on its way can't bring them back
   let shown = [], loaded = false, open = null;
+  let photo = "", before = null;                                        // the photo to edit (a data address), and the style and model of before it
   let timer = 0, tick = 0, round = 0, running = false, had = 0, count = 1, far = 0, began = 0, sending = false;
   const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
   const visible = () => document.body.dataset.view === "images";
@@ -109,15 +129,33 @@ function make() {
   const styleChosen = () => {
     const s = options.styles.find((x) => x.id === $("im-style").value), added = s.text.replace("{prompt}", "").replace(/^[.,\s]+/, "").trim();
     $("im-style-text").textContent = added ? `This style adds: ${added}` : "This style adds nothing to your text.";
-    $("im-model").disabled = !!s.model;
+    $("im-model").disabled = !!s.model && !photo;
     if (s.model && s.model !== $("im-model").value) { $("im-model").value = s.model; modelChosen(); }
   };
+  /** Edit this photo (a File, or an address), or none (null) again. Only some models can; the photo decides the shape. It stays for a next try. */
+  const edit = async (from) => {
+    const was = photo, can = (id) => options.models.find((m) => m.id === id)?.edit;
+    photo = from ? await shrink(from) : "";
+    if (photo && !was) {
+      before = [$("im-style").value, $("im-model").value];
+      $("im-style").value = options.styles.find((s) => !s.text.replace("{prompt}", "").trim())?.id || $("im-style").value;
+      if (!can($("im-model").value)) $("im-model").value = options.models.find((m) => m.edit).id;
+    } else if (!photo && was) [$("im-style").value, $("im-model").value] = before;
+    for (const o of $("im-model").options) o.disabled = !!photo && !can(o.value);
+    $("im-photo").hidden = !photo;
+    if (photo) $("im-photo-img").src = photo; else $("im-photo-img").removeAttribute("src");
+    $("im-size").hidden = !!photo;
+    $("im-prompt").placeholder = photo ? "What should change? For example: give me a red hat" : words;
+    styleChosen(); modelChosen();
+    if (photo) $("im-prompt").focus();
+  };
+  const words = $("im-prompt").placeholder;
   const more = (on) => { $("im-more").hidden = !on; $("im-all").setAttribute("aria-expanded", String(on)); };
   const grow = () => { const t = $("im-prompt"); t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight + 2, innerHeight * 0.3)}px`; };
   const keep = () => { try { sessionStorage.setItem(DRAFT, $("im-prompt").value); } catch { /* private mode */ } };
 
   const has = (id, v) => [...$(id).options].some((o) => o.value === v);
-  const remember = () => { try { localStorage.setItem(CHOICE, JSON.stringify(CHOSEN.map((id) => $(id).value))); } catch { /* private mode */ } };
+  const remember = () => { if (photo) return; try { localStorage.setItem(CHOICE, JSON.stringify(CHOSEN.map((id) => $(id).value))); } catch { /* private mode */ } };
   const recall = () => { try { (JSON.parse(localStorage.getItem(CHOICE)) || []).forEach((v, i) => { if (has(CHOSEN[i], v)) $(CHOSEN[i]).value = v; }); } catch { /* private mode */ } };
 
   // ---------------------------------------------------------------- the pictures
@@ -262,8 +300,8 @@ function make() {
     if (sending) return;
     if (running) { $("im-make").disabled = true; await api("/api/images/stop", { method: "POST" }).catch(() => {}); return follow(); }
     const wish = form({ prompt: $("im-prompt").value, style: $("im-style").value, model: $("im-model").value, size: $("im-size").value,
-      count: $("im-count").value, steps: $("im-steps").value, cfg: $("im-cfg").value, seed: $("im-seed").value });
-    if (!wish.prompt) { say("Describe the image first.", true); $("im-prompt").focus(); return; }
+      count: $("im-count").value, steps: $("im-steps").value, cfg: $("im-cfg").value, seed: $("im-seed").value, photo: photo.split(",")[1] });
+    if (!wish.prompt) { say(photo ? "Say what should change first." : "Describe the image first.", true); $("im-prompt").focus(); return; }
     say("");
     more(false);
     remember();
@@ -272,7 +310,7 @@ function make() {
     had = 0;
     $("im-job-prompt").textContent = wish.prompt;
     start();
-    card(0, "Encrypting and sending your text…", null);
+    card(0, photo ? "Encrypting and sending your photo…" : "Encrypting and sending your text…", null);
     $("im-scroll").scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
     button();
     try {
@@ -305,6 +343,13 @@ function make() {
   $("im-prompt").addEventListener("input", () => { keep(); grow(); });
   $("im-model").addEventListener("change", () => { modelChosen(); say($("im-model").title); });
   $("im-style").addEventListener("change", styleChosen);
+  $("im-add").addEventListener("click", () => $("im-file").click());
+  $("im-file").addEventListener("change", () => { const [f] = $("im-file").files; $("im-file").value = ""; if (f) edit(f).catch((e) => say(e.message, true)); });
+  $("im-photo-off").addEventListener("click", () => edit(null));
+  $("im-edit").addEventListener("click", async () => {
+    if (!big) return;                                                  // it is still being opened
+    try { await edit(big); $("im-prompt").value = ""; keep(); grow(); close(); $("im-prompt").focus(); } catch (e) { close(); say(e.message, true); }
+  });
   $("im-all").addEventListener("click", () => more($("im-more").hidden));
   $("im-hide").addEventListener("click", () => { $("im-job").hidden = true; });
   $("im-older").addEventListener("click", () => load(true).catch((e) => say(e.message, true)));
@@ -313,14 +358,15 @@ function make() {
   $("im-view").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") next(1); else if (e.key === "ArrowLeft") next(-1); });
   $("im-close").addEventListener("click", close);
   $("im-again").addEventListener("click", () => {
-    const s = open.settings;
+    const s = open.settings, needs = s.edited && !photo;
+    if (photo && !s.edited) edit(null);
     $("im-prompt").value = open.prompt;
     for (const [id, v] of [["im-style", s.style], ["im-model", s.model], ["im-size", s.size]]) if (has(id, v)) $(id).value = v;
     styleChosen(); modelChosen();
     $("im-steps").value = s.steps; $("im-cfg").value = s.cfg; $("im-seed").value = s.seed;
     close();
     keep(); grow(); more(true);
-    say("The seed is filled in too: empty it for a new variation.");
+    say(needs ? "This was an edited photo: add the photo again, it is not kept." : "The seed is filled in too: empty it for a new variation.");
     $("im-prompt").focus();
   });
   $("im-delete").addEventListener("click", async () => {

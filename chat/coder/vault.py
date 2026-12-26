@@ -117,13 +117,13 @@ class Courier:
             raise VaultError("the key did not arrive in one piece")
         return part
 
-    def open_text(self, text: Any, username: str, label: str = "browser input") -> bytes:
-        """The same parcel with what the user typed, at most 100 kB: in the browser (browse.py) or for an image (images.py)."""
-        return self._open(text, username, label)
+    def open_text(self, text: Any, username: str, label: str = "browser input", most: int = 140_000) -> bytes:
+        """The same parcel with what the user typed, at most 100 kB: in the browser (browse.py) or for an image (images.py, which allows more: a photo)."""
+        return self._open(text, username, label, most)
 
-    def _open(self, text: Any, username: str, label: str) -> bytes:
+    def _open(self, text: Any, username: str, label: str, most: int = 140_000) -> bytes:
         try:
-            if len(text) > 140_000:
+            if len(text) > most:
                 raise ValueError
             raw = base64.b64decode(text, validate=True)
             if len(raw) < 93:
