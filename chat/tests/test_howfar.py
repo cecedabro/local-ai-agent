@@ -62,3 +62,12 @@ def test_odd_answers_of_the_engine():
     for t, e in enumerate([{"stage": "loading", "pass": None, "at": None, "of": None}, {"stage": "sampling", "at": 99, "of": 8}, {"stage": "loading", "at": 1, "of": 3}, {"stage": "something"}]):
         far.heard(e, t)
         assert 0 <= far.now(t)["pct"] <= 99
+
+
+def test_a_model_that_loads_during_the_first_step_does_not_spoil_the_time_left():
+    """A real image from cold (2026-12-26): the first step took 5 s with the loading, the others half a second. It said 29 s left."""
+    far, left = HowFar({"text": 1.5, "step": 0.75, "decode": 1}, 8), []
+    for t, stage, turn, at in [(0.5, "loading", 0, 0), (3, "preparing", 1, 0), (4, "loading", 1, 0), (7, "sampling", 1, 1), (7.5, "sampling", 1, 2), (8, "sampling", 1, 3), (9, "sampling", 1, 5)]:
+        far.heard({"stage": stage, "pass": turn, "at": at, "of": 8 if stage == "sampling" else 1}, t)
+        left.append(far.now(t)["left_s"])
+    assert max(left) < 10 and left[3:] == sorted(left[3:], reverse=True)

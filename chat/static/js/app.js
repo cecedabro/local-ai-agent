@@ -9,6 +9,7 @@ import { pickModel, watchModel } from "./model.js";
 import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
 import { setupImages } from "./images.js";
+import { isPicture, smaller } from "./photo.js";
 
 const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
@@ -316,18 +317,50 @@ function typedText(content) { return content.split("\n\nFile ")[0]; }
  *              doneMeta(its .meta2, m.content, m.tokens, m.tps, m.stopped, () => the text of the last
  *              ".u .msg.user" in #messages at this moment, or "")
  */
+const pictures = new Map();                       // file id -> its address in this page: once fetched, a picture is not fetched again
+/** The files of your message (SPEC §16.7): a picture is shown, another file is its name. Then call showPictures(). */
+function sentFiles(files) {
+  return (files || []).map((f) => (f.kind === "image" ? `<button type="button" class="pic" data-pic="${Number(f.id)}" title="${esc(f.name)}"><img alt="${esc(f.name)}"></button>`
+    : `<span class="file">${esc(f.name)}</span>`)).join("");
+}
+/** An <img> by itself would ask outside the sealed channel, so the pictures come with fetch. */
+function showPictures(root) {
+  root.querySelectorAll(".pic:not([data-on])").forEach(async (b) => {
+    b.dataset.on = "1";
+    const id = Number(b.dataset.pic);
+    try {
+      if (!pictures.has(id)) {
+        const r = await api(`/api/files/${id}`);
+        if (!r.ok) throw new Error("gone");
+        pictures.set(id, URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "image/jpeg" })));
+      }
+      const img = b.querySelector("img");
+      img.addEventListener("load", () => state.follow?.stick());                  // it takes room once it is there
+      img.src = pictures.get(id);
+    } catch { const name = document.createElement("span"); name.className = "file"; name.textContent = b.title; b.replaceWith(name); }
+  });
+}
+/** A picture in the chat, large; a tap or Esc closes it. */
+function openPicture(src) {
+  const d = document.createElement("dialog");
+  d.className = "pic-view";
+  d.innerHTML = '<img alt="">';
+  d.firstChild.src = src;
+  d.addEventListener("click", () => d.close());
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
 function drawMessage(m) {
   if (m.role === "summary") {
     $("#messages").insertAdjacentHTML("beforeend", '<div class="note summary">Earlier messages summarised</div>');
     return;
   }
   if (m.role === "user") {
-    let chips = "";
-    if (m.files) {
-      chips = m.files.map((f) => `<span class="file">${esc(f.name)}</span>`).join("");
-    }
     const text = esc(m.files && m.files.length ? typedText(m.content) : m.content);   // always escaped
-    $("#messages").insertAdjacentHTML("beforeend", `<div class="u">${chips}<div class="msg user">${text}</div></div>`);
+    $("#messages").insertAdjacentHTML("beforeend", `<div class="u">${sentFiles(m.files)}<div class="msg user">${text}</div></div>`);
+    showPictures($("#messages").lastElementChild);
     return;
   }
   // assistant
@@ -397,6 +430,8 @@ async function stopAnswer() {
   */
 async function send() {
   // 0. text = #input value trimmed; nothing to send when !text && !state.files.length, or when state.busy.
+  if (state.busy) return;
+  while (state.uploads) await state.uploads;            // a photo that is still on its way goes along
   const text = $("#input").value.trim();
   if (!text && !state.files.length) return;
   if (state.busy) return;
@@ -418,12 +453,10 @@ async function send() {
     if (welcome) welcome.remove();
 
     // Draw user message
-    let userChips = "";
-    if (state.files.length) {
-      userChips = state.files.map((f) => `<span class="file">${esc(f.name)}</span>`).join("");
-    }
+    const userChips = sentFiles(state.files);
     const userText = state.files.length ? esc(typedText(text)) : esc(text);
     $("#messages").insertAdjacentHTML("beforeend", `<div class="u">${userChips}<div class="msg user">${userText}</div></div>`);
+    showPictures($("#messages").lastElementChild);
     flyFrom($("#messages").lastElementChild, $("#send"));
 
     // Clear #input, #file-chips and state.files (the ids go with the message)
@@ -750,25 +783,37 @@ function drawContext(ctx) {
  *     add `<span class="file" data-kind="KIND">NAME <small>TOKENS</small><button class="x" data-remove="ID">×</button></span>`
  *     to #file-chips (KIND, NAME escaped).
  */
-async function uploadFile(file) {
+function uploadFile(file) {
+  const mine = (state.uploads || Promise.resolve()).then(() => uploadOne(file)).finally(() => { if (state.uploads === mine) state.uploads = null; });
+  state.uploads = mine;
+  return mine;
+}
+function refused(name, why) {
+  const chip = document.createElement("span");
+  chip.className = "file err";
+  chip.textContent = name + ": " + why;
+  $("#file-chips").appendChild(chip);
+  setTimeout(() => chip.remove(), 6000);
+}
+async function uploadOne(file) {
   let f;
+  let wait = null;
+  if (isPicture(file)) {                                // SPEC §16.7
+    if (state.profile === "evidence") { refused(file.name, "Clear Source can't look at pictures. Start a General chat for that."); return; }
+    wait = document.createElement("span");
+    wait.className = "file";
+    wait.textContent = "Adding your photo…";
+    $("#file-chips").appendChild(wait);
+    try { file = await smaller(file); } catch (e) { wait.remove(); refused(file.name, e.message); return; }
+  }
   let res;
   try {
     const fd = new FormData();
     fd.set("file", file);
     res = await api("/api/files", { method: "POST", body: fd });
     f = await res.json();
-  } catch { return; }
-  if (!res.ok) {
-    const err = esc(f?.error || "could not upload");
-    const name = esc(file.name);
-    const chip = document.createElement("span");
-    chip.className = "file err";
-    chip.textContent = name + ": " + err;
-    $("#file-chips").appendChild(chip);
-    setTimeout(() => chip.remove(), 6000);
-    return;
-  }
+  } catch { if (wait) refused(file.name, "could not upload"); return; } finally { wait?.remove(); }
+  if (!res.ok) { refused(file.name, f?.error || "could not upload"); return; }
   state.files.push(f);
   const tokens = f.tokens >= 1000 ? Math.round(f.tokens / 1000) + "k tokens" : f.tokens + " tokens";
   const kind = esc(f.kind);
@@ -777,7 +822,12 @@ async function uploadFile(file) {
   const chip = document.createElement("span");
   chip.className = "file";
   chip.dataset.kind = kind;
-  chip.innerHTML = name + " <small>" + tokens + "</small><button class=\"x\" data-remove=\"" + id + "\">&times;</button>";
+  if (f.kind === "image") {
+    pictures.set(id, URL.createObjectURL(file));
+    chip.classList.add("photo");
+    chip.innerHTML = `<img alt="${name}"><button class="x" type="button" title="Remove" aria-label="Remove ${name}" data-remove="${Number(id)}">&times;</button>`;
+    chip.firstChild.src = pictures.get(id);
+  } else chip.innerHTML = name + " <small>" + tokens + "</small><button class=\"x\" data-remove=\"" + id + "\">&times;</button>";
   $("#file-chips").appendChild(chip);
 }
 
@@ -801,12 +851,17 @@ function setupFiles() {
     e.preventDefault();
     for (const file of list) await uploadFile(file);
   });
+  $("#messages").addEventListener("click", (e) => {
+    const src = e.target.closest(".pic")?.querySelector("img").src;
+    if (src) openPicture(src);
+  });
   $("#file-chips").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-remove]");
     if (!btn) return;
     const id = Number(btn.dataset.remove);
     state.files = state.files.filter((ff) => ff.id !== id);
     btn.closest("span.file").remove();
+    api(`/api/files/${id}`, { method: "DELETE" }).catch(() => {});                  // not sent, so not kept
   });
 }
 

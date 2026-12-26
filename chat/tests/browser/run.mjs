@@ -86,6 +86,7 @@ async function main() {
     catch (e) { failures.push(name); console.log("FAIL " + name + ": " + e.message); }
   }
 
+  const shot = async (name) => { if (process.env.SHOTS) (await import("node:fs")).writeFileSync(join(process.env.SHOTS, name), Buffer.from((await cmd("Page.captureScreenshot", { format: "png" })).data, "base64")); };
   await check("smoke: password sign-in, send a message, answer finishes", async () => {
     await go("/login");
     await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
@@ -359,6 +360,36 @@ async function main() {
     if (!/<b>please<\/b>/.test(await ev(`[...document.querySelectorAll('.u .msg.user')].pop().textContent`))) throw new Error("typed text lost");
   });
 
+  await check("a picture in a chat: smaller before it is sent, a thumbnail, in your message, large, again after a reload (SPEC §16.7)", async () => {
+    await go("/");
+    await waitFor(() => ev(`!!document.getElementById('composer')`), 5000, "the chat page");
+    await ev(`document.getElementById('profile').click()`);
+    await ev(`document.querySelector('#pmenu .opt[data-profile=general]').click()`);
+    await ev(`document.getElementById('new-chat').click()`);
+    await sleep(400);
+    const add = (name) => ev(`(async()=>{const c=document.createElement('canvas');c.width=3000;c.height=2000;const g=c.getContext('2d');g.fillStyle='#2a7';g.fillRect(0,0,3000,2000);g.fillStyle='#fd4';g.fillRect(900,500,1200,900);
+      const b=await new Promise(r=>c.toBlob(r,'image/png')),d=new DataTransfer();d.items.add(new File([b],'${name}',{type:'image/png'}));
+      const i=document.getElementById('file-input');i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    const thumb = `document.querySelectorAll('#file-chips .file.photo img').length`;
+    await add("a.png"); await waitFor(() => ev(`${thumb}===1`), 8000, "the thumbnail");
+    await add("b.png"); await waitFor(() => ev(`${thumb}===2`), 8000, "the second thumbnail");
+    await sleep(300); await shot("chat-photo-chip.png");
+    await ev(`document.querySelector('#file-chips .photo button').click()`);
+    await waitFor(() => ev(`${thumb}===1`), 3000, "one to be taken away");
+    await sendText("what is on this picture?");
+    await idle();
+    const mine = `[...document.querySelectorAll('.u')].pop()`;
+    await waitFor(() => ev(`${mine}.querySelectorAll('.pic img').length===1&&${mine}.querySelector('.pic img').naturalWidth===1536`), 5000, "the picture in your message, made smaller");
+    if ((await ev(`${mine}.querySelector('.msg.user').textContent`)) !== "what is on this picture?") throw new Error("your text");
+    await ev(`${mine}.scrollIntoView({block:"start"})`); await sleep(300); await shot("chat-photo.png");
+    await ev(`${mine}.querySelector('.pic').click()`);
+    await waitFor(() => ev(`!!document.querySelector('dialog.pic-view[open] img')?.naturalWidth`), 3000, "the picture, large");
+    await ev(`document.querySelector('dialog.pic-view').click()`);
+    await waitFor(() => ev(`!document.querySelector('dialog.pic-view')`), 3000, "it to close");
+    await cmd("Page.reload"); await sleep(1200); await waitFor(() => ev("document.readyState==='complete'"), 15000, "the page again");
+    await waitFor(() => ev(`${mine}?.querySelector('.pic img')?.naturalWidth===1536`), 6000, "the picture after a reload");
+  });
+
   await check("round 15: honest top bar, menu tick, context bar, phone sizes, folded sources, sign out", async () => {
     await go("/");
     await waitFor(() => ev(`!!document.querySelector('#convs .conv')`), 5000, "the chats");
@@ -608,7 +639,6 @@ async function main() {
   });
   /** Images (SPEC §22), while the lock is on: from the sidebar to a picture, every step on the page, the rule, use again, delete, and back to the chat. */
   const images = async (click, says, bodies) => {
-    const shot = async (name) => { if (process.env.SHOTS) (await import("node:fs")).writeFileSync(join(process.env.SHOTS, name), Buffer.from((await cmd("Page.captureScreenshot", { format: "png" })).data, "base64")); };
     const want = async (expr, what) => { if (!(await ev(expr))) throw new Error(what); };
     const seen = (sel) => `!!document.querySelector('${sel}')?.offsetParent`;
     await want(`document.querySelector('#open-images').getBoundingClientRect().top>document.querySelector('#new-chat').getBoundingClientRect().bottom-1&&document.querySelector('#open-images').getBoundingClientRect().bottom<document.querySelector('#search').getBoundingClientRect().top+1`, "Images is not right below New chat");

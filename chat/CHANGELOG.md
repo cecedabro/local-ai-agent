@@ -3,6 +3,11 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Dewdrop can look at pictures** in General and Uncensored: the paperclip, paste or drag. Ask what is on a photo, or let it read a receipt or a screenshot. One picture takes about 6 seconds;
+  it sees the newest 6 of a chat. A photo gets smaller on your device first, without the place and the camera, and is kept encrypted like the rest of the chat. Clear Source stays text only.
+- **Deleting a chat now also deletes its files.** They stayed behind, encrypted but unreachable. A photo you take off a message before sending is deleted too.
+- **Fixed: a message could leave before its file was there.** Sending waits for the upload.
+- The time left in Images no longer goes wrong when the model is loaded during the first step.
 - **A smooth progress bar in Images.** The bar and its numbers move all the time and show the time left, from the steps the PC really did. Under it are the PC's own live numbers: how busy the
   graphics card is, its memory, power and temperature, and the speed of the disk while a model loads.
 - **Fixed: a video could stand still for minutes** (10 minutes for 3 seconds of video, now 2). The PC ran into a limit of Windows on memory for the graphics card.

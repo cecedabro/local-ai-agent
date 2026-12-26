@@ -102,6 +102,21 @@ def test_other_profiles_ask_for_coder(app, gw):
     assert {r["body"]["model"] for r in gw.chat_requests()} == {"coder"}
 
 
+def test_with_a_picture_nothing_sexual_about_children(app, gw):
+    """SPEC §16.7: the rule for making images, also for talking about a picture; and only while a picture is in view."""
+    give(app, "uncensored")
+    c = signed_in(app)
+    cid, plain = new_chat(c).json()["id"], new_chat(c).json()["id"]
+    from test_pictures import photo
+    fid = c.post("/api/files", files={"file": ("a.jpg", photo(), "image/jpeg")}).json()["id"]
+    say = lambda chat, text, ids=(): c.post(f"/api/chats/{chat}/messages", json={"content": text, "files": list(ids)}).status_code  # noqa: E731
+    assert say(cid, "a nude child", [fid]) == 400 and not gw.chat_requests()
+    assert say(cid, "what do you see?", [fid]) == 200
+    assert isinstance(gw.chat_requests()[-1]["body"]["messages"][-1]["content"], list)
+    assert say(cid, "a nude child") == 400, "the picture is still in view"
+    assert len(gw.chat_requests()) == 1 and say(plain, "my child is 6, what do I cook?") == 200
+
+
 def test_taking_the_right_away_closes_old_chats(app, gw):
     give(app, "chat", "uncensored")
     c = signed_in(app)

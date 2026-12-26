@@ -45,6 +45,7 @@ class Agent:
         self.failed = ""                       # why the last switch failed; sent until the service says "coder"
         self.loading_since: float | None = None
         self.next_beat = 0.0
+        self.watch_until = 0.0
         self.watched = False                   # somebody looks at a progress bar: tell twice a second, with the meters
         self.smi = smi or shutil.which("nvidia-smi", path="/usr/lib/wsl/lib:/usr/bin") or ""
         self.disk_was: tuple[float, int] | None = None
@@ -164,7 +165,9 @@ class Agent:
         else:
             self.disk_was = None
         out = self.report(body)
-        self.watched = bool(out and out.get("watch"))
+        if out and out.get("watch"):
+            self.watch_until = self.clock() + 10             # between loading and drawing there is a moment without either
+        self.watched = self.clock() < self.watch_until
         if out is None or out.get("want") not in MODELS:
             return                                   # service away: leave the PC as it is
         want = out["want"]

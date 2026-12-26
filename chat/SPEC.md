@@ -710,6 +710,23 @@ The file work lives in a new module `chat/coder/files.py` (pure functions, no da
 - A finished assistant answer's meta row has a `.dl` button that opens `.dl-menu` with links to the export of §16.5:
   Markdown, Word, PDF, HTML.
 
+### 16.7 Pictures in a chat
+The model can look at pictures (General and Uncensored; `mmproj` on the PC, `pc/llama/llama-server.env`).
+
+- **Browser** (`photo.js`, shared with the image editor): a picture (also `.heic` where the browser opens it) is drawn again as a JPEG of at most 1536 pixels, so the place and the camera
+  in the file never leave the device. The chip is a thumbnail. In your message it is `<button class="pic" data-pic=ID><img></button>`, fetched through the sealed channel; a tap shows it
+  large (`dialog.pic-view`). Sending waits for an upload that is still busy.
+- **Server** (`files.picture`): `.png`, `.jpg`, `.jpeg` and `.webp` → kind `image`; at most 40 million pixels. It keeps only its own clean JPEG, name ending in `.jpg`, encrypted like every
+  file (§20); `tokens` = one per 32 × 32 pixels. Unreadable → 415.
+- **To the model** (`context.context_messages`): the text of the message gets `\n\nFile <name>: (picture)`, and the message's content becomes a list: its pictures as `image_url` parts with a
+  `data:` address, then the text. Only the newest `PICTURES_MOST` = 6 of the chat since the last summary go along; the older ones stay in the chat for you. A summary keeps only what was
+  said about a picture.
+- **Refused** with **400** (`context.no_pictures`): more than 6 in one message; any in Clear Source (it reads text only); and in Uncensored, with a picture in view, a text the rule
+  `no_sexual_images_of_children` (§22) refuses. That rule reads the text, it can't see who is on a picture.
+- **Gone is gone**: deleting a chat deletes its files. The × on a chip → `DELETE /api/files/<id>` (only what was never sent, else **404**). Pictures that were uploaded and not sent are deleted
+  at the first upload a day later.
+- Judge: `test_pictures.py`, and "a picture in a chat" in `browser/run.mjs`.
+
 ## 17. Your password: change it, see what you type
 
 Passwords are stored only as argon2id hashes (§2), so nobody can read one back, not even an admin. Instead:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import html
 import io
+import math
 import os
 import re
 import urllib.parse
@@ -14,10 +15,14 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 import openpyxl
+from PIL import Image, ImageOps
 
 MAX_UPLOAD = 10 * 1024 * 1024
 MAX_TEXT = 200_000
 MAX_PAGES = 300
+PICTURES = ("png", "jpg", "jpeg", "webp")
+PICTURE_PIXELS, PICTURE_SIDE = 40_000_000, 1536
+PICTURES_MOST = 6                              # in one message, and in what the model sees of a chat: each takes up to 2300 tokens
 MAX_ZIP_ENTRIES = 2000
 MAX_UNZIPPED = 50 * 1024 * 1024
 MAX_XLSX_ROWS = 5000
@@ -30,6 +35,7 @@ MIME = {
     "text": "text/plain; charset=utf-8",
     "csv": "text/csv; charset=utf-8",
     "html": "text/html; charset=utf-8",
+    "image": "image/jpeg",
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -64,6 +70,8 @@ def kind_of(name: str) -> str:
         return "csv"
     elif ext in ("doc", "xls"):
         raise FileError(415, "Save it as .docx or .xlsx first.")
+    elif ext in PICTURES:
+        return "image"
     else:
         return "text"
 
@@ -222,6 +230,9 @@ def read_upload(name: str, data: bytes) -> dict:
     if len(data) > MAX_UPLOAD:
         raise FileError(413, "That file is too big (max 10 MB).")
     kind = kind_of(name)
+    if kind == "image":
+        jpeg, tokens = picture(data)
+        return {"kind": kind, "text": "", "data": jpeg, "tokens": tokens}
     if kind == "pdf":
         import pypdf
         try:
@@ -275,6 +286,42 @@ def fence(text: str) -> str:
     if longest >= 3:
         return "`" * (longest + 1)
     return "```"
+
+
+def open_picture(data: bytes) -> Image.Image:
+    """Only the pixels of a picture, upright: no place, camera or name that was hidden in the file."""
+    try:
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as im:
+            if im.width * im.height > PICTURE_PIXELS:
+                raise FileError(413, "This photo is too big.")
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+    except (TypeError, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise FileError(415, "This file is not a photo that Dewdrop can open.") from None
+    flat = Image.new("RGB", im.size, "white")
+    flat.paste(im, mask=im.getchannel("A"))
+    return flat
+
+
+def picture(data: bytes) -> tuple[bytes, int]:
+    """A picture for a chat (SPEC §16.7): a clean JPEG of at most PICTURE_SIDE pixels wide or high, and about how many tokens the model reads it as."""
+    im, out = open_picture(data), io.BytesIO()
+    im.thumbnail((PICTURE_SIDE, PICTURE_SIDE), Image.Resampling.LANCZOS)
+    im.save(out, "JPEG", quality=90)
+    return out.getvalue(), math.ceil(im.width / 32) * math.ceil(im.height / 32) + 2
+
+
+def picture_name(name: str) -> str:
+    return (name.rsplit(".", 1)[0] or "picture")[:116] + ".jpg"
+
+
+def attach_picture(name: str) -> str:
+    """What an attached picture adds to the text of a message; the picture itself goes along in context.context_messages."""
+    return f"\n\nFile {name}: (picture)"
+
+
+def without_pictures(text: str) -> str:
+    """For the title of a chat."""
+    return re.sub(r"\n\nFile [^\n]*: \(picture\)", "", text) or "A picture"
 
 
 def attach_block(name: str, text: str) -> str:

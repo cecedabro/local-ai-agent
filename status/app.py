@@ -939,7 +939,8 @@ class ModelSwitch:
         self.used: float | None = None                     # last request to it
         self.error, self.error_at, self.error_model = "", None, ""
         self.watch = LoadWatch()
-        self.gauges: dict[str, int] = {}                   # the PC's meters, by its last report
+        self.gauges: dict[str, int] = {}                   # the PC's meters
+        self.gauged = 0.0                                  # when it told them
 
     def fresh(self) -> bool:
         limit = self.FRESH if self.since is None else self.FRESH_SWITCHING     # a restart blocks its polls a while
@@ -1032,8 +1033,9 @@ class ModelSwitch:
         now = self.app.clock()
         self.seen, self.off = now, bool(body.get("off"))
         self.loaded = body.get("loaded") if body.get("loaded") in MODELS else None
-        self.gauges = {k: body["pc"][k] for k, most in GAUGES.items()
-                       if type(body["pc"].get(k)) is int and 0 <= body["pc"][k] <= most} if isinstance(body.get("pc"), dict) else {}
+        if isinstance(body.get("pc"), dict):               # a report without them says nothing about them
+            self.gauges = {k: body["pc"][k] for k, most in GAUGES.items() if type(body["pc"].get(k)) is int and 0 <= body["pc"][k] <= most}
+            self.gauged = now
         if isinstance(body.get("models"), list):           # an older switch service doesn't say: the two of before
             self.can = {m for m in body["models"] if m in MODELS}
         if body.get("failed") and self.target != "coder":
@@ -1061,7 +1063,7 @@ class ModelSwitch:
 
     def pc(self) -> dict | None:
         """The PC's meters of this moment (SPEC §17), or None when it didn't say or that is long ago."""
-        return dict(self.gauges) if self.gauges and self.seen is not None and self.app.clock() - self.seen < 6 else None
+        return dict(self.gauges) if self.gauges and self.app.clock() - self.gauged < 6 else None
 
     def expected(self, model: str) -> int:
         with self.app.lock:
@@ -1203,7 +1205,7 @@ class Gateway:
             self.switch.tick(bool(self.running), self._next())
             self.cond.notify_all()
             return {"want": self.switch.target,            # watch: somebody looks at a progress bar, so tell more often
-                    "watch": self.switch.since is not None or bool(self.running and self.switch.target == "image")}
+                    "watch": self.switch.since is not None or self.switch.target == "image" and bool(self.running or self.waiting)}
 
     def model_status(self, about: str = "uncensored") -> dict:
         with self.cond:

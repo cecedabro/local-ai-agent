@@ -143,7 +143,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     rounds = 0
     web = webroute.for_profile(chat["profile"], settings)          # Uncensored: through the VPN or not at all
     may_open = openable.for_chat(db, chat, cfg)                    # only addresses the user or a search gave
-    surf = browser(may_open, stop, next((str(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")) \
+    surf = browser(may_open, stop, next((context.text_of(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")) \
         if browser and cfg.get("web") else None                    # SPEC §21, only for who has the right
     if surf:
         specs = specs + browse.SPECS
@@ -387,7 +387,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         msgs = db.get_messages(chat["id"], chat["username"])
         first_user = next((m for m in msgs if m["role"] == "user"), None)
         if first_user:
-            db.update_chat_title(chat["id"], chat["username"], make_title(first_user["content"]))
+            db.update_chat_title(chat["id"], chat["username"], make_title(files.without_pictures(first_user["content"])))
 
     # Step 7
     chat = db.get_chat(chat["id"], chat["username"])

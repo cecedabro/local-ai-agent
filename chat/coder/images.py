@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import binascii
 import io
 import json
 import logging
@@ -19,12 +18,12 @@ from typing import Any, Callable
 import av
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
-from PIL import Image, ImageOps
+from PIL import Image
 
 from studio import engine, rules
 from studio.store import Damaged, Store
 
-from . import gateway, inside, vault
+from . import files, gateway, inside, vault
 from .howfar import HowFar
 
 log = logging.getLogger("dewdrop.images")
@@ -32,7 +31,6 @@ RIGHT = "images"                               # given by name; an admin does no
 LABEL = "image prompt"                         # what the browser seals, as in lock.js `parcel`
 THUMB = 512
 SEALED_MOST = 10_000_000                       # a form with a photo in it
-PHOTO_PIXELS = 40_000_000
 PAGE = 60
 TYPES = {"image": ("image/png", "png"), "video": ("video/mp4", "mp4"), "thumb": ("image/webp", "webp")}
 MARK = "Made with AI in Dewdrop"               # in the file itself: LTX-2.5's licence wants a video to say so. Never the text it was made from.
@@ -119,17 +117,11 @@ def video_parts(mp4: bytes) -> dict[str, bytes]:
 def open_photo(text: Any) -> Image.Image:
     """The photo to edit, from the form. Only the pixels go on: no place, camera or name that was hidden in the file. It is not stored."""
     try:
-        with Image.open(io.BytesIO(base64.b64decode(text, validate=True)), formats=("JPEG", "PNG", "WEBP")) as im:
-            if im.width * im.height > PHOTO_PIXELS:
-                raise engine.Wrong("This photo is too big.")
-            im = ImageOps.exif_transpose(im).convert("RGBA")
-    except engine.Wrong:
-        raise
-    except (TypeError, ValueError, binascii.Error, OSError, SyntaxError, Image.DecompressionBombError):
+        return files.open_picture(base64.b64decode(text, validate=True))
+    except files.FileError as e:
+        raise engine.Wrong(str(e)) from None
+    except (TypeError, ValueError):
         raise engine.Wrong("This file is not a photo that Dewdrop can open.") from None
-    flat = Image.new("RGB", im.size, "white")
-    flat.paste(im, mask=im.getchannel("A"))
-    return flat
 
 
 def for_engine(photo: Image.Image, width: int, height: int) -> str:

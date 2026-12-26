@@ -14,6 +14,7 @@ import resource
 import secrets
 import traceback
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -832,17 +833,31 @@ def create_app(settings: dict | None = None) -> FastAPI:
         content = await file_obj.read(files.MAX_UPLOAD + 1)
         name = re.split(r"[/\\]", file_obj.filename or "")[-1][:120] or "upload"
         try:
-            got = files.read_upload(name, content)
+            got = await asyncio.to_thread(files.read_upload, name, content)
         except files.FileError as e:
             return JSONResponse({"error": str(e)}, status_code=e.status)
+        if got["kind"] == "image":                        # SPEC §16.7: only the clean, smaller copy is kept
+            content, name = got["data"], files.picture_name(name)
+            app.state.db.delete_unsent(username, before=(datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
         file_id = app.state.db.add_file(username, name, len(content), content, kind=got["kind"], text=got["text"])
         return JSONResponse({
             "id": file_id,
             "name": name,
             "size": len(content),
             "kind": got["kind"],
-            "tokens": profiles.tokens(got["text"] or ""),
+            "tokens": got.get("tokens") or profiles.tokens(got["text"] or ""),
         }, status_code=201)
+
+    @app.delete("/api/files/{file_id}")
+    async def api_delete_file(request: Request, file_id: int) -> Response:
+        """Take back an upload that was not sent yet (SPEC §16.7)."""
+        r = _require_session(request, app.state.db)
+        if isinstance(r, Response):
+            return r
+        csrf = _require_csrf(request)
+        if isinstance(csrf, Response):
+            return csrf
+        return JSONResponse({"ok": True}) if app.state.db.delete_unsent(r[0], file_id) else JSONResponse({"error": "not found"}, status_code=404)
 
     def _download(data: bytes, name: str, kind: str) -> Response:
         resp = Response(content=data, media_type=files.MIME.get(kind, "application/octet-stream"))
@@ -938,12 +953,15 @@ def create_app(settings: dict | None = None) -> FastAPI:
             return JSONResponse({"error": "Type a message first."}, status_code=400)
         if len(content) > 20000:
             return JSONResponse({"error": "That message is too long."}, status_code=413)
-        for fid in file_ids:
-            if not db.get_file(fid, username):
-                return JSONResponse({"error": "One or more files not found."}, status_code=400)
-        for fid in file_ids:
-            f = db.get_file(fid, username)
-            content += files.attach_block(f["name"], db.get_file_text(fid) or "")
+        attached = [db.get_file(fid, username) for fid in file_ids]
+        if not all(attached):
+            return JSONResponse({"error": "One or more files not found."}, status_code=400)
+        pictures = sum(f["kind"] == "image" for f in attached)
+        why = context.no_pictures(chat, pictures, content, db)                      # SPEC §16.7
+        if why:
+            return JSONResponse({"error": why}, status_code=400)
+        for f in attached:
+            content += files.attach_picture(f["name"]) if f["kind"] == "image" else files.attach_block(f["name"], db.get_file_text(f["id"]) or "")
         msg_id = db.add_message(chat_id, "user", content)
         if file_ids:
             db.add_message_files(msg_id, file_ids)
@@ -1087,7 +1105,6 @@ def create_app(settings: dict | None = None) -> FastAPI:
         invite = app.state.db.get_invite_by_token_hash(hashlib.sha256(token.encode()).hexdigest())
         if invite is None:
             return JSONResponse({"error": "invalid token"}, status_code=400)
-        from datetime import datetime, timezone
         if datetime.fromisoformat(invite["expires"]) < datetime.now(timezone.utc):
             return JSONResponse({"error": "invite expired"}, status_code=400)
         if invite.get("used_by") is not None:
@@ -1387,7 +1404,6 @@ def _device_id(request: Request) -> int | None:
 
 
 def _age_seconds(iso: str) -> float:
-    from datetime import datetime, timezone
     try:
         return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
     except ValueError:
