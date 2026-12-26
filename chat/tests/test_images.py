@@ -121,7 +121,7 @@ def test_make_look_and_delete(app, me, gw, tmp_path):
 def test_a_video(app, me, gw, tmp_path, caplog):
     gw.video = mp4(secret=SECRET)
     r = make(app, me, model="wan22", seconds=3, size="Tall", seed=7)
-    assert r.status_code == 202 and (r.json()["video"], r.json()["passes"]) == (True, 2), r.text
+    assert r.status_code == 202 and (r.json()["video"], r.json()["steps"]) == (True, 4), r.text
     st, job = finished(me), gw.jobs[0]
     assert st["error"] == "" and len(st["made"]) == 1 and gw.picks == ["image"]
     assert (job["width"], job["height"], job["frames"], job["fps"], job["seed"], "count" in job) == (480, 832, 49, 16, 7, False)
@@ -280,10 +280,10 @@ def test_stop_one_at_a_time_and_the_lock_waits(app, me, gw):
     assert make(app, me).status_code == 202
     for _ in range(100):
         st = me.get("/api/images/now").json()
-        if st["at"]:
+        if st["step"] > 1:
             break
         time.sleep(0.02)
-    assert st["stage"] == "sampling" and st["of"] == 8 and st["elapsed_s"] >= 0 and st["count"] == 1 and SECRET not in json.dumps(st)
+    assert st["stage"] == "sampling" and st["steps"] == 8 and 0 < st["pct"] < 99 and st["left_s"] > 0 and st["pc"]["gpu"] == 98 and st["elapsed_s"] >= 0 and st["count"] == 1 and SECRET not in json.dumps(st)
     assert make(app, me).status_code == 409 and images.is_drawing(app, "cedric")
     assert me.post("/api/images/stop").status_code == 200
     assert finished(me)["error"] == "Stopped." and gw.left.wait(5)     # the gateway sees that we left, and stops the engine

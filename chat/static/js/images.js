@@ -1,7 +1,7 @@
 // Images in the app (chat/SPEC.md §22). ES module. Human-owned. app.js starts it; the chat stays where it is while Images is open. The text goes encrypted
 // to Dewdrop's server (parcel), so Cloudflare in between can't read it. A job goes on when the page closes: the page only asks how far it is.
 import { lockInfo, parcel } from "./lock.js";
-import { IMAGES, label, percent, pickModel, watchModel } from "./model.js";
+import { Glide, IMAGES, label, percent, pickModel, watchModel } from "./model.js";
 
 const $ = (id) => document.getElementById(id);
 const JSON_HEAD = { "Content-Type": "application/json", "X-Coder": "1" };
@@ -36,25 +36,39 @@ async function shrink(from) {                     // a File, or the address of a
   } finally { if (own) URL.revokeObjectURL(url); }
 }
 
-const STAGES = {
-  loading: [1, "Loading the image model into the graphics card…", 8], preparing: [2, "Reading your text…", 12], sampling: [2, "Drawing…", 15],
-  vae_decode: [2, "Turning it into pictures…", 90], encoding: [2, "Finishing…", 94], saving: [3, "Encrypting and saving…", 97],
-};
-/** What happens now: which of the four steps (sent, model, drawing, saved), the words, and how far in all (null: nobody knows). `model` is the
- * last answer about the model on the PC. */
+const STAGES = { loading: [1, "Loading the image model…"], preparing: [2, "Reading your text…"], sampling: [2, "Drawing…"], tiling: [2, "Turning it into a picture you can see…"],
+  vae_decode: [2, "Turning it into a picture you can see…"], encoding: [2, "Finishing…"], saving: [3, "Encrypting and saving…"] };
+const SWITCH = 4;                               // the part of the bar (%) for the PC changing models
+/** What happens now: which of the four steps (sent, model, drawing, saved), the words, how far in all (0–100; null: nobody knows) and the seconds left
+ * (null: not known). `st` is the server's estimate, made of the steps the engine really did; `model` is the last answer about the model on the PC. */
 export function progress(st, model) {
   if (!STAGES[st.stage]) {                      // not with the engine yet
-    const ready = model?.model === "image" && model.state === "ready";
-    return { step: 1, text: (!ready && model && ["switching", "waiting"].includes(model.state) && label(model, IMAGES)) || "Waiting for the PC to start…", pct: null };
+    const mine = model?.model === "image", busy = model && ["switching", "waiting"].includes(model.state);
+    return { step: 1, text: (busy && label(model, IMAGES)) || "Waiting for the PC to start…", pct: mine && model.state === "switching" ? SWITCH * percent(model) / 100 : null, left: null };
   }
-  let [step, text, pct] = STAGES[st.stage];
-  if (st.stage === "sampling" && st.of > 0) {
-    const passes = st.passes || 1, before = passes > 1 ? Math.min(st.pass || 1, passes) - 1 : 0;      // Wan draws in two rounds, with two models
-    text = `Drawing: step ${before * st.of + Math.min(st.at, st.of)} of ${passes * st.of}`;
-    pct = 15 + 73 * (before + Math.min(1, st.at / st.of)) / passes;
-    if (model?.video) text += ". A video takes minutes; you can close the page";
-  }
-  return { step, text, pct };
+  let [step, text] = STAGES[st.stage];
+  if (step < 3 && st.step > 0 && ["loading", "preparing", "sampling"].includes(st.stage)) [step, text] = [2, `Drawing: step ${st.step} of ${st.steps}`];
+  if (st.video && step === 2) text += st.stage === "encoding" ? "" : " · you can close the page";
+  return { step, text, pct: SWITCH + (100 - SWITCH) * (st.pct || 0) / 100, left: st.left_s ?? null };
+}
+/** Seconds in words: "1 min 20 s". */
+export function time(s) {
+  s = Math.max(0, Math.round(s));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+/** The line under the bar. */
+export function numbers(pct, left) {
+  return [`${pct.toFixed(1)}%`, ...(left === null ? [] : [left >= 1.5 ? `about ${time(left)} left` : "almost there"])].join(" · ");
+}
+/** The PC's own meters in words; only what it told. */
+export function meters(pc) {
+  const out = [], has = (k) => typeof pc?.[k] === "number";
+  if (has("gpu")) out.push(`Graphics card ${Math.round(pc.gpu)}%`);
+  if (has("vram") && has("vram_total")) out.push(`${(pc.vram / 1024).toFixed(1)} of ${(pc.vram_total / 1024).toFixed(0)} GB`);
+  if (has("watt")) out.push(`${Math.round(pc.watt)} W`);
+  if (has("temp")) out.push(`${Math.round(pc.temp)} °C`);
+  if (has("read") && pc.read >= 20) out.push(`reading ${pc.read >= 1000 ? `${(pc.read / 1000).toFixed(1)} GB` : `${Math.round(pc.read)} MB`}/s`);
+  return out.join(" · ");
 }
 /** The model on the PC in a few words, for the top of the page: [kind, text]. */
 export function pill(m) {
@@ -118,7 +132,8 @@ function make() {
   let shown = [], loaded = false, open = null;
   let photo = "", before = null;                                        // the photo to edit (a data address), and the style and model of before it
   let filming = false;                                                  // the job is a video
-  let timer = 0, tick = 0, round = 0, running = false, had = 0, count = 1, far = 0, began = 0, sending = false;
+  let timer = 0, tick = 0, round = 0, running = false, had = 0, count = 1, began = 0, sending = false;
+  let glide = new Glide(), frame = 0, moved = 0, wrote = 0, ends = null, endsAt = 0, want = {}, shownNow = {};      // the moving bar and its numbers
   const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
   const visible = () => document.body.dataset.view === "images";
   const say = (text, bad = false) => { $("im-msg").textContent = text || ""; $("im-msg").classList.toggle("bad", bad); };
@@ -264,7 +279,7 @@ function make() {
   // ---------------------------------------------------------------- the job
   const STEPS = [...$("im-steps-list").children];
   /** The card: step 0–3 runs, all before it are done; 4 is finished. */
-  const card = (step, text, pct, state = "busy") => {
+  const card = (step, text, pct, state = "busy", secs = null, pc = null) => {
     $("im-job").hidden = false;
     $("im-job").dataset.is = state;
     $("im-hide").hidden = state === "busy";
@@ -274,11 +289,42 @@ function make() {
     const bar = $("im-bar");
     bar.hidden = state !== "busy";
     bar.classList.toggle("unknown", pct === null);
-    if (pct !== null) { far = Math.max(far, pct); bar.firstElementChild.style.width = `${far}%`; bar.setAttribute("aria-valuenow", String(Math.round(far))); } else bar.removeAttribute("aria-valuenow");
+    const t = performance.now() / 1000;
+    if (state !== "busy" || pct === null) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      bar.removeAttribute("aria-valuenow");
+      $("im-num").textContent = "";
+      $("im-live").textContent = state === "busy" ? meters(pc) : "";
+      return;
+    }
+    glide.heard(pct, t, 99.5);
+    if (secs === null) ends = null;
+    else { const guess = ends === null ? secs : ends - (t - endsAt); ends = guess + (secs - guess) * 0.25; endsAt = t; }        // counts down; a new estimate bends it, never jumps
+    want = pc || {};
+    if (!frame) { moved = t; move(); }
+  };
+  /** One picture of the moving bar; the numbers under it ten times a second, or once for who wants less movement. */
+  const move = () => {
+    const t = performance.now() / 1000, dt = t - moved, at = glide.step(t, dt), bar = $("im-bar");
+    moved = t;
+    bar.firstElementChild.style.width = `${at.toFixed(2)}%`;
+    for (const k of Object.keys(shownNow)) if (typeof want[k] !== "number") delete shownNow[k];
+    for (const [k, v] of Object.entries(want)) if (typeof v === "number") shownNow[k] = k in shownNow ? shownNow[k] + (v - shownNow[k]) * Math.min(1, dt * 3) : v;
+    if (t - wrote >= (calm() ? 1 : 0.1)) {
+      wrote = t;
+      bar.setAttribute("aria-valuenow", String(Math.round(at)));
+      $("im-num").textContent = numbers(at, ends === null ? null : ends - (t - endsAt));
+      $("im-live").textContent = meters(shownNow);
+    }
+    frame = requestAnimationFrame(move);
   };
   const clock = () => { $("im-time").textContent = `${Math.max(0, Math.round((performance.now() - began) / 1000))} s`; };
   const start = (elapsed = 0) => {
-    far = 0;
+    glide = new Glide();
+    ends = null;
+    want = {};
+    shownNow = {};
     $("im-bar").firstElementChild.style.width = "0%";
     began = performance.now() - elapsed * 1000;
     clock();
@@ -315,8 +361,8 @@ function make() {
       had = st.made.length;
       if (!was) start(st.elapsed_s);                                   // the page was opened while it runs
       filming = !!st.video;
-      const p = progress(st, { ...me.model, video: filming });
-      card(p.step, p.text + (had ? ` · ${had} of ${count} ready` : ""), p.pct);
+      const p = progress(st, me.model);
+      card(p.step, p.text + (had ? ` · ${had} of ${count} ready` : ""), p.pct, "busy", p.left, st.pc || (me.model?.state === "switching" ? me.model.pc : null));
       if (!was || had > before) { if (had > before) await load().catch(() => {}); else draw(); }
       if (mine !== round) return;
       timer = setTimeout(follow, document.hidden || !visible() ? 2500 : 500);

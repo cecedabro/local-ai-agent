@@ -635,10 +635,13 @@ async function main() {
     await ev(`(()=>{window.log=[];new MutationObserver(()=>{const t=document.getElementById('im-load-text').textContent;if(log.at(-1)!==t)log.push(t)}).observe(document.getElementById('im-load-text'),{childList:true})})()`);
     await make("kabeljauw on pewter");
     await want(`${seen("#im-job")}&&document.getElementById('im-job-prompt').textContent==='kabeljauw on pewter'&&document.getElementById('im-prompt').value==='kabeljauw on pewter'`, "nothing to see right after Make, or the text is gone");
-    await says("im-load-text", /Drawing: step \d of 8/);
+    await says("im-load-text", /Drawing: step \d+ of 16/);
     await want(`document.getElementById('im-make').textContent==='Stop'&&document.querySelectorAll('.making').length===2&&document.querySelector('#im-steps-list .now').textContent==='Drawing'&&document.querySelectorAll('#im-steps-list .done').length===2`, "the steps, the empty frames or Stop are not there");
-    await shot("images-drawing.png");
     await want(`document.getElementById('im-side').textContent==='making…'`, "the sidebar does not say that it works");
+    await shot("images-drawing.png");
+    await want(`/^\\d+\\.\\d%/.test(document.getElementById('im-num').textContent)&&/Graphics card \\d+% · 11\\.1 of 12 GB/.test(document.getElementById('im-live').textContent)`, "no numbers, or no meters of the PC, under the bar");
+    const went = await ev(`(async()=>{const i=document.querySelector('#im-bar i'),w=[];for(let n=0;n<20;n++){w.push(parseFloat(i.style.width));await new Promise(r=>setTimeout(r,30))}return w})()`);
+    if (new Set(went).size < 12 || went.some((w, n) => n && w < went[n - 1]) || went.some((w, n) => n && w - went[n - 1] > 12)) throw new Error(`the bar jumps, stands still or goes back: ${went}`);
     await says("im-msg", /2 images ready, in \d+ seconds/);
     const log = (await ev(`window.log`)).join(" | ");
     for (const part of ["Encrypting and sending", "Loading the image model", "Drawing: step"]) if (!log.includes(part)) throw new Error(`"${part}" was never shown: ${log}`);
@@ -678,7 +681,7 @@ async function main() {
     await want(`${seen("#im-seconds")}&&!${seen("#im-count")}&&[...document.getElementById('im-seconds').options].map(o=>o.value).join()==='3,5'&&document.getElementById('im-size').options.length===3`, "a video model has no length, or the shapes of an image");
     await ev(`document.getElementById('im-seconds').value='3'`);
     await make("waves, zeepaardje");
-    await says("im-load-text", /Drawing: step \d+ of 16\. A video takes minutes/);
+    await says("im-load-text", /Drawing: step \d of 4 · you can close the page/);
     await says("im-msg", /Your video is ready/, 15000);
     await waitFor(() => ev(`document.querySelector('#im-grid button').dataset.video==='▶ 3 s'&&document.querySelector('#im-grid img').naturalWidth===320`), 5000, "the tile of the video");
     await ev(`document.querySelector('#im-grid button').click()`);

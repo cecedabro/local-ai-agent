@@ -92,7 +92,7 @@ class Draw(unittest.TestCase):
 
     def test_progress_and_pictures(self) -> None:
         got = self.go(self.lines({"stage": "sampling", "pass": 1, "at": 3, "of": 8}, {"image": 0, "of": 1, "png": base64.b64encode(PNG).decode()}, {"done": True}))
-        self.assertEqual(got, [{"stage": "sampling", "at": 3, "of": 8, "pass": 1}, {"png": PNG, "n": 0}])
+        self.assertEqual(got, [{"stage": "sampling", "at": 3, "of": 8, "pass": 1, "pc": None}, {"png": PNG, "n": 0}])
 
     def test_reasons(self) -> None:
         for body, code, text in ((b'{"error": {"message": "An agent job is using the model."}}', 503, "An agent job"), (b"<html>", 502, "can't be reached"),

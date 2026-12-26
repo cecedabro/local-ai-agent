@@ -524,15 +524,18 @@ What follows is written for `uncensored`; `image` goes the same way unless §19 
 PC's switch service (`pc/model-switch`) polls this service, so nothing connects to the PC for it. Until it has
 polled once since the start, everything works as if this section did not exist, except that `uncensored` is refused.
 
-- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|"image"|null, "off": bool, "failed": str, "models"?: [str], "mb"?: int, "rss"?: int}` →
+- `POST /api/model/agent` (status token) `{"loaded": "coder"|"uncensored"|"image"|null, "off": bool, "failed": str, "models"?: [str], "mb"?: int, "rss"?: int, "pc"?: {…}}` →
   `{"want": "coder"|"uncensored"|"image"}`. `models` = what is set up on the PC; without it only the first two. Every 2 s. No poll for 15 s (120 s during a switch) = the PC is away.
   While a model loads: every second, with `mb` = how much it has read (from disk since the load began, or in memory if
   that is more) and `rss` = how much of the file is in memory (llama-server's `RssFile`).
 - `GET /v1/model` (any gateway key) → `{"model", "state", "stage", "elapsed_s", "expected_s", "detail",
-  "progress", "mb", "total_mb"}`. `model` is the
+  "progress", "mb", "total_mb", "pc"}`. `model` is the
   chosen one; `state`: `ready`, `switching` (`stage` `stopping`, `loading` or `starting`), `waiting` (an answer runs first),
   `blocked` (an agent job), `unavailable`, `failed` (for 2 minutes). `expected_s`: the median of the last 5
   switches to that model, 45 before the first.
+- **Meters:** `pc` = `{"gpu", "vram", "vram_total", "watt", "temp", "read"}`: the GPU's load (%), memory (MB), power and temperature, and MB/s read from disk. Only whole numbers in a
+  sane range are passed on, and only those of the last 6 seconds; else `null`. The answer to the PC has `"watch": true` while a model loads or the image engine works: the PC then reports
+  about twice a second with these meters, otherwise every 2 seconds without. Nothing of this is stored.
 - **Real progress:** `progress` (0–0.97, never falls) = `mb` / `total_mb`, scaled to the reading's usual part of the time.
   `total_mb` is the median of the last 5 loads (20–24 GB, measured; memory alone peaks anywhere from 11 to 19 GB, so it
   is not used for this). `rss` below 60 % of its peak = the file is in (`starting`); that rest goes by the time it took
@@ -572,7 +575,7 @@ Judge: `status/tests/test_unit_tls.py`, `pc/tls-front/tests/`.
   **Any other field → 400.** The engine can also read files and run scripts; the gateway builds the job itself, so none of that can be reached.
 - `POST /v1/videos`: one video. The same fields without `count` and `photo`, plus `"frames"` (at most 481), `"fps"`, and optional `"shift"`, `"high_steps"` (the first of Wan's
   two models), `"sigmas"` and `"high": true` in a lora. The last line is `{"image": 0, "of": 1, "mp4": base64}`. At most 45 minutes.
-- It waits in the queue of §11 like a chat, and for its model like §17. Then the answer is a stream of `data:` lines: `{"stage", "pass", "at", "of"}` twice a second,
+- It waits in the queue of §11 like a chat, and for its model like §17. Then the answer is a stream of `data:` lines: `{"stage", "pass", "at", "of", "pc"}` twice a second,
   one `{"image": n, "of", "png": base64}` per picture, and `{"done": true}`; or `{"error": text}`.
 - When the caller leaves, the engine is told to stop. Images at most 15 minutes.
 - The prompt and the engine's own error texts are never stored, logged or shown on the status page. Pictures are made without the prompt in the file.

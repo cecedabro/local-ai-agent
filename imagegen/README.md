@@ -26,7 +26,7 @@ PC that does the drawing. No ComfyUI, no downloaded chat interface.
 
 Another model than last time loads first: 5 to 10 s more.
 
-**Videos** ([VIDEO.md](VIDEO.md)): Wan 2.2, 5 seconds of 832 × 480 without sound, in about 4 minutes. Same page, same rules, same storage.
+**Videos** ([VIDEO.md](VIDEO.md)): Wan 2.2, 5 seconds of 832 × 480 without sound, in about 3 minutes. Same page, same rules, same storage.
 
 **A new model:** a line in [`pc/models.txt`](pc/models.txt), `pc/fetch-models.sh` on the PC (it also tells the running engine to look again), a few lines
 in `studio/presets.toml`, `make image-test`. The fixed rule in `rules.py` is asked before every job, whichever model is chosen.

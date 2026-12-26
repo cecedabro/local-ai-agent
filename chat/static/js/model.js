@@ -71,6 +71,7 @@ export function numbers(st, pct, mb, left, about = UNCENSORED) {
   if (st.state !== "switching" || st.model !== about.model) return "";
   const out = [`${pct.toFixed(1)}%`];
   if (st.stage !== "starting" && mb >= 100) out.push(st.total_mb ? `${gb(mb)} of ${gb(st.total_mb)} GB` : `${gb(mb)} GB`);
+  if (st.stage === "loading" && st.pc?.read >= 50) out.push(`${(st.pc.read / 1000).toFixed(1)} GB/s`);
   if (st.stage === "loading") out.push(left >= 1 ? `about ${Math.round(left)} s left` : "almost there");
   return out.join(" · ");
 }

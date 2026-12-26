@@ -197,6 +197,37 @@ class ProgressTest(unittest.TestCase):
         a = mod.Agent(status_url="http://x", token="t", proc=d / "none")
         self.assertEqual((a.memory_mb(), a.disk_mb()), (None, 0))
 
+    def test_the_meters(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        smi = d / "nvidia-smi"
+        smi.write_text("#!/bin/sh\necho '98, 11366, 12288, 325.40, 65'\n")
+        smi.chmod(0o755)
+        t, disk = [0.0], [1000]
+        a = mod.Agent(status_url="http://x", token="t", smi=str(smi), clock=lambda: t[0])
+        a.disk_mb = lambda: disk[0]
+        gpu = {"gpu": 98, "vram": 11366, "vram_total": 12288, "watt": 325, "temp": 65}
+        self.assertEqual(a.meters(), gpu)                    # no speed yet: that takes two looks
+        t[0], disk[0] = 0.5, 2200
+        self.assertEqual(a.meters(), {**gpu, "read": 2400})
+        for odd in ("#!/bin/sh\nexit 9\n", "#!/bin/sh\necho 'No devices were found'\n", "#!/bin/sh\necho '98, 11366, [N/A], 3, 4'\n"):
+            smi.write_text(odd)
+            t[0] += 1
+            self.assertEqual(a.meters(), {"read": 0})
+
+    def test_the_meters_are_only_told_while_somebody_looks(self) -> None:
+        a = FakeAgent(Path(tempfile.mkdtemp()))
+        told, watch = [], [False]
+        a.meters = lambda: {"gpu": 5}
+        a.report = lambda body: told.append("pc" in body) or {"want": "coder", "watch": watch[0]}
+        a.step()
+        watch[0] = True
+        a.step()
+        a.step()
+        watch[0] = False
+        a.step()
+        a.step()
+        self.assertEqual(told, [False, False, True, True, False])
+
     def test_only_sent_while_loading(self) -> None:
         a = FakeAgent(Path(tempfile.mkdtemp()))
         disk = [50_000]

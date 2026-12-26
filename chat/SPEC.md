@@ -813,7 +813,7 @@ A third profile, `uncensored`, answers with another model: the gateway runs it o
   settings and `/api/model`. Taking the right away also closes the person's existing Uncensored chats for new messages.
 - Requests of this profile (answers and summaries) carry `"model": "uncensored"`; all other profiles send `"coder"`.
   The gateway holds a request until its model is loaded. 503 with type `model_unavailable` → its message is the error.
-- `GET /api/model` → `{model, state, stage, elapsed_s, expected_s, detail, progress, mb, total_mb}` as in status/SPEC.md §17; `unavailable`
+- `GET /api/model` → `{model, state, stage, elapsed_s, expected_s, detail, progress, mb, total_mb, pc}` as in status/SPEC.md §17; `unavailable`
   when the gateway can't be reached. `POST /api/model` also asks for the uncensored model.
 - **Loading bar** (`#model-load`, `chat/static/js/model.js`): picking the profile, or sending a message in it, starts
   loading. Opening an old Uncensored chat only looks. The bar shows `progress`, `mb` and `total_mb`, the PC's real loading
@@ -904,7 +904,10 @@ in place of the chat, with its own address `/images` (Back works). The design an
 - **Videos:** a model with `kind = "video"` in `presets.toml` has its own sizes and lengths; the form then has `seconds` and no `count`. No photo as a start yet. The same rules,
   lock, storage and routes; `video`, `seconds` and `fps` are in its settings, and it is at `GET /api/images/ID/video` (MP4). What the engine sends is packed again in memory: an ordinary
   MP4 without the text, with `Made with AI in Dewdrop` in it, and its first picture as `thumb`.
-- `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error, elapsed_s}`, never the text. `POST /api/images/stop` stops it, on the PC too.
+- `GET /api/images/now` → `{running, stage, step, steps, pct, left_s, pc, count, video, made: [id], error, elapsed_s}`, never the text.
+  `pct` and `left_s` come from `coder/howfar.py`: the steps the engine really did, plus the time inside a step, which it doesn't report (half a minute for a video). It starts with `takes` in
+  `presets.toml`, goes by this job's own speed after the first step, and remembers finished jobs in memory only. `pct` never falls and stays below 100 until everything is stored. The page asks
+  twice a second and lets the bar and the numbers glide; `pc` are the PC's own meters (status/SPEC.md §17). `POST /api/images/stop` stops it, on the PC too.
 - `GET /api/images?before=ID` → `{images: [{id, prompt, settings, created}], more}`, 60 at a time, newest first. `GET /api/images/ID/image` (PNG) and `/thumb` (WebP, 512 px),
   both `no-store`. `DELETE /api/images/ID`. A locked session gets **423** on all of these.
 - `GET`/`POST /api/images/model`: as `/api/model` (§19), for the image model. Making an image loads it; opening Images doesn't, so a look costs
