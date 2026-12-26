@@ -228,6 +228,8 @@ only use these hooks; the reference markup is `docs/design/chat/2026-11-17-chat-
 - Streaming text: stream.js `Typewriter` buffers the deltas and releases letters every frame at a
   steady, gently changing pace; `renderFade` re-renders the markdown and lets the newest letters
   fade in (class `nw`). The welcome screen uses `.orb.marble` (the drifting cloud marble).
+- An empty chat (`js/greet.js`): a greeting and three example prompts per profile, partly by the device's clock (morning, afternoon,
+  evening, night, Monday, Friday, weekend), and other ones each time. A click sends the example as it is, so each must work alone.
 
 **Full height in the home-screen app:** iOS starts it one status bar short and grows it only when the page itself is `100vh`
 tall. The app is pinned (`position:fixed`), so `<html>` gets that height, in the home-screen app only.
