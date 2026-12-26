@@ -911,6 +911,7 @@ in place of the chat, with its own address `/images` (Back works). The design an
 - **What you see:** at the top what the model on the PC does. From **Make** until the end a card with the four steps (sent, image model, drawing with the step number, saved), the
   seconds and **Stop**, and an empty frame per picture. The text stays in the box, also after a reload (sessionStorage) and after a refusal. **Make** works only when the script runs.
   The job goes on while you chat: the link says "making…", then "ready". An error stays on the card until you close it.
+  **Delete** asks first, on the page itself in the place of the buttons (never the browser's own pop-up); **Keep it** sits where Delete was, so a double tap deletes nothing.
 - Asking how far a job or the model is does not count as use (§20): the session still locks after 15 minutes.
 
 Judge: `chat/tests/test_images.py`, `chat/tests/js/images.test.mjs`, `imagegen/tests/`, the images part of `chat/tests/browser/run.mjs`.

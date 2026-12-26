@@ -47,8 +47,10 @@
     <img id="im-big" alt="">
     <div class="im-info">
       <p id="im-text"></p><p class="small muted" id="im-facts"></p>
-      <div class="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-edit">Edit this</button><button type="button" id="im-again">Use these settings</button>
+      <div class="im-does" id="im-does"><a class="btn" id="im-save" download>Download</a><button type="button" id="im-edit">Edit this</button><button type="button" id="im-again">Use these settings</button>
         <button type="button" id="im-delete">Delete</button><button type="button" class="primary" id="im-close">Close</button></div>
+      <div class="im-does im-sure" id="im-sure" role="group" aria-labelledby="im-sure-text" hidden><p id="im-sure-text" aria-live="polite"></p>
+        <button type="button" id="im-keep">Keep it</button><button type="button" class="danger" id="im-gone">Delete</button></div>
     </div>
   </dialog>
   {% endif %}

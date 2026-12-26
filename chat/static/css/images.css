@@ -96,8 +96,11 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-info{padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .im-info p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .im-does{display:grid;gap:8px;margin-top:auto}
-.im-does>*{display:grid;place-items:center;min-height:40px;box-sizing:border-box}
+.im-does[hidden]{display:none}
+.im-does>:not(p){display:grid;place-items:center;min-height:40px;box-sizing:border-box}
 .im-does .btn{border-radius:999px;font-weight:600;text-decoration:none;color:var(--ink);background:var(--btn);border:1px solid var(--stroke);box-shadow:0 2px 8px rgba(30,90,140,.12)}
+.im-sure{animation:im-in .18s ease-out}
+.im-sure p{grid-column:1/-1;font-weight:600}
 @keyframes im-in{from{opacity:0;transform:translateY(8px)}}
 @keyframes im-breathe{50%{opacity:.4}}
 @keyframes im-sweep{to{background-position:-220% 0}}
@@ -115,7 +118,10 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
   .im-cbar{gap:7px;flex-wrap:wrap}
   .im-form select{padding:8px 24px 8px 10px;font-size:16px;background-position:right 9px center}
   .im-cbar :is(#im-model,#im-style){flex:1 1 40%}
-  .im-cbar #im-size{flex:1 1 30%}
+  .im-cbar #im-size{flex:1 1 80px;min-width:80px}
+  .im-cbar #im-count{width:60px}
+  .im-cbar .spacer{display:none}
+  #im-make{padding:9px 14px;min-width:72px;margin-left:auto}
   .im-more{grid-template-columns:1fr 1fr;max-height:38dvh;overflow-y:auto}
   .im-more input{font-size:16px}
   .im-steps{display:flex;justify-content:space-between;font-size:12px;gap:6px;white-space:nowrap}
