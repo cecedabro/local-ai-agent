@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import time
 
 import sqlite3
@@ -201,6 +202,29 @@ CREATE TABLE IF NOT EXISTS images (
     key      TEXT NOT NULL,
     created  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS image_keys (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    tag      TEXT NOT NULL UNIQUE,
+    key      TEXT NOT NULL,
+    created  TEXT NOT NULL
+);
+"""
+
+# images.db, next to the pictures, on the volume without backups: a deleted text is then in no backup either. The table `images` above is the
+# old place; its rows move here when their owner has the account open (_move_images). key_tag: which of image_keys encrypts the row.
+_PICS = """
+CREATE TABLE IF NOT EXISTS pics.images (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    file     TEXT NOT NULL,
+    key_tag  TEXT NOT NULL,
+    prompt   TEXT NOT NULL,
+    settings TEXT NOT NULL,
+    key      TEXT NOT NULL,
+    created  TEXT NOT NULL
+);
 """
 
 # What people write, per table: (table, id column, encrypted columns). Everything else stays readable (ENCRYPTION.md).
@@ -214,6 +238,7 @@ SEALED = (
     ("browser_sites", "id", ("site",)),
     ("browser_logins", "id", ("state",)),
     ("images", "id", ("prompt", "settings", "key")),       # the pictures are files, each with its own key (imagegen/studio/store.py)
+    ("image_keys", "id", ("key",)),                        # what encrypts the rows of images.db, so a new account key never has to touch that file
 )
 
 
@@ -222,12 +247,13 @@ def _now_iso() -> str:
 
 
 class DB:
-    def __init__(self, data_dir: str, vault_key: str = "") -> None:
+    def __init__(self, data_dir: str, vault_key: str = "", images_dir: str = "") -> None:
         self._vault = vault.Vault(vault_key) if vault_key else None     # None: nothing is encrypted
         self._lock = threading.RLock()
         self._path = Path(data_dir)
         self._path.mkdir(parents=True, exist_ok=True)
         self._db_path = self._path / "coder.db"
+        self._pics = Path(images_dir) / "images.db" if images_dir and vault_key else None      # None: images stay in coder.db
         self._local = threading.local()
 
     def _connect(self) -> sqlite3.Connection:
@@ -243,6 +269,11 @@ class DB:
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA busy_timeout=5000")
             conn.execute("PRAGMA secure_delete=ON")       # deleted text is overwritten, not only unlinked
+            if self._pics:
+                self._pics.parent.mkdir(parents=True, exist_ok=True)
+                conn.execute("ATTACH DATABASE ? AS pics", (str(self._pics),))
+                conn.execute("PRAGMA pics.journal_mode=WAL")
+                conn.execute("PRAGMA pics.secure_delete=ON")
             conn.row_factory = sqlite3.Row
             self._local.conn = conn
         return conn
@@ -295,6 +326,13 @@ class DB:
             if "proof" not in cols:          # set while holder = 'device': shows that an account key is the right one
                 conn.execute("ALTER TABLE account_keys ADD COLUMN proof BLOB DEFAULT NULL")
             self._check_keys(conn)
+            if self._pics:
+                conn.executescript(_PICS)
+                # numbers go on where the old table stopped, so a row that still has to move keeps its own
+                old, new = (conn.execute(f"SELECT COALESCE(MAX(seq), 0) FROM {db}.sqlite_sequence WHERE name = 'images'").fetchone()[0] for db in ("main", "pics"))
+                if old > new:
+                    conn.execute("DELETE FROM pics.sqlite_sequence WHERE name = 'images'")
+                    conn.execute("INSERT INTO pics.sqlite_sequence (name, seq) VALUES ('images', ?)", (old,))
             conn.commit()
 
     # ── Encryption (chat/ENCRYPTION.md) ──────────────────────────────────
@@ -392,6 +430,7 @@ class DB:
         """Everything of this account from its old key to `new`, in one transaction: all or nothing."""
         with self._lock:
             conn = self._connect()
+            self._move_images(conn, username)
             conn.execute("BEGIN IMMEDIATE")
             try:
                 old = self._key(conn, username)
@@ -414,6 +453,8 @@ class DB:
                         conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in done)} WHERE {where}", (*done.values(), *args))
                 conn.execute("UPDATE account_keys SET holder = ?, wrapped = ?, proof = ?, created = ? WHERE username = ?",
                              (holder, wrapped, proof, _now_iso(), username))
+                if holder == "device" and conn.execute("SELECT 1 FROM image_keys WHERE username = ?", (username,)).fetchone():
+                    self._new_image_key(conn, username, new)      # a backup from while the lock was off can hold the key until now
                 conn.execute("DELETE FROM locks WHERE username = ?", (username,))
                 conn.executemany("INSERT INTO locks (username, kind, credential_id, box, created) VALUES (?, ?, ?, ?, ?)",
                                  [(username, *x, _now_iso()) for x in locks])
@@ -421,12 +462,16 @@ class DB:
             except BaseException:
                 conn.rollback()
                 raise
-            # The change is made. Tidying up (no old ciphertext or old wrapped key in free pages or the log) may wait.
-            try:
-                conn.execute("VACUUM")
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-            except sqlite3.OperationalError:
-                pass
+            self._tidy(conn)
+
+    @staticmethod
+    def _tidy(conn: sqlite3.Connection) -> None:
+        """No old ciphertext or old wrapped key in free pages or the log. The change itself is made already, so this may wait."""
+        try:
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        except sqlite3.OperationalError:
+            pass
 
     @staticmethod
     def _scope(table: str, row: Any, chat_id: Any = None) -> str:
@@ -481,6 +526,10 @@ class DB:
                                      f"FROM {table}").fetchone()
                     n["encrypted"] += r["e"]
                     n["readable"] += r["n"] - r["e"]
+                    if table == "images" and self._pics:
+                        r = conn.execute(f"SELECT COUNT({c}) AS n, COALESCE(SUM(substr({c}, 1, 4) = 'dv1:'), 0) AS e FROM pics.images").fetchone()
+                        n["encrypted"] += r["e"]
+                        n["readable"] += r["n"] - r["e"]
                 out[table] = n
         return out
 
@@ -969,7 +1018,9 @@ class DB:
             conn.execute("DELETE FROM locks WHERE username = ?", (username,))
             conn.execute("DELETE FROM browser_sites WHERE username = ?", (username,))
             conn.execute("DELETE FROM browser_logins WHERE username = ?", (username,))
-            conn.execute("DELETE FROM images WHERE username = ?", (username,))
+            for table in self._image_tables():
+                conn.execute(f"DELETE FROM {table} WHERE username = ?", (username,))
+            conn.execute("DELETE FROM image_keys WHERE username = ?", (username,))
             conn.execute("DELETE FROM account_keys WHERE username = ?", (username,))
             conn.execute("DELETE FROM users WHERE username = ?", (username,))
             conn.commit()
@@ -1273,52 +1324,126 @@ class DB:
 
     # ── images (SPEC §22): the text, the settings and the key of each picture; the pictures are files
 
+    def _image_tables(self) -> tuple[str, ...]:
+        return ("main.images", "pics.images") if self._pics else ("main.images",)
+
+    def _new_image_key(self, conn: sqlite3.Connection, username: str, account_key: bytes) -> str:
+        """A key for the image rows from now on. Older rows keep theirs. The caller commits."""
+        tag = os.urandom(16).hex()
+        row = conn.execute("INSERT INTO image_keys (username, tag, key, created) VALUES (?, ?, '', ?)", (username, tag, _now_iso())).lastrowid
+        conn.execute("UPDATE image_keys SET key = ? WHERE id = ?",
+                     (vault.seal(account_key, username, "account", "image_keys.key", row, base64.b64encode(os.urandom(32)).decode()), row))
+        return tag
+
+    def _image_key(self, conn: sqlite3.Connection, username: str, tag: str) -> bytes | None:
+        row = conn.execute("SELECT * FROM image_keys WHERE username = ? AND tag = ?", (username, tag)).fetchone()
+        return base64.b64decode(self._open(conn, username, "image_keys", row)["key"]) if row else None
+
+    def _image_key_now(self, conn: sqlite3.Connection, username: str) -> tuple[str, bytes]:
+        """The newest key, for a new row. Stored for good before a row uses it: two files can't change in one step."""
+        row = conn.execute("SELECT tag FROM image_keys WHERE username = ? ORDER BY id DESC LIMIT 1", (username,)).fetchone()
+        tag = row["tag"] if row else self._new_image_key(conn, username, self._key(conn, username))
+        conn.commit()
+        return tag, self._image_key(conn, username, tag)  # type: ignore[return-value]
+
+    @staticmethod
+    def _seal_image(key: bytes, username: str, row: int, values: dict[str, str]) -> dict[str, str]:
+        out = {c: vault.seal(key, username, f"image:{row}", f"images.{c}", row, values[c]) for c in ("prompt", "settings", "key")}
+        if any(vault.unseal(key, username, f"image:{row}", f"images.{c}", row, v) != values[c] for c, v in out.items()):
+            raise vault.VaultError("a value did not come back the same")
+        return out
+
+    def _move_images(self, conn: sqlite3.Connection, username: str) -> None:
+        """Rows from before images.db: there first, and only when they are safe there, gone here. Stopped in between, it simply runs again.
+        Needs the account open, so it runs when its owner looks at the images."""
+        rows = conn.execute("SELECT * FROM main.images WHERE username = ?", (username,)).fetchall() if self._pics else []
+        if not rows:
+            return
+        account_key = self._key(conn, username)
+        tag, key = self._image_key_now(conn, username)
+        try:
+            for r in rows:
+                v = self._seal_image(key, username, r["id"], self._open(conn, username, "images", r, key=account_key))
+                conn.execute("INSERT OR REPLACE INTO pics.images (id, username, file, key_tag, prompt, settings, key, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (r["id"], username, r["file"], tag, v["prompt"], v["settings"], v["key"], r["created"]))
+            conn.commit()
+            conn.executemany("DELETE FROM main.images WHERE id = ? AND username = ?", [(r["id"], username) for r in rows])
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        self._tidy(conn)
+
     def add_image(self, username: str, file: str, key: bytes, prompt: str, settings: dict[str, Any]) -> int:
+        values = {"prompt": prompt, "settings": json.dumps(settings), "key": base64.b64encode(key).decode()}
         with self._lock:
             conn = self._connect()
-            cur = conn.execute("INSERT INTO images (username, file, prompt, settings, key, created) VALUES (?, ?, '', '', '', ?)",
-                               (username, file, _now_iso()))
-            self._store(conn, username, "images", cur.lastrowid,
-                        {"prompt": prompt, "settings": json.dumps(settings), "key": base64.b64encode(key).decode()})
-            conn.commit()
-            return int(cur.lastrowid)
+            if not self._pics:
+                cur = conn.execute("INSERT INTO images (username, file, prompt, settings, key, created) VALUES (?, ?, '', '', '', ?)",
+                                   (username, file, _now_iso()))
+                self._store(conn, username, "images", cur.lastrowid, values)
+                conn.commit()
+                return int(cur.lastrowid)
+            self._move_images(conn, username)
+            tag, image_key = self._image_key_now(conn, username)
+            try:
+                row = int(conn.execute("INSERT INTO pics.images (username, file, key_tag, prompt, settings, key, created) VALUES (?, ?, ?, '', '', '', ?)",
+                                       (username, file, tag, _now_iso())).lastrowid)
+                v = self._seal_image(image_key, username, row, values)
+                conn.execute("UPDATE pics.images SET prompt = ?, settings = ?, key = ? WHERE id = ?", (v["prompt"], v["settings"], v["key"], row))
+                conn.commit()
+            except BaseException:
+                conn.rollback()                            # never leave the empty row behind
+                raise
+            return row
 
-    def _image(self, conn: sqlite3.Connection, username: str, row: Any, key: bytes | None = None) -> dict[str, Any]:
-        d = self._open(conn, username, "images", row, key=key)
-        return {**d, "settings": json.loads(d["settings"]), "key": base64.b64decode(d["key"])}
+    def _images(self, conn: sqlite3.Connection, username: str, where: str, args: tuple) -> list[dict[str, Any]]:
+        """Rows of this account, readable. One whose key is gone (a database put back from an older backup) is left out."""
+        self._move_images(conn, username)
+        rows = conn.execute(f"SELECT * FROM {self._image_tables()[-1]} WHERE username = ? AND {where}", (username, *args)).fetchall()
+        if self._pics:
+            keys = {tag: self._image_key(conn, username, tag) for tag in {r["key_tag"] for r in rows}}
+            rows = [r for r in rows if keys[r["key_tag"]]]
+            out = [self._open(conn, username, "images", r, key=keys[r["key_tag"]]) for r in rows]
+        else:
+            key = self._key(conn, username) if rows and self._vault is not None else None
+            out = [self._open(conn, username, "images", r, key=key) for r in rows]
+        return [{**d, "settings": json.loads(d["settings"]), "key": base64.b64decode(d["key"])} for d in out]
 
     def get_image(self, image_id: int, username: str) -> dict[str, Any] | None:
         with self._lock:
-            conn = self._connect()
-            row = conn.execute("SELECT * FROM images WHERE id = ? AND username = ?", (image_id, username)).fetchone()
-            return self._image(conn, username, row) if row else None
+            return next(iter(self._images(self._connect(), username, "id = ?", (image_id,))), None)
 
     def list_images(self, username: str, before: int = 0, limit: int = 60) -> list[dict[str, Any]]:
         """Newest first; before: only older than this id."""
         with self._lock:
-            conn = self._connect()
-            rows = conn.execute("SELECT * FROM images WHERE username = ? AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?",
-                                (username, before, before, limit)).fetchall()
-            key = self._key(conn, username) if rows and self._vault is not None else None
-            return [self._image(conn, username, r, key) for r in rows]
+            return self._images(self._connect(), username, "(? = 0 OR id < ?) ORDER BY id DESC LIMIT ?", (before, before, limit))
 
     def delete_image(self, image_id: int, username: str) -> str | None:
         """The name of its file, which the caller deletes. Works on a locked account too: nothing is read."""
+        file = None
         with self._lock:
             conn = self._connect()
-            row = conn.execute("SELECT file FROM images WHERE id = ? AND username = ?", (image_id, username)).fetchone()
-            conn.execute("DELETE FROM images WHERE id = ? AND username = ?", (image_id, username))
+            for table in self._image_tables():
+                row = conn.execute(f"SELECT file FROM {table} WHERE id = ? AND username = ?", (image_id, username)).fetchone()
+                if row:
+                    file = row["file"]
+                    conn.execute(f"DELETE FROM {table} WHERE id = ? AND username = ?", (image_id, username))
             conn.commit()
-            return row["file"] if row else None
+            if file and self._pics:
+                conn.execute("PRAGMA pics.wal_checkpoint(TRUNCATE)").fetchone()       # nor in the log
+            return file
 
     def image_files(self, username: str) -> list[str]:
         with self._lock:
-            return [r["file"] for r in self._connect().execute("SELECT file FROM images WHERE username = ?", (username,))]
+            conn = self._connect()
+            return list({r["file"] for t in self._image_tables() for r in conn.execute(f"SELECT file FROM {t} WHERE username = ?", (username,))})
 
     def images_today(self, username: str) -> int:
         with self._lock:
-            return self._connect().execute("SELECT COUNT(*) FROM images WHERE username = ? AND substr(created, 1, 10) = ?",
-                                           (username, _now_iso()[:10])).fetchone()[0]
+            conn = self._connect()
+            return len({r["file"] for t in self._image_tables() for r in conn.execute(
+                f"SELECT file FROM {t} WHERE username = ? AND substr(created, 1, 10) = ?", (username, _now_iso()[:10]))})
 
     def add_source(self, username: str, profile: str, kind: str, title: str,
                    domain: str = "", note: str = "", filters: Any = None, content: str = "") -> dict[str, Any]:

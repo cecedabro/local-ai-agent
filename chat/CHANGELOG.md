@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **The text of an image is no longer in the backups.** Texts, settings and keys of images moved to the volume of the images, which has no backup. Delete an image and its text is gone
+  too. What you made before moves the first time you open Images.
 - **Fixed: "Maximum call stack size exceeded" when editing a photo.** Turning a large photo into text before encrypting it went wrong in one go; it goes in small pieces now. The tests
   use a photo of 12 megapixels from now on, no longer a small one.
 - **Edit a photo** in Images: the button with the picture and the plus, or "Edit this" on a picture you made. Say what should change ("give me a red hat"); the rest stays as it was.

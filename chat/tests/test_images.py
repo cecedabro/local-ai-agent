@@ -86,6 +86,11 @@ def finished(c) -> dict:
     raise AssertionError("still running")
 
 
+def files(tmp_path) -> list[Path]:
+    """The pictures and thumbnails, without the database next to them."""
+    return [p for p in (tmp_path / "pictures").iterdir() if not p.name.startswith("images.db")]
+
+
 @pytest.fixture()
 def me(app):
     c = signed_in(app)
@@ -107,9 +112,9 @@ def test_make_look_and_delete(app, me, gw, tmp_path):
     assert big.content == png() and big.headers["content-type"] == "image/png" and big.headers["cache-control"] == "no-store"
     assert max(Image.open(io.BytesIO(small.content)).size) == 512
     assert me.get(f"/api/images/{i}/other").status_code == 404
-    assert len(list((tmp_path / "pictures").iterdir())) == 4
+    assert len(files(tmp_path)) == 4
     assert me.delete(f"/api/images/{i}").status_code == 200 and me.get(f"/api/images/{i}/image").status_code == 404
-    assert me.delete(f"/api/images/{i}").status_code == 404 and len(list((tmp_path / "pictures").iterdir())) == 2
+    assert me.delete(f"/api/images/{i}").status_code == 404 and len(files(tmp_path)) == 2
 
 
 def a_photo(size=(1200, 800), kind="JPEG", **more) -> str:
@@ -130,7 +135,7 @@ def test_edit_a_photo(app, me, gw, tmp_path):
         assert (im.format, im.size) == ("PNG", (832, 1248)) and not im.getexif()
     assert b"HIDDEN-PLACE" not in sent
     row = me.get("/api/images").json()["images"][0]
-    assert row["settings"]["edited"] is True and len(list((tmp_path / "pictures").iterdir())) == 2      # the result and its thumbnail; not the photo
+    assert row["settings"]["edited"] is True and len(files(tmp_path)) == 2      # the result and its thumbnail; not the photo
 
 
 @pytest.mark.parametrize("form, says", [
@@ -166,7 +171,7 @@ def test_nothing_readable_on_disk_and_both_keys_are_needed(app, me, tmp_path, ca
 def test_switching_the_lock_keeps_the_pictures(app, me, tmp_path):
     make(app, me)
     i = finished(me)["made"][0]
-    before = {p.name: p.read_bytes() for p in (tmp_path / "pictures").iterdir()}
+    before = {p.name: p.read_bytes() for p in files(tmp_path)}
     db = app.state.db
     db.lock_off("cedric", PART)
     app.state.keys.drop("cedric")
@@ -175,7 +180,7 @@ def test_switching_the_lock_keeps_the_pictures(app, me, tmp_path):
     assert "passkey lock" in me.get("/images").text and 'id="im-form"' not in me.get("/images").text
     lock_it(app, me)
     assert me.get(f"/api/images/{i}/image").content == png()
-    assert {p.name: p.read_bytes() for p in (tmp_path / "pictures").iterdir()} == before
+    assert {p.name: p.read_bytes() for p in files(tmp_path)} == before
 
 
 def test_who_may(app, me, gw):
@@ -297,8 +302,8 @@ def test_deleting_the_account_deletes_the_pictures(app, me, tmp_path, monkeypatc
     monkeypatch.setenv("IMAGES_DIR", str(tmp_path / "pictures"))
     monkeypatch.setenv("VAULT_KEY", KEY)
     assert cli.main(["user-delete", "cedric", "--yes"]) == 0
-    assert list((tmp_path / "pictures").iterdir()) == []
-    assert app.state.db._connect().execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
+    assert files(tmp_path) == []
+    assert app.state.db._connect().execute("SELECT (SELECT COUNT(*) FROM pics.images) + (SELECT COUNT(*) FROM main.images) + (SELECT COUNT(*) FROM image_keys)").fetchone()[0] == 0
 
 
 def test_the_page_has_what_the_script_looks_for(app, me):
