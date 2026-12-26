@@ -569,7 +569,7 @@ Judge: `status/tests/test_unit_tls.py`, `pc/tls-front/tests/`.
 `image` is not a chat model but the image engine (stable-diffusion.cpp's `sd-server`, `imagegen/pc/`), which takes llama-server's place on the PC. It answers
 `sd-cpp-local` on `/v1/models`, and has no `/health`.
 
-- Only the clients in `image_clients` (`dewdrop`) may ask for it or use it, else **403**. It goes back to `coder` after 10 minutes without an image.
+- Only the clients in `image_clients` (`dewdrop`, and `pictures`: chat/SPEC.md §25, in the batch lane, so everybody else goes first) may ask for it or use it, else **403**. It goes back to `coder` after 10 minutes without an image.
 - `POST /v1/images`: `{"prompt", "width", "height", "seed", "steps", "model": {"recipe", "files": {part: file}}, "count"?: 1–4, "cfg"?, "sampler"?, "scheduler"?,
   "loras"?: [{"file", "strength"}], "photo"?: base64 of a PNG or JPEG to edit}`, at most 12 MB. Sizes are multiples of 16 from 256 to 2048. File names are below the model folder, never absolute, never with `..`.
   **Any other field → 400.** The engine can also read files and run scripts; the gateway builds the job itself, so none of that can be reached.

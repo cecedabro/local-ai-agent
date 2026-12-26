@@ -966,3 +966,21 @@ with frames `[length, AES-GCM of [kind, length, data, zeros]]`: kind 0 = `{"stat
 https (else no start) and only that authority counts for them; the open web is checked as always. Every new client for an address inside takes `verify=inside.verify(settings)`.
 
 Judges: `test_channel.py`, `js/tunnel.test.mjs`, `test_inside.py`, and "the wire" in `browser/run.mjs`: it records all traffic of the whole browser test and looks for readable text.
+
+## 25. Pictures for Claude sessions
+
+A second, small service from the same image (`uvicorn --factory coder.pictures:create_app`), so that Claude sessions can have pictures made in bulk. How to use it: `imagegen/API.md`.
+It is not part of Dewdrop's page: another pod, another key, no database, no vault key. So the key gives pictures and never an account, a chat or a stored picture. Only
+reachable at home and over Tailscale, never through Cloudflare.
+
+- Settings: `PICTURES_KEY` (32 characters or more), `ADMIN_USER`, `GATEWAY_URL`, `GATEWAY_KEY` (its own, `pictures:batch:…`), `HOME_CA`. Without the first two it does not start.
+- Every route but `GET /healthz` needs `Authorization: Bearer <PICTURES_KEY>`, else **401**. There are no others: no page, no docs.
+- `GET /v1/options` → the models, styles, sizes and limits. Only models with `scripts = true` in `presets.toml` (Apache 2.0); the others and videos are **422**.
+- `POST /v1/pictures` `{prompt, model?, style?, size?, seed?, steps?, cfg?, photo?}` (at most 10 MB): one picture, with the checks of §22. Another field: **422**.
+  `rules.py` is asked on the server for every picture, as for the account of `ADMIN_USER`; a refusal is **422** with the reason.
+- The answer is JSON per line: `{"stage", "at", "of"}` while it waits and draws, then `{"png": base64, "settings"}` or `{"error"}`. When the caller leaves, the engine stops.
+- In the gateway it is a batch client: chats and the Images page go first (status/SPEC.md §11, §19).
+- Nothing is stored and no text is logged. The pictures end up unencrypted at the caller; that is what they are for.
+- `mac/dewdrop-pictures`: the command for a whole list. It skips what is there, tries again after 20 and 60 seconds, and stops after two pictures in a row that failed.
+
+Judge: `chat/tests/test_picture_service.py`, and "the picture service" in `status/tests/test_unit_images.py`.

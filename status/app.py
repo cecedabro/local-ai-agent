@@ -2214,7 +2214,7 @@ def make_server(host: str, port: int, *, db_path: str, token: str, llama_url: st
                 llama_key: str | None = None, job_ttl: float = 900,
                 job_owners: list[str] | None = None, gateway_clients: dict[str, tuple[str, str]] | None = None,
                 gateway_concurrency: int = 1, llama_ca: str | None = None,
-                image_clients: tuple[str, ...] = ("dewdrop",)) -> ThreadingHTTPServer:
+                image_clients: tuple[str, ...] = ("dewdrop", "pictures")) -> ThreadingHTTPServer:
     app = App(db_path=db_path, token=token, llama_url=llama_url, llama_key=llama_key, llama_ca=llama_ca, lease_ttl=lease_ttl,
               probe_interval=probe_interval, job_ttl=job_ttl, clock=clock, job_owners=job_owners)
     gw = Gateway(app, gateway_clients or {}, gateway_concurrency)
