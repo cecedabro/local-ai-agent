@@ -3,7 +3,8 @@
 // Never set inline styles except the CSS variables named in the SPEC (style.setProperty("--x", v)).
 import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Follow, codeBlocks, codeActions, sourcesHtml, citeLinks, sourceActions,
   orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail } from "./stream.js";
-import { matrix } from "./matrix.js";
+import { glitch, matrix } from "./matrix.js";
+import { examples, greeting } from "./greet.js";
 import { pickModel, watchModel } from "./model.js";
 import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
@@ -50,12 +51,6 @@ const state = { chats: [], folders: [], chatId: null, profile: "general", files:
 const ORB = '<span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
 const MARBLE = '<span class="orb marble" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
 const TINY = '<span class="orb tiny" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
-const EXAMPLES = {
-  uncensored: ["Write a dark short story", "Argue the unpopular side", "Give me blunt feedback on my plan"],
-  general: ["Explain a bug in my code", "Plan my week", "Summarise a file"],
-  evidence: ["Helpt vitamine D tegen winterdepressie?", "Is ibuprofen veilig tijdens de zwangerschap?",
-             "Wat zegt het RIVM over griepprik bij 60-plussers?"],
-};
 
 /** fetch() for /api with the CSRF header; on 401 go to /login. Returns the Response. (done) */
 export async function api(path, opts = {}) {
@@ -177,8 +172,8 @@ let welcomeOrb = null;
 function drawWelcome() {
   const $messages = $("#messages");
   const username = document.body.dataset.username;
-  const hello = state.profile === "uncensored" ? `Wake up, ${esc(username)}…` : `Hi ${esc(username)}, what's up?`;
-  const chips = EXAMPLES[state.profile].map((ex) => `<button data-example="${esc(ex)}">${esc(ex)}</button>`).join("");
+  const hello = esc(greeting(state.profile, username));
+  const chips = examples(state.profile).map((ex) => `<button data-example="${esc(ex)}">${esc(ex)}</button>`).join("");
   $messages.innerHTML =
     `<div class="welcome">${orbHtml("marble", "welcome")}<h2>${hello}</h2><div class="chips">${chips}</div></div>`;
   welcomeOrb?.stop();
@@ -1054,13 +1049,17 @@ async function start() {
   $("#pmenu").querySelectorAll(".opt").forEach((opt) => {
     opt.addEventListener("click", () => {
       if (!opt.dataset.profile) return;           // the settings link
-      setProfile(opt.dataset.profile);
-      if (opt.dataset.profile === "uncensored") pickModel();
-      $("#pmenu").classList.add("hidden");
-      state.chatId = null;
-      $("#chat-title").textContent = "New chat";
-      if (state.ctx) drawContext({ ...state.ctx, used: 0 });
-      drawWelcome();
+      const pick = () => {
+        setProfile(opt.dataset.profile);
+        if (opt.dataset.profile === "uncensored") pickModel();
+        $("#pmenu").classList.add("hidden");
+        state.chatId = null;
+        $("#chat-title").textContent = "New chat";
+        if (state.ctx) drawContext({ ...state.ctx, used: 0 });
+        drawWelcome();
+      };
+      if (opt.dataset.profile === "uncensored" && state.profile !== "uncensored") glitch(pick);
+      else pick();
     });
   });
   document.querySelectorAll('input[name="theme"]').forEach((radio) => {
