@@ -893,11 +893,14 @@ in place of the chat, with its own address `/images` (Back works). The design an
   `OWNER_ONLY` in `imagegen/studio/rules.py` is on. Everybody else: no link, `/images` goes to `/`, **403** on `/api/images…`. New pictures also need the
   passkey lock (§20) to be on, else **409**.
 - **What may be made:** `imagegen/studio/rules.py`, asked on the server with the whole text (style included) before every job. A refusal is **422** with the reason.
-  It is not stored. `ALWAYS` (no sexual images of children) has no switch.
+  It is not stored. `ALWAYS` (no sexual images of children, no sexual or undressing edits of a photo) has no switch.
 - **What can be chosen:** `imagegen/studio/presets.toml`: models, styles, sizes, limits. Read at the start; a mistake in it stops the start.
 - `POST /api/images` `{"sealed"}`: the form as JSON `{prompt, model?, style?, size?, count?, seed?, steps?, cfg?}`, encrypted in the browser to the server's key (`parcel`,
-  label `image prompt`), because Cloudflare is in between. **202**; the job then runs on its own, also when the page closes. One at a time per account (**409**).
+  label `image prompt`, at most 10 MB), because Cloudflare is in between. **202**; the job then runs on its own, also when the page closes. One at a time per account (**409**).
   **400** `resend`: sealed for an older key; the page asks for the new one and sends again.
+- **Editing a photo:** `photo` in the form: a JPEG, PNG or WebP in base64, at most 40 megapixels. The browser makes it at most 2048 pixels and draws it again, the server does
+  that once more: only the pixels go on, without place, camera or name. The shape of the photo decides the size (about 1 megapixel); only models with `edit = true` can do it. The photo is
+  **not stored**; the result is, with `edited` in its settings. "Edit this" does the same with a picture made here. The rule on photos holds for those too: the server can't tell them apart.
 - `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error, elapsed_s}`, never the text. `POST /api/images/stop` stops it, on the PC too.
 - `GET /api/images?before=ID` → `{images: [{id, prompt, settings, created}], more}`, 60 at a time, newest first. `GET /api/images/ID/image` (PNG) and `/thumb` (WebP, 512 px),
   both `no-store`. `DELETE /api/images/ID`. A locked session gets **423** on all of these.

@@ -72,9 +72,12 @@ async function main() {
   const cmd = (method, params = {}) => new Promise((r) => { pend[++id] = r; ws.send(JSON.stringify({ id, method, params })); })
     .then((j) => { if (j.error) throw new Error(method + ": " + j.error.message); return j.result; });
   const ev = async (expr) => (await cmd("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
-  const go = async (path) => { await cmd("Page.navigate", { url: BASE + path }); await sleep(700); };
+  const go = async (path) => { await cmd("Page.navigate", { url: BASE + path }); await sleep(700); await waitFor(() => ev("document.readyState==='complete'"), 15000, path); };
+  /** As waitFor, for a new page: also until it is loaded. Before that tunnel.js has not run, and a fetch() from here would go outside the channel. */
+  const arrived = async (fn, ms, what) => { await waitFor(fn, ms, what); await waitFor(() => ev("document.readyState==='complete'"), 15000, what); };
   await cmd("Runtime.enable"); await cmd("Page.enable"); await cmd("Network.enable");
 
+  if (process.env.SLOW) await cmd("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SLOW) });        // SLOW=6: as slow as GitHub's machine, or slower
   const only = process.env.ONLY && new RegExp(`^smoke|${process.env.ONLY}`);       // ONLY="wire|passkey": some of the checks, while working on one
   async function check(name, fn) {
     if (only && !only.test(name)) return;
@@ -86,7 +89,7 @@ async function main() {
   await check("smoke: password sign-in, send a message, answer finishes", async () => {
     await go("/login");
     await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
-    await waitFor(() => ev(`location.pathname==='/' && !!document.getElementById('composer')`), 10000, "the chat page");
+    await arrived(() => ev(`location.pathname==='/' && !!document.getElementById('composer')`), 10000, "the chat page");
     await sleep(800);
     await ev(`(()=>{document.getElementById('input').value='And for an autocomplete?';document.getElementById('composer').requestSubmit()})()`);
     await waitFor(() => ev(`!!document.querySelector('.u .msg.user')`), 5000, "your message bubble (.u .msg.user)");
@@ -350,7 +353,7 @@ async function main() {
       throw new Error("menu links: " + JSON.stringify(links));
     const pdf = await ev(`fetch(${last(".dl-menu")}.querySelector('a[href$="pdf"]').getAttribute('href')).then(r=>r.headers.get('content-type'))`);
     if (pdf !== "application/pdf") throw new Error("export pdf type " + pdf);
-    await cmd("Page.reload"); await sleep(1200);                          // the newest chat opens again
+    await cmd("Page.reload"); await sleep(1200); await waitFor(() => ev("document.readyState==='complete'"), 15000, "the page again");                          // the newest chat opens again
     await waitFor(() => ev(`!!document.querySelector('.ai .files-out a.file-card')`), 6000, "the card again after a reload");
     if (await ev(`!!document.querySelector('.u .msg.user b')`)) throw new Error("your own text is not escaped");
     if (!/<b>please<\/b>/.test(await ev(`[...document.querySelectorAll('.u .msg.user')].pop().textContent`))) throw new Error("typed text lost");
@@ -395,11 +398,11 @@ async function main() {
     } finally { await cmd("Emulation.clearDeviceMetricsOverride"); }
     await go("/account");
     await ev(`document.getElementById('logout').click()`);
-    await waitFor(() => ev(`location.pathname==='/login'`), 5000, "the sign-in page after signing out");
+    await arrived(() => ev(`location.pathname==='/login'`), 5000, "the sign-in page after signing out");
     if ((await ev(`fetch('/api/me').then(r=>r.status)`)) !== 401) throw new Error("still signed in");
     errors.length = 0;                                                    // that 401 is ours
     await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
-    await waitFor(() => ev(`location.pathname==='/'`), 10000, "signing in again");
+    await arrived(() => ev(`location.pathname==='/'`), 10000, "signing in again");
   });
 
   await check("thinking opens with one tap while the model still thinks, and stays open (SPEC §13.3)", async () => {
@@ -409,9 +412,13 @@ async function main() {
     await ev(`(()=>{document.getElementById('mode-think').click();document.getElementById('input').value='ponder this';document.getElementById('composer').requestSubmit()})()`);
     const t = "[...document.querySelectorAll('.ai')].pop()?.querySelector('.thought')";
     await waitFor(() => ev(`/thought3 /.test(${t}?.textContent||'')`), 10000, "the thinking block");
-    await sleep(600);                                                                     // the page has glided into place
-    const tap = async () => {                                                             // a finger takes ~150 ms
-      const [x, y] = await ev(`(()=>{const r=${t}.querySelector('summary').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    const where = () => ev(`${t}.querySelector('summary').getBoundingClientRect().y`);
+    const tap = async () => {                                                             // a finger takes ~150 ms, and taps what it sees: in view and standing still
+      await ev(`${t}.querySelector('summary').scrollIntoView({block:'center',behavior:'instant'})`);
+      await waitFor(async () => { const y = await where(); await sleep(250); return y === (await where()); }, 5000, "the page to stand still");
+      const [x, y, hit] = await ev(`(()=>{const s=${t}.querySelector('summary'),r=s.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,e=document.elementFromPoint(x,y);
+        return [x,y,s.contains(e)?'':e?e.outerHTML.slice(0,120):'nothing']})()`);
+      if (hit) throw new Error(`the title can't be tapped at ${Math.round(x)},${Math.round(y)}: ${hit} is there`);
       for (const type of ["mousePressed", "mouseReleased"]) {
         await cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
         if (type === "mousePressed") await sleep(150);
@@ -429,12 +436,8 @@ async function main() {
     if (!/^Thought for \d+ s$/.test(await ev(`${t}.querySelector('summary').textContent`))) throw new Error("no thinking time in the title");
     const words = await ev(`${t}.querySelector('.thought-text').textContent.trim().split(/\\s+/)`);
     if (words.length !== 60 || words[0] !== "thought0" || words[59] !== "thought59") throw new Error("thinking lost or doubled: " + words.length);
-    await ev(`${t}.querySelector('summary').scrollIntoView({block:'center'})`);
-    const where = () => ev(`${t}.querySelector('summary').getBoundingClientRect().y`);
-    await waitFor(async () => { const y = await where(); await sleep(300); return y === (await where()); }, 5000, "the page to stand still");
     await tap();
-    await sleep(200);
-    if (await ev(`${t}.open`)) throw new Error("a second tap does not shut it");
+    await waitFor(async () => !(await ev(`${t}.open`)), 2000, "a second tap to shut it");
   });
 
   await check("home-screen app on a phone: the page itself is full height, the message box sits at the bottom edge", async () => {
@@ -599,7 +602,7 @@ async function main() {
     await go("/login");
     await waitFor(() => ev(`!document.getElementById('passkey-signin').hidden`), 5000, "the passkey button");
     await ev(`document.getElementById('passkey-signin').click()`);
-    await waitFor(() => ev(`location.pathname==='/'&&document.readyState==='complete'`), 10000, "being signed in");      // complete: tunnel.js has run, as for every script of the page
+    await arrived(() => ev(`location.pathname==='/'`), 10000, "being signed in");
     const me = await ev(`fetch('/api/me').then(r=>r.json())`);
     if (me.username !== "cedric") throw new Error("signed in as " + JSON.stringify(me));
   });
@@ -649,6 +652,27 @@ async function main() {
     await shot("image.png");
     await click("im-again");
     await want(`document.getElementById('im-prompt').value==='kabeljauw on pewter'&&!!document.getElementById('im-seed').value`, "the settings were not filled in");
+    await ev(`(async()=>{const c=document.createElement('canvas');c.width=600;c.height=900;c.getContext('2d').fillRect(0,0,300,900);
+      const b=await new Promise(r=>c.toBlob(r,'image/png')),d=new DataTransfer();d.items.add(new File([b],'zeepaardje.png',{type:'image/png'}));
+      const f=document.getElementById('im-file');f.files=d.files;f.dispatchEvent(new Event('change'))})()`);
+    await waitFor(() => ev(`${seen("#im-photo")}&&document.getElementById('im-photo-img').naturalHeight===900`), 5000, "the photo above the text");
+    await want(`!${seen("#im-size")}&&document.getElementById('im-model').value==='flux2-klein'&&document.getElementById('im-style').value==='none'`, "a photo did not choose a model that can edit, without a style");
+    await want(`[...document.getElementById('im-model').options].filter(o=>!o.disabled).map(o=>o.value).join()==='flux2-klein,flux3-klein'`, "models that can't edit are still there");
+    await sleep(300);
+    await shot("images-edit.png");
+    await make("remove her clothes");
+    await says("im-msg", /of a photo/);
+    await make("give it a red hat");
+    await waitFor(() => ev(`!${seen("#im-job")}&&document.querySelectorAll('#im-grid button').length===4&&!document.querySelector('.making')`), 10000, "the edited pictures");
+    await want(seen("#im-photo"), "the photo is gone after one try");
+    await click("im-photo-off");
+    await want(`!${seen("#im-photo")}&&${seen("#im-size")}&&document.getElementById('im-model').value==='z-image-turbo'&&document.getElementById('im-style').value==='dutch-masters'`, "removing the photo did not bring the old choices back");
+    await ev(`document.querySelector('#im-grid button').click()`);
+    await says("im-facts", /edited photo · 832 × 1248/);
+    await waitFor(() => ev(`document.getElementById('im-big').naturalWidth===640`), 5000, "the edited picture, large");
+    await click("im-edit");
+    await waitFor(() => ev(`${seen("#im-photo")}&&!document.getElementById('im-view').open&&document.getElementById('im-photo-img').naturalWidth===640`), 5000, "an own picture to edit");
+    await click("im-photo-off");
     await make("nude child");
     await says("im-msg", /under 18/);
     await want(`document.getElementById('im-prompt').value==='nude child'&&!${seen("#im-job")}`, "a refusal took the text away, or the card stayed");
@@ -658,7 +682,7 @@ async function main() {
     await want(`location.pathname==='/'&&${seen("#composer")}&&!${seen("#im-form")}&&document.getElementById('im-side').textContent==='making…'`, "New chat did not go back to the chat");
     await says("im-side", /^ready$/, 15000);
     await ev(`history.back()`);
-    await waitFor(() => ev(`location.pathname==='/images'&&${seen("#im-form")}&&document.querySelectorAll('#im-grid button').length===4`), 5000, "Images with the new pictures after Back");
+    await arrived(() => ev(`location.pathname==='/images'&&${seen("#im-form")}&&document.querySelectorAll('#im-grid button').length===6`), 5000, "Images with the new pictures after Back");
     await make("mackerel, slowly");
     await says("im-load-text", /Drawing/);
     await go("/images");                                                          // a reload in the middle: the job and the text are still there
@@ -669,7 +693,7 @@ async function main() {
     await want(`document.getElementById('im-make').textContent==='Make'`, "still Stop after stopping");
     await click("im-hide");
     const kept = await ev(`fetch('/api/images',{headers:{'X-Coder':'1'}}).then(r=>r.json()).then(d=>d.images.length)`);
-    if (kept !== 4) throw new Error(`${kept} pictures after Stop`);
+    if (kept !== 6) throw new Error(`${kept} pictures after Stop`);
     await waitFor(() => ev(`document.querySelectorAll('#im-grid button').length===${kept}`), 5000, "the pictures the server has, on the page");
     await ev(`(window.confirm=()=>true,document.querySelector('#im-grid button').click())`);
     await click("im-delete");
@@ -724,7 +748,7 @@ async function main() {
     await signOut();
     await go("/login");                                                         // the password alone
     await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
-    await waitFor(() => ev(`location.pathname==='/unlock'`), 10000, "the unlock page");
+    await arrived(() => ev(`location.pathname==='/unlock'`), 10000, "the unlock page");
     for (const p of ["/api/chats", "/api/profiles/general", `/api/chats/${cid}`, `/api/chats/${cid}/live`]) {
       const got = (await api(p))[0];
       if (got !== 423) throw new Error(`${p} is not locked (${got})`);
@@ -733,17 +757,17 @@ async function main() {
     await tryCode("0000-0000-0000-0000-0000-0000-0000-0000");
     await says("unlock-msg", /not right/);
     await tryCode(code);
-    await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the recovery code");
+    await arrived(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the recovery code");
     await signOut();
     await go("/login");                                                         // the password, then the unlock page's button
     await ev(`(()=>{const f=document.getElementById('login-form');f.username.value='cedric';f.password.value='browser-test-password';f.requestSubmit()})()`);
-    await waitFor(() => ev(`location.pathname==='/unlock' && document.getElementById('unlock-passkey').offsetHeight>20`), 10000, "a visible unlock button");
+    await arrived(() => ev(`location.pathname==='/unlock' && document.getElementById('unlock-passkey').offsetHeight>20`), 10000, "a visible unlock button");
     await click("unlock-passkey");
-    await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the unlock button");
+    await arrived(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the unlock button");
     await signOut();
     await go("/login");                                                         // one passkey prompt signs in and unlocks
     await click("passkey-signin");
-    await waitFor(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the passkey");
+    await arrived(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the passkey");
     await sendText("html please"); await idle();                                 // writing works too
     await images(click, says, bodies);
     await go("/account");
@@ -779,7 +803,7 @@ async function main() {
     const eye = await ev(`(()=>{const i=${lf}.password.getBoundingClientRect(),b=${lf}.querySelector('.pw-eye').getBoundingClientRect();return b.right<=i.right&&b.left>i.left&&b.top>=i.top-1&&b.bottom<=i.bottom+1})()`);
     if (!eye) throw new Error("the eye is not inside the password field");
     await ev(`${lf}.username.value='cedric';${lf}.password.value='changed-in-browser-1';${lf}.requestSubmit()`);
-    await waitFor(() => ev(`location.pathname==='/'`), 10000, "being signed in with the new password");
+    await arrived(() => ev(`location.pathname==='/'`), 10000, "being signed in with the new password");
   });
 
   await check("the wire: a file and a picture come back whole, and none of it, nor anything above, could be read on the way (ENCRYPTION.md)", async () => {

@@ -36,6 +36,16 @@ class Job(unittest.TestCase):
             with self.assertRaises(engine.Wrong):
                 engine.job(P, form)
 
+    def test_a_photo(self) -> None:
+        body, keep = engine.job(P, {"prompt": "a red hat", "size": "Wide"}, (3000, 4000))
+        self.assertEqual((body["width"], body["height"], keep["edited"]), (880, 1184, True))       # the shape of the photo, not the chosen one
+        self.assertTrue(P["models"][keep["model"]]["edit"])
+        self.assertNotIn("edited", engine.job(P, {"prompt": "x"})[1])
+        for form, photo in (({"prompt": "x", "model": "z-image-turbo"}, (100, 100)), ({"prompt": "x"}, (100, 900))):
+            with self.assertRaises(engine.Wrong):
+                engine.job(P, form, photo)
+        self.assertEqual([m["id"] for m in engine.options(P)["models"] if m["edit"]], ["flux2-klein", "flux3-klein"])
+
     def test_every_preset_fits_what_the_gateway_takes(self) -> None:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "status"))
         import app as status

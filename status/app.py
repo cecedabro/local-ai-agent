@@ -5,6 +5,7 @@ See status/SPEC.md. One file, Python 3.11 standard library only. Run: python3 st
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import hashlib
 import hmac
@@ -847,7 +848,7 @@ SPECIAL = {"uncensored": {"name": "The uncensored model", "idle": 3600, "id": "u
            "image": {"name": "The image model", "idle": 600, "id": "sd-cpp-local"}}
 MODELS = ("coder", *SPECIAL)
 IMAGE_PATH = "/v1/images"
-IMAGE_MAX_BODY = 64 * 1024
+IMAGE_MAX_BODY = 12 * 1024 * 1024        # room for one photo to edit
 IMAGE_TIMEOUT = 900
 IMAGE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*")     # a file below the model folder, never an absolute path
 
@@ -1413,10 +1414,10 @@ class Gateway:
 
 def image_job(body: object) -> dict:
     """The job for the image engine, built from the few fields a caller may send (SPEC §19). The engine can do much more (run scripts,
-    read files, take pictures in): anything unknown is refused here, not passed on. ValueError says what is wrong."""
+    read files): anything unknown is refused here, not passed on. ValueError says what is wrong."""
     if not isinstance(body, dict):
         raise ValueError("not an object")
-    if extra := set(body) - {"prompt", "width", "height", "seed", "count", "steps", "cfg", "sampler", "scheduler", "model", "loras"}:
+    if extra := set(body) - {"prompt", "width", "height", "seed", "count", "steps", "cfg", "sampler", "scheduler", "model", "loras", "photo"}:
         raise ValueError(f"unknown field: {sorted(map(str, extra))[0][:40]}")
 
     def whole(key: str, low: int, high: int, default: int | None = None) -> int:
@@ -1452,7 +1453,16 @@ def image_job(body: object) -> dict:
     loras = body.get("loras", [])
     if not isinstance(loras, list) or len(loras) > 4 or not all(isinstance(x, dict) and set(x) == {"file", "strength"} for x in loras):
         raise ValueError("loras must be at most 4 of {file, strength}")
-    return {"prompt": prompt, "width": width, "height": height, "seed": whole("seed", 0, 2**31 - 1), "batch_count": whole("count", 1, 4, 1),
+    refs = {}
+    if "photo" in body:                                        # the picture to edit: base64 of a PNG or JPEG, never an address or a path
+        try:
+            start = base64.b64decode(body["photo"], validate=True)[:8]
+        except (TypeError, ValueError):
+            start = b""
+        if start != b"\x89PNG\r\n\x1a\n" and not start.startswith(b"\xff\xd8\xff"):
+            raise ValueError("photo must be a PNG or JPEG in base64")
+        refs = {"ref_images": [body["photo"]]}
+    return {**refs, "prompt": prompt, "width": width, "height": height, "seed": whole("seed", 0, 2**31 - 1), "batch_count": whole("count", 1, 4, 1),
             "sample_params": sample, "embed_image_metadata": False, "output_format": "png", "preview": "none",
             "model": {"recipe": name(model["recipe"], "recipe"),
                       "models": {name(k, "model part"): name(v, "model file") for k, v in model["files"].items()}},

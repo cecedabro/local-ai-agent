@@ -70,6 +70,12 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-form option{color:var(--ink);background:var(--menu)}
 .im-form :is(select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .im-cbar .iconbtn{flex:none}
+.im-cbar select[hidden]{display:none}
+.im-photo{display:flex;align-items:center;gap:12px;padding:4px 6px 8px;animation:im-in .2s ease-out}
+.im-photo[hidden]{display:none}
+.im-photo img{width:56px;height:56px;object-fit:cover;border-radius:12px;border:1px solid var(--stroke)}
+.im-photo span{flex:1;display:grid;gap:2px;font-size:13.5px;min-width:0}
+.im-photo small{color:var(--muted)}
 .im-cbar #im-count{flex:none;width:66px}
 .im-cbar{flex-wrap:wrap}
 .im-cbar #im-model{font-weight:600}
