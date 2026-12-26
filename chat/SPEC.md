@@ -821,6 +821,9 @@ A third profile, `uncensored`, answers with another model: the gateway runs it o
   theme: `canvas.rain` (12 frames/s, fainter once there are messages, none while hidden, a still picture with reduced
   motion), a block cursor, monospace around the answers, not in them. The page is in the dark theme meanwhile and the theme
   switch hides; leaving the profile brings your own theme back. Nothing about the theme is saved.
+- **Glitch** (`glitch()` in `js/matrix.js`): picking the profile in the menu tears the old page away in strips, just under a
+  second. Opening an old chat doesn't, and with reduced motion or in a hidden page the look changes at once. Clicks work during
+  it. No strip comes back and nothing lights up the whole screen (no flicker). The loading bar jolts once when it is full.
 
 Judge: `chat/tests/test_uncensored.py`, `chat/tests/js/model.test.mjs`.
 

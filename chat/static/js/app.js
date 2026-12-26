@@ -3,7 +3,7 @@
 // Never set inline styles except the CSS variables named in the SPEC (style.setProperty("--x", v)).
 import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Follow, codeBlocks, codeActions, sourcesHtml, citeLinks, sourceActions,
   orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail } from "./stream.js";
-import { matrix } from "./matrix.js";
+import { glitch, matrix } from "./matrix.js";
 import { pickModel, watchModel } from "./model.js";
 import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
@@ -1054,13 +1054,17 @@ async function start() {
   $("#pmenu").querySelectorAll(".opt").forEach((opt) => {
     opt.addEventListener("click", () => {
       if (!opt.dataset.profile) return;           // the settings link
-      setProfile(opt.dataset.profile);
-      if (opt.dataset.profile === "uncensored") pickModel();
-      $("#pmenu").classList.add("hidden");
-      state.chatId = null;
-      $("#chat-title").textContent = "New chat";
-      if (state.ctx) drawContext({ ...state.ctx, used: 0 });
-      drawWelcome();
+      const pick = () => {
+        setProfile(opt.dataset.profile);
+        if (opt.dataset.profile === "uncensored") pickModel();
+        $("#pmenu").classList.add("hidden");
+        state.chatId = null;
+        $("#chat-title").textContent = "New chat";
+        if (state.ctx) drawContext({ ...state.ctx, used: 0 });
+        drawWelcome();
+      };
+      if (opt.dataset.profile === "uncensored" && state.profile !== "uncensored") glitch(pick);
+      else pick();
     });
   });
   document.querySelectorAll('input[name="theme"]').forEach((radio) => {

@@ -72,6 +72,51 @@ export function matrix(on) {
   }
 }
 
+const GLITCH = 950;                                      // ms, the longest animation of the glitch in matrix.css
+let bars = null, over = 0;
+
+/** Strips of broken code over the page, other ones every time. */
+function strips() {
+  const box = document.createElement("div");
+  box.className = "glitch-bars";
+  box.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 9; i++) {
+    const bar = document.createElement("i");
+    bar.textContent = Array.from({ length: 90 }, glyph).join("");
+    bar.style.top = `${(i + Math.random()) * 11}%`;
+    bar.style.left = `${Math.random() * 70 - 20}%`;
+    bar.style.width = `${25 + Math.random() * 60}%`;
+    bar.style.height = `${3 + Math.random() ** 2 * 26}px`;
+    bar.style.animationDelay = `${Math.round(Math.random() * 480)}ms`;
+    box.append(bar);
+  }
+  return box;
+}
+
+function calm() {
+  clearTimeout(over);
+  bars?.remove();
+  bars = null;
+  root.classList.remove("glitch");
+}
+
+/** Do `change` (it puts the page in the Uncensored look) with a glitch: the old page tears away in strips. A browser that
+ * can't keep a picture of the old page only shakes the new one. Nothing extra with reduced motion or in a hidden page. */
+export function glitch(change) {
+  if (still.matches || document.hidden) { change(); return; }
+  const go = () => {
+    calm();
+    change();
+    bars = strips();
+    document.body.append(bars);
+    root.classList.add("glitch");
+    over = setTimeout(calm, GLITCH);
+  };
+  if (!document.startViewTransition) { go(); return; }
+  const t = document.startViewTransition(go);
+  t.ready.catch(() => {});                                // skipped (hidden meanwhile, another one started): `go` still runs
+}
+
 addEventListener("resize", size);
 still.addEventListener("change", play);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTimeout(paint, 0));   // after theme.js
