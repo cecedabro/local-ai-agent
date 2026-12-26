@@ -9,7 +9,13 @@ const PRF = { eval: { first: enc.encode("dewdrop/passkey-lock/v1") } };
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";                      // no I, L, O or U: easy to copy by hand
 const JSON_HEAD = { "Content-Type": "application/json", "X-Coder": "1" };
 
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+/** In pieces: one call with every byte of a photo as an argument is "Maximum call stack size exceeded", on an iPhone already from 65 thousand. */
+export const b64 = (buf) => {
+  const bytes = new Uint8Array(buf);
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(out);
+};
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const b64u = (buf) => b64(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = (s) => unb64(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));

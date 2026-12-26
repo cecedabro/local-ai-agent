@@ -16,8 +16,8 @@ export function form(v) {
   return out;
 }
 
-const PHOTO_SIDE = 2048;
-/** A photo as a JPEG in base64, at most 2048 pixels wide or high. Drawn again here, so the place and the camera in the file never leave the device. */
+const PHOTO_SIDE = 1536, PHOTO_MOST = 4e6;       // the model works at about 1 megapixel; 4 million letters stay far below what the server takes
+/** A photo as a JPEG in base64, at most 1536 pixels wide or high. Drawn again here, so the place and the camera in the file never leave the device. */
 async function shrink(from) {                     // a File, or the address of a picture that is open here
   const own = typeof from !== "string", url = own ? URL.createObjectURL(from) : from, img = new Image();
   try {
@@ -30,7 +30,9 @@ async function shrink(from) {                     // a File, or the address of a
     g.fillStyle = "#fff";
     g.fillRect(0, 0, c.width, c.height);
     g.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.92);
+    let out = "";
+    for (const quality of [0.92, 0.8, 0.6, 0.4]) { out = c.toDataURL("image/jpeg", quality); if (out.length < PHOTO_MOST) break; }
+    return out;
   } finally { if (own) URL.revokeObjectURL(url); }
 }
 

@@ -652,10 +652,11 @@ async function main() {
     await shot("image.png");
     await click("im-again");
     await want(`document.getElementById('im-prompt').value==='kabeljauw on pewter'&&!!document.getElementById('im-seed').value`, "the settings were not filled in");
-    await ev(`(async()=>{const c=document.createElement('canvas');c.width=600;c.height=900;c.getContext('2d').fillRect(0,0,300,900);
-      const b=await new Promise(r=>c.toBlob(r,'image/png')),d=new DataTransfer();d.items.add(new File([b],'zeepaardje.png',{type:'image/png'}));
+    await ev(`(async()=>{const c=document.createElement('canvas');c.width=2688;c.height=4032;const g=c.getContext('2d'),n=g.createImageData(2688,4032),w=new Uint32Array(n.data.buffer);
+      for(let i=0,x=7;i<w.length;i++){x^=x<<13;x^=x>>>17;x^=x<<5;w[i]=x|0xff000000}g.putImageData(n,0,0);                   /* noise: as heavy as a photo can be */
+      const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95)),d=new DataTransfer();if(b.size<5e6)return;                 /* too light to prove anything: the next line then fails */d.items.add(new File([b],'zeepaardje.jpg',{type:'image/jpeg'}));
       const f=document.getElementById('im-file');f.files=d.files;f.dispatchEvent(new Event('change'))})()`);
-    await waitFor(() => ev(`${seen("#im-photo")}&&document.getElementById('im-photo-img').naturalHeight===900`), 5000, "the photo above the text");
+    await waitFor(() => ev(`${seen("#im-photo")}&&document.getElementById('im-photo-img').naturalHeight===1536`), 20000, "the photo above the text");
     await want(`!${seen("#im-size")}&&document.getElementById('im-model').value==='flux2-klein'&&document.getElementById('im-style').value==='none'`, "a photo did not choose a model that can edit, without a style");
     await want(`[...document.getElementById('im-model').options].filter(o=>!o.disabled).map(o=>o.value).join()==='flux2-klein,flux3-klein'`, "models that can't edit are still there");
     await sleep(300);
