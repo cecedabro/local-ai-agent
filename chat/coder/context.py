@@ -56,7 +56,9 @@ def ctx_max(settings: Any, now: Callable[[], float] = time.monotonic) -> int:
         return cached[1]
     try:
         import httpx
-        resp = httpx.get(settings.STATUS_URL.rstrip("/") + "/api/status", timeout=5)
+
+        from . import inside
+        resp = httpx.get(settings.STATUS_URL.rstrip("/") + "/api/status", timeout=5, verify=inside.verify(settings))
         n_ctx = resp.json()["gateway"]["n_ctx"]
         if isinstance(n_ctx, int) and n_ctx > 0:
             _cache[settings.STATUS_URL] = (now(), n_ctx)

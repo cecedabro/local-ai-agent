@@ -13,7 +13,8 @@ COPY imagegen/studio ./studio
 COPY chat/static ./static
 RUN useradd --uid 10001 --no-create-home coder && mkdir /data /images && chown 10001 /data /images
 USER 10001
-ENV DATA_DIR=/data PYTHONUNBUFFERED=1
+# SEALED_ONLY: nothing under /api outside the sealed channel (chat/ENCRYPTION.md)
+ENV DATA_DIR=/data PYTHONUNBUFFERED=1 SEALED_ONLY=1
 EXPOSE 8080
 VOLUME /data
 CMD ["uvicorn", "--factory", "coder.app:create_app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]

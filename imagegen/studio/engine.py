@@ -82,12 +82,12 @@ def job(p: dict[str, Any], form: dict[str, Any]) -> tuple[dict[str, Any], dict[s
     return out, settings
 
 
-async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None) -> AsyncIterator[dict[str, Any]]:
+async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None, verify: Any = True) -> AsyncIterator[dict[str, Any]]:
     """{"stage", "at", "of"} while it draws, then {"png": bytes, "n": which} per image. Failed says why it stopped. Leaving the loop, or
     cancelling the task, closes the connection; the gateway then stops the engine."""
     wait = httpx.Timeout(10, read=960)                       # nothing comes back while another answer is being written
     try:
-        async with httpx.AsyncClient(timeout=wait, transport=transport) as client:
+        async with httpx.AsyncClient(timeout=wait, transport=transport, verify=verify) as client:
             async with client.stream("POST", url.rstrip("/") + "/images", json=body, headers={"Authorization": f"Bearer {key}"}) as r:
                 if r.status_code != 200:
                     raise Failed(_reason(await r.aread()))

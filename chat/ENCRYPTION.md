@@ -26,7 +26,41 @@ Switching on (needs Cédric's yes: a new secret, and it changes every stored cha
 ## Pictures (chat/SPEC.md §22)
 
 Each picture has its own random key, which encrypts its two files (`imagegen/studio/store.py`). That key and the text it was made from are in the database, encrypted with the
-account key like a chat. New pictures need the passkey lock to be on. They are not in the backups; the rows are. Cloudflare can't read the text, but it can see the pictures.
+account key like a chat. New pictures need the passkey lock to be on. They are not in the backups; the rows are.
+
+## On the way: from the screen to the model and back
+
+HTTPS ends at Cloudflare, which opens it and sends it on. So everything is encrypted once more by us:
+
+```
+browser ══ sealed channel, inside HTTPS, through Cloudflare ══► Dewdrop ══ TLS ══► gateway ══ TLS ══► PC (tls-front) ──► model, same machine
+                                                                   ╠══ TLS ══► search engines (searxng-home, searxng)
+                                                                   ╚══ TLS ══► browsers (browser-home, browser-vpn)
+```
+
+**Browser to Dewdrop** (`coder/channel.py`, `static/js/tunnel.js`, SPEC §24). Every page makes a new pair of keys with the server (P-256, HKDF), one AES-256-GCM key per
+direction, in memory only. From then on `fetch()` sends every `/api` call through it: messages, answers while they are being written, titles, files, pictures, passwords.
+Cloudflare sees `POST /api/sealed` and noise. The server refuses `/api` outside the channel, so something that is forgotten stops working instead of leaking.
+A request can't be sent twice, and an answer that is cut off or changed on the way gives an error.
+
+| Cloudflare can still see | because |
+|---|---|
+| that somebody uses Dewdrop, from which address, when, and about how much is sent | it passes the traffic on. Lengths are rounded up to 256 bytes, so not the length of each word |
+| the pages themselves: layout, scripts, and your **username** | a page has to load before its script can make a channel. No chat, title or picture is in them |
+| the cookies | the browser sends them itself. With the session cookie it could act as you. With the passkey lock on, stored text opens only while you have it unlocked |
+| the one-time code of an invite or device link | that browser has no page yet. It works once |
+
+**This stops looking, not breaking in.** Cloudflare could change the page's scripts on the way and read along from then on; so could anybody who takes over the Cloudflare account.
+No web page can protect itself against the one who delivers it. Only an app, or a way in without Cloudflare (Tailscale), would.
+
+**Inside the homelab** (`coder/inside.py`). The network between the nodes is not encrypted, so Dewdrop uses TLS 1.3 to all it talks to, and accepts only certificates of the homelab's
+own authority (`HOME_CA`). A small program next to each service does the TLS (`pc/tls-front/front.py`, the same as on the PC). With `HOME_CA` set, a plain address inside
+means Dewdrop does not start; another certificate means no answer. It never goes on in plain.
+
+Still plain, on purpose or for now:
+- **cloudflared to Dewdrop**: the channel is inside it, so only what Cloudflare can see too. The encrypted door is there; the route in the Cloudflare dashboard has to be changed by hand.
+- **Dewdrop to the VPN gateway**: that proxy has no TLS. Websites are https themselves, so only their names can be read there, and pages that are plain http anyway.
+- **Out of the house**: search words go to search engines, and pages come from websites. That is what searching is.
 
 ## The passkey lock: two keys for one account
 
@@ -59,7 +93,7 @@ An admin can still delete an account, not read it. `vault-decrypt` refuses while
 
 # The end goal: the server gets the key of one chat at a time
 
-What the lock above does not do yet: hand over only the key of the open chat, and send the text itself encrypted past Cloudflare.
+What the lock above does not do yet: hand over only the key of the open chat. Sending the text encrypted past Cloudflare is done ("On the way").
 Where this part and the section above differ, the section above is how it works today.
 
 ## What it protects against, and what it does not
@@ -76,8 +110,8 @@ Where this part and the section above differ, the section above is how it works 
 The model must read a message to answer it, so this is not end-to-end like a messenger. Say so in the app.
 
 Still readable by design: usernames, dates, the profile, the number and size of messages and files, token counts.
-The browser (SPEC §21): allowed sites and logins are encrypted like chats, and what you type while you have the browser is encrypted up to the server. The pictures
-of the page pass Cloudflare like the chats do. While a browser is open its logins are in the memory of its pod.
+The browser (SPEC §21): allowed sites and logins are encrypted like chats, and what you type while you have the browser is encrypted up to the server, and so are
+the pictures of the page. While a browser is open its logins are in the memory of its pod.
 Web searches go to outside search engines as plain words; that is the profile's web switch, not this design.
 
 ## Keys
@@ -122,8 +156,7 @@ wiped at sign-out and after 15 minutes without use. A password sign-in opens the
 
 ## The rest of the path
 
-- Gateway to PC is plain HTTP on the home network today. The encrypted way is built (`pc/tls-front`, status/SPEC.md §18) and waits for its
-  installation on the PC.
+- Done 2026-12-26: gateway to PC is TLS (`pc/tls-front`, status/SPEC.md §18); the other hops: "On the way".
 - llama-server keeps the last prompts in memory for speed. Swapping the model restarts it, so Uncensored's are gone after 10 minutes without use.
   Prepared, installed together with the above: no crash dumps, no swap (WSL's; not Windows' own page file), and no cache of earlier chats for Uncensored.
 - Done 2026-12-25: SearXNG logged the search words when a search engine refused. Its log lines are now cut at the "?". Older lines leave Loki after
@@ -136,4 +169,4 @@ wiped at sign-out and after 15 minutes without use. A password sign-in opens the
 2. Done: account keys held by the server, encrypting what exists, undo.
 3. Done: the passkey lock with a recovery code.
 4. The browser's side of the same format, with test vectors both sides must agree on.
-5. Done: the search log. Built, to be installed on the PC: the link to the PC and the model's memory.
+5. Done: the search log, the link to the PC, the model's memory, and everything on the way ("On the way").

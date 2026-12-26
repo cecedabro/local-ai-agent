@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 import hashlib
 
-from . import answer, assets, browse, context, files, gateway, images, passkeys, profiles
+from . import answer, assets, browse, channel, context, files, gateway, images, inside, passkeys, profiles
 from . import gate as gatemod
 from . import lock
 from .config import Settings
@@ -109,6 +109,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
     """
     from .config import Settings
     settings_obj = Settings(settings)
+    inside.check(settings_obj)
 
     app = FastAPI(title="Coder Chat", version="0.1.0", lifespan=_lifespan)
     app.state.settings = settings_obj
@@ -118,7 +119,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
     # ------------------------------------------------------------------ #
     #  Security middleware (CSRF + headers)                               #
     # ------------------------------------------------------------------ #
-    CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
@@ -137,6 +138,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
     lock.install(app, _require_session)              # the passkey lock (chat/ENCRYPTION.md)
     browse.install(app, _require_session)            # the browser (SPEC §21)
     images.install(app, _require_session)            # images (SPEC §22)
+    channel.install(app)                             # everything under /api goes encrypted past Cloudflare (chat/ENCRYPTION.md)
 
     @app.middleware("http")
     async def csrf_middleware(request: Request, call_next):
@@ -1165,7 +1167,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
             "coder_wa", key,
             httponly=True,
             samesite="lax",
-            path="/api/passkeys",
+            path="/api",
             max_age=300,
             secure=app.state.settings.SECURE_COOKIES,
         )
@@ -1290,6 +1292,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         )
         return resp
 
+    app.add_middleware(channel.Unseal, channels=app.state.channels)
     app.add_middleware(assets.Versioned)                             # last added, so the first to see a request
     return app
 

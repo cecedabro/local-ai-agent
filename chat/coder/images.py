@@ -21,7 +21,7 @@ from PIL import Image
 from studio import engine, rules
 from studio.store import Damaged, Store
 
-from . import gateway, vault
+from . import gateway, inside, vault
 
 log = logging.getLogger("dewdrop.images")
 RIGHT = "images"                               # given by name; an admin does not have it by itself
@@ -173,7 +173,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
             model = await gateway.model_state(settings, pick=True, model="image")
             if model["state"] not in ("ready", "switching", "waiting"):
                 raise engine.Failed(model.get("detail") or "The image model is not available right now.")
-            async for event in engine.draw(settings.GATEWAY_URL, settings.GATEWAY_KEY, job):
+            async for event in engine.draw(settings.GATEWAY_URL, settings.GATEWAY_KEY, job, verify=inside.verify(settings)):
                 if "png" in event:
                     st["stage"] = "saving"
                     saving = asyncio.ensure_future(asyncio.to_thread(keep, username, event["png"], prompt, {**remember, "seed": remember["seed"] + event["n"]}))

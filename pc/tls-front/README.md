@@ -13,6 +13,7 @@ devbox, scrum agent ───────────────── plain �
   `/etc/llama/tls-front.env` refuses plain connections from outside this PC; do that once every client uses https.
 - The certificate is made here and signed by nobody. The gateway accepts only this one (`LLAMA_CA_FILE`, `status/SPEC.md` §18). It is
   not a secret; the key is, and never leaves the PC.
+- The same file runs in the cluster next to every service Dewdrop talks to (homelab repo, `apps/platform/tls-front`, a copy). `MAX_OPEN`: connections at once (64).
 - While llama-server is off, the front hangs up, so clients see "unreachable" as before.
 
 ## Install (in WSL, as root, from the repo)

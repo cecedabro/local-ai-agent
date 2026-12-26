@@ -11,9 +11,11 @@
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
 //   images: below New chat, every step of a job on the page, look, use again, the rule, delete, back to the chat, phone width; the text leaves sealed (§22)
+//   the wire: during all of the above nothing typed or answered was readable between the browser and the app (chat/ENCRYPTION.md)
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +30,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
 const data = mkdtempSync(join(tmpdir(), "dewdrop-bt-"));
 const profile = mkdtempSync(join(tmpdir(), "dewdrop-chrome-"));
-const server = spawn(PY, [join(HERE, "serve.py"), String(PORT), data], { stdio: "inherit" });
+const server = spawn(PY, [join(HERE, "serve.py"), String(PORT), data], { stdio: "inherit", env: { ...process.env, LISTEN: String(PORT + 1000) } });
+// Where Cloudflare sits: everything between the browser and the app goes through here and is kept, to look for readable text at the end (ENCRYPTION.md, "On the way").
+const wire = [];
+const tap = net.createServer((a) => {
+  const b = net.connect(PORT + 1000, "127.0.0.1");
+  for (const [from, to] of [[a, b], [b, a]]) { from.on("data", (d) => { wire.push(d); to.write(d); }); from.on("end", () => to.end()); from.on("error", () => to.destroy()); }
+}).listen(PORT);
 let chrome;
 
 async function waitFor(fn, ms, what) {
@@ -67,7 +75,9 @@ async function main() {
   const go = async (path) => { await cmd("Page.navigate", { url: BASE + path }); await sleep(700); };
   await cmd("Runtime.enable"); await cmd("Page.enable"); await cmd("Network.enable");
 
+  const only = process.env.ONLY && new RegExp(`^smoke|${process.env.ONLY}`);       // ONLY="wire|passkey": some of the checks, while working on one
   async function check(name, fn) {
+    if (only && !only.test(name)) return;
     errors.length = 0;
     try { await fn(); if (errors.length) throw new Error("console errors: " + errors.join(" | ")); console.log("ok   " + name); }
     catch (e) { failures.push(name); console.log("FAIL " + name + ": " + e.message); }
@@ -420,7 +430,8 @@ async function main() {
     const words = await ev(`${t}.querySelector('.thought-text').textContent.trim().split(/\\s+/)`);
     if (words.length !== 60 || words[0] !== "thought0" || words[59] !== "thought59") throw new Error("thinking lost or doubled: " + words.length);
     await ev(`${t}.querySelector('summary').scrollIntoView({block:'center'})`);
-    await sleep(400);
+    const where = () => ev(`${t}.querySelector('summary').getBoundingClientRect().y`);
+    await waitFor(async () => { const y = await where(); await sleep(300); return y === (await where()); }, 5000, "the page to stand still");
     await tap();
     await sleep(200);
     if (await ev(`${t}.open`)) throw new Error("a second tap does not shut it");
@@ -677,7 +688,10 @@ async function main() {
     const signOut = async () => { await ev(`fetch('/api/logout',{method:'POST',headers:{'X-Coder':'1'}})`); await cmd("Network.clearBrowserCookies"); };
     const bodies = [];
     const old = ws.onmessage;
-    ws.onmessage = (m) => { const j = JSON.parse(m.data); if (j.method === "Network.requestWillBeSent" && j.params.request.postData) bodies.push(j.params.request.postData); old(m); };
+    // what the page gives to fetch(), before the sealed channel: this server may not see these secrets either
+    await cmd("Runtime.addBinding", { name: "gaveToFetch" });
+    await cmd("Page.addScriptToEvaluateOnNewDocument", { source: `{const R=Request;window.Request=class extends R{constructor(u,o){super(u,o);if(o&&typeof o.body==='string')gaveToFetch(o.body)}}}` });
+    ws.onmessage = (m) => { const j = JSON.parse(m.data); if (j.method === "Runtime.bindingCalled" && j.params.name === "gaveToFetch") bodies.push(j.params.payload); old(m); };
     await go("/account");
     await waitFor(() => ev(`!document.getElementById('lock').hidden`), 5000, "the lock's card");
     await click("lock-on");
@@ -760,6 +774,27 @@ async function main() {
     if (!eye) throw new Error("the eye is not inside the password field");
     await ev(`${lf}.username.value='cedric';${lf}.password.value='changed-in-browser-1';${lf}.requestSubmit()`);
     await waitFor(() => ev(`location.pathname==='/'`), 10000, "being signed in with the new password");
+  });
+
+  await check("the wire: a file and a picture come back whole, and none of it, nor anything above, could be read on the way (ENCRYPTION.md)", async () => {
+    const secret = "zeepaardjekaas";
+    const got = await ev(`(async()=>{const h={'X-Coder':'1'},f=new FormData();f.append('file',new Blob(['${secret} in a file']),'${secret}.txt');
+      const up=await fetch('/api/files',{method:'POST',headers:h,body:f});
+      const chat=await (await fetch('/api/chats',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:'{}'})).json();
+      await fetch('/api/chats/'+chat.id,{method:'PATCH',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({title:'${secret}'})});
+      const title=(await (await fetch('/api/chats/'+chat.id,{headers:h})).json()).title;
+      const list=await (await fetch('/api/images',{headers:h})).json(),first=(list.images||list)[0];
+      const pic=first?new Uint8Array(await (await fetch('/api/images/'+first.id+'/image',{headers:h})).arrayBuffer()):null;
+      return {up:up.status,title,pic:pic&&[...pic.slice(-60,-20)],size:pic&&pic.length}})()`);
+    if (got.up >= 300 || got.title !== secret) throw new Error("the file or the title did not work: " + JSON.stringify(got).slice(0, 200));
+    const all = Buffer.concat(wire);
+    if (!all.includes("POST /api/sealed") || !all.includes("tunnel.js") || all.length < 1e6) throw new Error("nothing was watched, so this proves nothing");
+    const asked = [...new Set([...all.toString("latin1").matchAll(/(?:GET|POST|PUT|PATCH|DELETE) (\/api\/[^ ?]*)[^ ]* HTTP\/1/g)].map((m) => m[1]))].sort();
+    if (asked.join() !== "/api/channel,/api/sealed") throw new Error("outside the channel: " + asked);
+    for (const word of [secret, "browser-test-password", "changed-in-browser-1", "And for an autocomplete?", "Zeewierwafel", "kabeljauw on pewter", "mackerel, slowly", "ponder this", "place a bid", "Weekplan", "Alleen RCTs en reviews"])
+      if (all.includes(word) || all.includes(encodeURIComponent(word)) || all.includes(Buffer.from(word).toString("base64").replace(/=+$/, "").slice(0, -1))) throw new Error("readable on the way: " + word + (all.indexOf(word) < 0 ? "" : ", in: …" + all.subarray(Math.max(0, all.indexOf(word) - 80), all.indexOf(word) + 80)));
+    if (got.pic && all.includes(Buffer.from(got.pic))) throw new Error("a picture is readable on the way");
+    console.log(`     ${(all.length / 1e6).toFixed(1)} MB watched, picture ${got.size || "none"} bytes`);
   });
   ws.close();
 }

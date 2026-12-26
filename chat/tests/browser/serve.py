@@ -23,7 +23,7 @@ from fake_images import Engine  # noqa: E402
 
 ANSWER = ("Go a bit lower than for search: around **150–200 ms**.\n\n```javascript\nconst onInput = debounce(e => "
           "suggest(e.target.value), 180);\n```\n\n- Cancel the previous request.\n- Cache recent prefixes.\n\n"
-          "For the full results page keep **300 ms**.")
+          "For the full results page keep **300 ms**. Zeewierwafel.")          # a word in no public file: "the wire" in run.mjs looks for it
 
 
 EH_ANSWER = ("## Kort antwoord\nApixaban lijkt veiliger dan warfarine bij een ernstig verminderde nierfunctie.\n\n## Onderzoek\n"
@@ -106,10 +106,10 @@ def main() -> None:
     app = create_app({"DATA_DIR": data, "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url,
                       "ADMIN_USER": "cedric", "ADMIN_PASSWORD": "browser-test-password", "SECURE_COOKIES": "0",
                       "RP_ID": "localhost", "ORIGIN": f"http://localhost:{port}", "SEARXNG_URL": gw.url,
-                      "DEVICE_GATE": "0", "WEB_ADMIN": "1", "BROWSER_URL": os.environ.get("BROWSER_URL") or FakeBrowser().url, "BROWSER_VPN_URL": "",
+                      "DEVICE_GATE": "0", "SEALED_ONLY": "1", "WEB_ADMIN": "1", "BROWSER_URL": os.environ.get("BROWSER_URL") or FakeBrowser().url, "BROWSER_VPN_URL": "",
                       "BROWSER_KEY": os.environ.get("BROWSER_KEY") or BROWSER_KEY,
                       "VAULT_KEY": key, "IMAGES_DIR": os.path.join(data, "pictures")})      # the gate has its own tests (test_gate.py)
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("LISTEN") or port), log_level="warning")
 
 
 if __name__ == "__main__":

@@ -14,8 +14,8 @@ PC that does the drawing. No ComfyUI, no downloaded chat interface.
 | switch from `coder` to images | 1 s (the model loads with the first image) |
 | back to `coder` | 10 s, over a minute when its file is no longer in memory |
 
-Still to do: compare FLUX 3 Klein and Krea 2 (both have a licence that Cédric has to accept first), the automatic check of finished images, and sealing images on
-their way through Cloudflare. See PLAN.md §6.
+Still to do: compare FLUX 3 Klein and Krea 2 (both have a licence that Cédric has to accept first) and the automatic check of finished
+images. See PLAN.md §6.
 
 | Read this | To learn |
 |---|---|

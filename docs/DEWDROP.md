@@ -16,6 +16,7 @@ research profile, has its own page: `docs/CLEAR-SOURCE.md`.
 | `chat/coder/answer.py` | One answer: builds the messages, streams from the gateway, runs tools, stores the result |
 | `chat/coder/gateway.py` | Talks to `<status>/v1/chat/completions`: streaming, tool calls (also when Qwen writes them as text), busy/retry |
 | `chat/coder/context.py` | The context window: counts tokens, summarises older messages at 75 % ("compressing") |
+| `chat/coder/channel.py`, `inside.py`, `static/js/tunnel.js` | Encryption on the way: past Cloudflare, and inside the homelab (`chat/ENCRYPTION.md`, SPEC §24) |
 | `chat/coder/vault.py`, `lock.py` | Encryption of everything people write, and the passkey lock (`chat/ENCRYPTION.md`) |
 | `chat/coder/profiles.py` | The three profiles (General, Clear Source, Uncensored), their sources and settings, the system prompt |
 | `chat/coder/tools.py` | Which tools a profile offers |
@@ -75,6 +76,8 @@ running. So:
 - Everything people write is encrypted with a key per account, which is itself encrypted with the server's master key (`VAULT_KEY`,
   in OpenBao). With the passkey lock on, that is not enough: the person's passkey (or recovery code) is needed too. The model has to
   read a message to answer it, so this is **not** end-to-end encryption. What is and isn't protected: `chat/ENCRYPTION.md`.
+- On the way it is encrypted too: everything under `/api` is sealed between the browser and Dewdrop, so Cloudflare can't read it, and every hop inside the
+  homelab is TLS. Cloudflare still sees when, how much, usernames and cookies, and could change the page's code.
 - Every write needs the `X-Coder` header (CSRF); the CSP allows only the app's own scripts and styles.
 - Fetching web pages for the model goes through `tools.fetch_page`: public addresses only (no LAN, no cluster),
   size and time limits, bot-check pages are refused.

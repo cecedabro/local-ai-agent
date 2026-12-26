@@ -14,7 +14,7 @@ from urllib.parse import quote_plus, urlsplit
 
 import httpx
 
-from . import answer, context, gateway, profiles, tools, verify
+from . import answer, context, gateway, inside, profiles, tools, verify
 
 MAX_SEARCHES = 7
 MAX_SOURCES = 20          # candidates gathered over all rounds
@@ -738,7 +738,7 @@ async def investigate(question: str, cfg: dict, settings: Any, complete: Callabl
         if quotes:
             used.append({**src, "passages": quotes})
 
-    async with httpx.AsyncClient() as client:
+    async with inside.web(settings) as client:
         for rnd in range(1, MAX_ROUNDS + 1):
             new: list[dict] = []
             for item in _site_first(plan):

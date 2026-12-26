@@ -75,6 +75,12 @@ status/tests/test_unit_tls.py
 chat/ENCRYPTION.md
 chat/static/js/keycheck.js
 chat/coder/vault.py
+chat/coder/channel.py
+chat/coder/inside.py
+chat/static/js/tunnel.js
+chat/tests/test_channel.py
+chat/tests/test_inside.py
+chat/tests/js/tunnel.test.mjs
 chat/tests/test_vault.py
 # the browser: what the model may do on websites, and people's logins
 browser/
