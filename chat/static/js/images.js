@@ -49,8 +49,9 @@ export function progress(st, model) {
   }
   let [step, text, pct] = STAGES[st.stage];
   if (st.stage === "sampling" && st.of > 0) {
-    text = `Drawing: step ${Math.min(st.at, st.of)} of ${st.of}`;
-    pct = 15 + 73 * Math.min(1, st.at / st.of);
+    const passes = st.passes || 1, before = passes > 1 ? Math.min(st.pass || 1, passes) - 1 : 0;      // Wan draws in two rounds, with two models
+    text = `Drawing: step ${before * st.of + Math.min(st.at, st.of)} of ${passes * st.of}`;
+    pct = 15 + 73 * (before + Math.min(1, st.at / st.of)) / passes;
     if (model?.video) text += ". A video takes minutes; you can close the page";
   }
   return { step, text, pct };

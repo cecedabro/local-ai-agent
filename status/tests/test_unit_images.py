@@ -136,6 +136,7 @@ class ImageTest(Base):
         self.assertEqual(job["high_noise_sample_params"], {"sample_steps": 2, "guidance": {"txt_cfg": 1.0}, "flow_shift": 5.0})
         self.assertEqual(job["lora"], [{"path": "low.safetensors", "multiplier": 1.0}, {"path": "high.safetensors", "multiplier": 1.0, "is_high_noise": True}])
         self.assertNotIn("batch_count", job)
+        self.assertEqual(job["vae_tiling_params"], {"enabled": True, "temporal_tiling": True})
 
     def test_videos_that_are_refused(self) -> None:
         self.load()

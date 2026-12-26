@@ -16,7 +16,7 @@ import httpx
 PRESETS = Path(__file__).with_name("presets.toml")
 PROMPT_MAX = 4000
 PNG = b"\x89PNG\r\n\x1a\n"
-PARTS = ("shift", "high_steps", "sigmas")          # what only some video models have
+PARTS = ("shift", "sigmas")          # what only some video models have
 
 
 class Wrong(ValueError):
@@ -105,6 +105,8 @@ def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None =
     if video:                                                # the engine wants a multiple of `step` frames, and one
         out.update(frames=settings["seconds"] * m["fps"] // m["step"] * m["step"] + 1, fps=m["fps"], **{k: m[k] for k in PARTS if k in m})
         del out["count"]
+        if m.get("rounds") == 2:
+            out["high_steps"] = settings["steps"]
         if settings["steps"] != m["steps"]:                  # the fixed noise levels belong to the model's own number of steps
             out.pop("sigmas", None)
     out.update({k: m[k] for k in ("sampler", "scheduler") if k in m})
@@ -112,7 +114,7 @@ def job(p: dict[str, Any], form: dict[str, Any], photo: tuple[int, int] | None =
 
 
 async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None, verify: Any = True) -> AsyncIterator[dict[str, Any]]:
-    """{"stage", "at", "of"} while it draws, then {"png": bytes, "n": which} per image, or {"mp4": bytes, "n": 0}. Failed says why it stopped. Leaving the loop, or
+    """{"stage", "at", "of", "pass"} while it draws, then {"png": bytes, "n": which} per image, or {"mp4": bytes, "n": 0}. Failed says why it stopped. Leaving the loop, or
     cancelling the task, closes the connection; the gateway then stops the engine."""
     path = "/videos" if "frames" in body else "/images"
     wait = httpx.Timeout(10, read=2800 if "frames" in body else 960)      # nothing comes back while another answer is being written
@@ -138,7 +140,7 @@ async def draw(url: str, key: str, body: dict[str, Any], transport: httpx.AsyncB
                     elif event.get("done"):
                         done = True
                     else:
-                        yield {"stage": str(event.get("stage") or ""), "at": event.get("at") or 0, "of": event.get("of") or 0}
+                        yield {"stage": str(event.get("stage") or ""), "at": event.get("at") or 0, "of": event.get("of") or 0, "pass": event.get("pass") or 1}
                 if not done:
                     raise Failed("The connection to the PC broke off.")
     except (httpx.HTTPError, ValueError, KeyError, binascii.Error):

@@ -51,8 +51,8 @@ def for_page(app: FastAPI, username: str, rights: list[str]) -> dict[str, Any] |
 class Drawing:
     """One job. It goes on when the page closes; the page asks how far it is."""
 
-    def __init__(self, count: int, video: bool = False) -> None:
-        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "video": video, "made": [], "error": ""}
+    def __init__(self, count: int, video: bool = False, passes: int = 1) -> None:
+        self.state: dict[str, Any] = {"running": True, "stage": "waiting", "at": 0, "of": 0, "count": count, "video": video, "pass": 1, "passes": passes, "made": [], "error": ""}
         self.task: asyncio.Task | None = None
         self.began = time.monotonic()
         self.ended: float | None = None
@@ -212,7 +212,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
             job["photo"] = await asyncio.to_thread(for_engine, photo, job["width"], job["height"])
         if is_drawing(app, u):                                                    # another one began while the photo was opened
             return JSONResponse({"error": "Something is already being made."}, status_code=409)
-        d = app.state.drawings[u] = Drawing(job.get("count", 1), "frames" in job)
+        d = app.state.drawings[u] = Drawing(job.get("count", 1), "frames" in job, 2 if "high_steps" in job else 1)
         d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
         return JSONResponse(d.now(), status_code=202)
 

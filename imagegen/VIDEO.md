@@ -1,7 +1,23 @@
-# Plan: videos in Dewdrop
+# Videos in Dewdrop
 
-Written 2026-12-26. **Nothing here is built, downloaded or tested yet.** Engine facts come from the source and guides of our pinned version (`0d314cc`).
+**Status (2026-12-26): Wan 2.2 is built and tested on the real GPU.** LTX-2.5 (with sound) is downloading and not tried yet; Cédric accepted its licence and use policy that day.
 Images: [PLAN.md](PLAN.md), [FINDINGS.md](FINDINGS.md).
+
+## 0. What was measured
+
+RTX 3080 Ti 12 GB, WSL with 26 GB, engine `0d314cc`. 81 frames of 832 × 480 (5 s, 16 per second), Q4 files, the 4-step add-ons.
+
+| Settings | Time | Least memory left | |
+|---|---|---|---|
+| 4 + 4 steps, no limits | 350 s | about 0 | decoding alone took 66 s |
+| 2 + 2 steps, `--max-ram 17` | 581 s | 6 GB | read its files from disk over and over |
+| **2 + 2 steps, `--max-ram 21`, decoding in pieces** | **251 s** | **2.4 GB** | what Dewdrop uses; decoding 32 s |
+
+- 2 + 2 is what the add-ons are made for. A cat walking through a wet street: steady camera, natural steps, right reflections. The still life had letters on the jug that nobody asked for.
+- A video is 0.4 to 2 MB. Finished videos and prompts are not in a log and not on the PC's disk: FFmpeg gets the frames through a pipe.
+- The engine's MP4 is in pieces, of which an iPhone may not know the length. Dewdrop packs it again in memory (PyAV), takes the first picture for the list, and writes "Made with AI in Dewdrop" in it.
+
+What follows is the plan as it was made before the tests.
 
 ## 1. The short answers
 
@@ -26,7 +42,7 @@ Not legal advice. Read on 2026-12-26.
 - Watermarks and "made by AI" marks may not be removed or switched off (§6). FINDINGS.md §5 found no watermark in our engine. We do switch off its metadata, because that
   holds the prompt. Whether this rule asks more of us is not clear; writing a plain "made by AI" mark in the file, without the prompt, is the careful way.
 - They may change the policy, and using the model after that counts as agreeing. A serious breach ends the licence: then delete the model. You pay the costs of a claim about breaking AI laws (§6).
-- Downloading counts as accepting. Lightricks' own page also asks for a login. **So this needs Cédric's yes first.**
+- Downloading counts as accepting. **Cédric accepted the licence and the policy on 2026-12-26.**
 
 **Wan 2.2** ([model page](https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B)): Apache 2.0. The page adds that you are responsible for what you make and may not share
 content that is illegal or harms people. The quick 4-step add-on is Apache 2.0 too.
@@ -108,6 +124,6 @@ wine poured into a glass. Same seed, 5 seconds, 768 × 512 (Wan: 832 × 480).
 
 | Question | Proposal |
 |---|---|
-| Accept LTX-2.5's licence and policy? | open: Cédric decides, only needed for step 2 |
+| Accept LTX-2.5's licence and policy? | yes, by Cédric, 2026-12-26 |
 | Its own page or part of Images? | part of Images: same list, same lock |
 | How long do videos stay? | like images: until you delete them, no backup. The volume is 20 GB; a clip should be a few MB (estimate, step 1 measures it) |

@@ -1476,7 +1476,8 @@ def image_job(body: object, video: bool = False) -> dict:
             raise ValueError("sigmas must be a list of numbers")
         if "shift" in body:
             sample["flow_shift"] = number(body["shift"], "shift", 0, 30)
-        kind = {"video_frames": whole("frames", 1, 481), "fps": whole("fps", 1, 60), "output_format": "mp4"}
+        # in pieces: decoding 5 seconds in one go needs more than the 12 GB of the card
+        kind = {"vae_tiling_params": {"enabled": True, "temporal_tiling": True}, "video_frames": whole("frames", 1, 481), "fps": whole("fps", 1, 60), "output_format": "mp4"}
         if "high_steps" in body:                               # Wan 2.2 is two models: one for the first steps, one for the rest
             kind["high_noise_sample_params"] = {**sample, "sample_steps": whole("high_steps", 1, 80)}
         if sigmas:

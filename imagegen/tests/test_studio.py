@@ -51,9 +51,10 @@ class Job(unittest.TestCase):
         self.assertEqual((wan["frames"], wan["fps"], wan["width"], wan["height"], "count" in wan), (49, 16, 832, 480, False))
         self.assertEqual([x.get("high", False) for x in wan["loras"]], [False, True])
         self.assertEqual((keep["video"], keep["seconds"], keep["seed"]), (True, 3, 5))
-        ltx = engine.job(P, {"prompt": "waves", "model": "ltx25"})[0]
-        self.assertEqual((ltx["frames"], len(ltx["sigmas"])), (P["models"]["ltx25"]["seconds"][-1] * 24 + 1, ltx["steps"] + 1))
-        self.assertNotIn("sigmas", engine.job(P, {"prompt": "waves", "model": "ltx25", "steps": 12})[0])
+        self.assertEqual((wan["steps"], wan["high_steps"]), (2, 2))
+        fixed = {**P, "models": {**P["models"], "x": {**P["models"]["wan22"], "sigmas": [1.0, 0.5, 0.0]}}}      # noise levels that belong to a number of steps
+        self.assertEqual(engine.job(fixed, {"prompt": "waves", "model": "x"})[0]["sigmas"], [1.0, 0.5, 0.0])
+        self.assertNotIn("sigmas", engine.job(fixed, {"prompt": "waves", "model": "x", "steps": 12})[0])
         for form in ({"seconds": 60}, {"seconds": "3"}, {"seconds": True}, {"size": "Large"}):
             with self.assertRaises(engine.Wrong):
                 engine.job(P, {"prompt": "x", "model": "wan22", **form})
@@ -91,7 +92,7 @@ class Draw(unittest.TestCase):
 
     def test_progress_and_pictures(self) -> None:
         got = self.go(self.lines({"stage": "sampling", "pass": 1, "at": 3, "of": 8}, {"image": 0, "of": 1, "png": base64.b64encode(PNG).decode()}, {"done": True}))
-        self.assertEqual(got, [{"stage": "sampling", "at": 3, "of": 8}, {"png": PNG, "n": 0}])
+        self.assertEqual(got, [{"stage": "sampling", "at": 3, "of": 8, "pass": 1}, {"png": PNG, "n": 0}])
 
     def test_reasons(self) -> None:
         for body, code, text in ((b'{"error": {"message": "An agent job is using the model."}}', 503, "An agent job"), (b"<html>", 502, "can't be reached"),

@@ -674,17 +674,17 @@ async function main() {
     await click("im-edit");
     await waitFor(() => ev(`${seen("#im-photo")}&&!document.getElementById('im-view').open&&document.getElementById('im-photo-img').naturalWidth===640`), 5000, "an own picture to edit");
     await click("im-photo-off");
-    await model("ltx25");                                                         // a video: other shapes, a length, a player
-    await want(`${seen("#im-seconds")}&&!${seen("#im-count")}&&[...document.getElementById('im-seconds').options].map(o=>o.value).join()==='3,5,8'&&document.getElementById('im-size').options.length===3`, "a video model has no length, or the shapes of an image");
+    await model("wan22");                                                         // a video: other shapes, a length, a player
+    await want(`${seen("#im-seconds")}&&!${seen("#im-count")}&&[...document.getElementById('im-seconds').options].map(o=>o.value).join()==='3,5'&&document.getElementById('im-size').options.length===3`, "a video model has no length, or the shapes of an image");
     await ev(`document.getElementById('im-seconds').value='3'`);
     await make("waves, zeepaardje");
-    await says("im-load-text", /Drawing: step \d of 8\. A video takes minutes/);
+    await says("im-load-text", /Drawing: step \d+ of 16\. A video takes minutes/);
     await says("im-msg", /Your video is ready/, 15000);
     await waitFor(() => ev(`document.querySelector('#im-grid button').dataset.video==='▶ 3 s'&&document.querySelector('#im-grid img').naturalWidth===320`), 5000, "the tile of the video");
     await ev(`document.querySelector('#im-grid button').click()`);
     await waitFor(() => ev(`(v=>v.videoWidth===320&&v.duration>.9&&v.duration<1.2&&v.src.startsWith('blob:'))(document.getElementById('im-play'))`), 8000, "the video in the player");
     await want(`${seen("#im-play")}&&!${seen("#im-big")}&&!${seen("#im-edit")}&&document.getElementById('im-save').download.endsWith('.mp4')`, "a video looks like an image");
-    await says("im-facts", /LTX-2\.5 · .* · 3 seconds · 640 × 640/);
+    await says("im-facts", /Wan 2\.2 · .* · 3 seconds · 640 × 640/);
     await shot("video.png");
     await click("im-delete");
     await says("im-sure-text", /Delete this video/);

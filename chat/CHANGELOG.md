@@ -3,6 +3,8 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Videos** in Images: choose Wan 2.2 under "Videos" in the model menu, a shape and 3 or 5 seconds. 5 seconds take about 4 minutes; you can close the page. No sound yet. The rules, the
+  encryption and the storage are those of images.
 - **Fewer traces.** When an answer fails, the log says only what kind of error it was, never a piece of the text. A crash can no longer write open chats to a disk.
 - **The text of an image is no longer in the backups.** Texts, settings and keys of images moved to the volume of the images, which has no backup. Delete an image and its text is gone
   too. What you made before moves the first time you open Images.

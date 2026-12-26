@@ -884,7 +884,7 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
 
 Judge: `chat/tests/test_browse.py`, the browser panel in `chat/tests/browser/run.mjs`, `browser/tests/test_browser.py`.
 
-## 22. Images
+## 22. Images and videos
 
 A part of the app that makes pictures with the image engine on the PC (status/SPEC.md §19). Its link is right below **New chat**. It opens in the same page,
 in place of the chat, with its own address `/images` (Back works). The design and its reasons: [imagegen/PLAN.md](../imagegen/PLAN.md).
@@ -901,6 +901,9 @@ in place of the chat, with its own address `/images` (Back works). The design an
 - **Editing a photo:** `photo` in the form: a JPEG, PNG or WebP in base64, at most 40 megapixels. The browser makes it at most 1536 pixels and 4 MB and draws it again, the server does
   that once more: only the pixels go on, without place, camera or name. The shape of the photo decides the size (about 1 megapixel); only models with `edit = true` can do it. The photo is
   **not stored**; the result is, with `edited` in its settings. "Edit this" does the same with a picture made here. The rule on photos holds for those too: the server can't tell them apart.
+- **Videos:** a model with `kind = "video"` in `presets.toml` has its own sizes and lengths; the form then has `seconds` and no `count`. No photo as a start yet. The same rules,
+  lock, storage and routes; `video`, `seconds` and `fps` are in its settings, and it is at `GET /api/images/ID/video` (MP4). What the engine sends is packed again in memory: an ordinary
+  MP4 without the text, with `Made with AI in Dewdrop` in it, and its first picture as `thumb`.
 - `GET /api/images/now` → `{running, stage, at, of, count, made: [id], error, elapsed_s}`, never the text. `POST /api/images/stop` stops it, on the PC too.
 - `GET /api/images?before=ID` → `{images: [{id, prompt, settings, created}], more}`, 60 at a time, newest first. `GET /api/images/ID/image` (PNG) and `/thumb` (WebP, 512 px),
   both `no-store`. `DELETE /api/images/ID`. A locked session gets **423** on all of these.

@@ -79,11 +79,11 @@ vae = "vae/flux1-ae.safetensors"
 
 [models.wan22]
 label = "Wan 2.2"
-about = "Video without sound. Free to use for anything (Apache 2.0)."
+about = "Video without sound. 5 seconds take about 4 minutes. Free to use for anything (Apache 2.0)."
 kind = "video"
 recipe = "wan22-t2v"
-steps = 4
-high_steps = 4
+steps = 2                      # per round: Wan draws with two models, one after the other
+rounds = 2
 shift = 5.0
 cfg = 1.0
 fps = 16
@@ -97,24 +97,6 @@ diffusion_model = "diffusion_models/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf"
 high_noise_diffusion_model = "diffusion_models/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"
 t5xxl = "text_encoders/umt5_xxl_int8_convrot.safetensors"
 vae = "vae/wan_2.1_vae.safetensors"
-
-[models.ltx25]
-label = "LTX-2.5"
-about = "Video with sound: describe what you hear too. Its licence forbids sexually explicit videos, and wants you to say that a machine made it when you share one."
-kind = "video"
-recipe = "ltx25-dev"
-steps = 8
-cfg = 1.0
-sigmas = [1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0]      # the fast version's own noise levels
-fps = 24
-step = 8
-seconds = [3, 5, 8]
-sizes = { "Wide" = [768, 512], "Tall" = [512, 768], "Square" = [640, 640] }
-[models.ltx25.files]
-diffusion_model = "diffusion_models/ltx-2.5-22b-distilled-Q4_K_M.gguf"
-llm = "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"
-vae = "vae/ltx-2.5-video-vae-conv-bf16.safetensors"
-audio_vae = "vae/ltx-2.5-audio-vae-bf16.safetensors"
 
 # Don't name a camera or a lens in a style: the model then draws one on the table (tried 2026-12-26).
 # ---------------------------------------------------------------- styles. {prompt} is what you typed; the rest is added around it.

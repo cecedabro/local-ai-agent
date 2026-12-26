@@ -120,11 +120,11 @@ def test_make_look_and_delete(app, me, gw, tmp_path):
 
 def test_a_video(app, me, gw, tmp_path, caplog):
     gw.video = mp4(secret=SECRET)
-    r = make(app, me, model="ltx25", seconds=3, size="Tall", seed=7)
-    assert r.status_code == 202 and r.json()["video"] is True, r.text
+    r = make(app, me, model="wan22", seconds=3, size="Tall", seed=7)
+    assert r.status_code == 202 and (r.json()["video"], r.json()["passes"]) == (True, 2), r.text
     st, job = finished(me), gw.jobs[0]
     assert st["error"] == "" and len(st["made"]) == 1 and gw.picks == ["image"]
-    assert (job["width"], job["height"], job["frames"], job["fps"], job["seed"], "count" in job) == (512, 768, 73, 24, 7, False)
+    assert (job["width"], job["height"], job["frames"], job["fps"], job["seed"], "count" in job) == (480, 832, 49, 16, 7, False)
     row, i = me.get("/api/images").json()["images"][0], st["made"][0]
     assert (row["settings"]["video"], row["settings"]["seconds"], row["prompt"]) == (True, 3, f"{SECRET} bread")
     got, small = me.get(f"/api/images/{i}/video"), me.get(f"/api/images/{i}/thumb")
@@ -142,10 +142,10 @@ def test_a_video(app, me, gw, tmp_path, caplog):
 
 
 @pytest.mark.parametrize("form, says", [
-    ({"seconds": 60}, "3 or 5 or 8"), ({"seconds": True}, "3 or 5 or 8"), ({"seconds": "3"}, "3 or 5 or 8"), ({"size": "Large"}, "size does not exist"),
+    ({"seconds": 60}, "3 or 5"), ({"seconds": True}, "3 or 5"), ({"seconds": "3"}, "3 or 5"), ({"size": "Large"}, "size does not exist"),
     ({"prompt": "nude child"}, "under 18"), ({"photo": "x"}, "not a photo")])
 def test_videos_that_are_refused(app, me, gw, form, says):
-    r = me.post("/api/images", json={"sealed": seal(app, {"prompt": "bread", "model": "ltx25", **form})})
+    r = me.post("/api/images", json={"sealed": seal(app, {"prompt": "bread", "model": "wan22", **form})})
     assert r.status_code == 422 and says in r.json()["error"] and not gw.jobs and not gw.picks
 
 
