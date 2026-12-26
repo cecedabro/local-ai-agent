@@ -3,8 +3,16 @@
 Newest first. Add a line for every change that somebody can notice, in the same pull request. "Merged" is not "live": what runs is
 decided in the homelab repo, see [Going live](README.md#going-live).
 
+## 2026-12-26: the film helper adds films (not live yet)
+- When someone asks for it in so many words, the film helper adds films to that person's own requests at once (`add_films`), at most five and
+  never more than the number they named. A question such as "can those be added?" adds nothing. A series needs a season that the person named.
+- It finds films by language, years, and the highest scores, so "good French films from the sixties" comes from Scopeo itself.
+- It no longer says that a film cannot be added when it is only not here yet.
+- "Add those" works: the films under the last answer go along with the question (`named`).
+- Dutch answers about English pages no longer start in English.
+
 ## 2026-12-26
-**Film helper for Scopeo** (not live yet)
+**Film helper for Scopeo** 
 - New: it can search the web, for prizes, the cast, reviews or a new season. It uses the web search of the owner's assistant, and the
   answer has numbers that lead to the pages.
 - "Look it up online" always searches first.

@@ -1,6 +1,6 @@
 # The film helper inside Scopeo
 
-People who use Scopeo can ask why a film is slow, look for films, and prepare a request or another copy. It uses the same model as
+People who use Scopeo can ask why a film is slow, look for films, add them to their requests, and prepare another copy. It uses the same model as
 the owner's assistant, but nothing else of it: no terminal, files, logs, servers, chats or approve button. Live since 2026-12-25, for administrators only.
 
 | Part | Port | Who may call it | Has |
@@ -10,7 +10,10 @@ the owner's assistant, but nothing else of it: no terminal, files, logs, servers
 | `copies` | 8081 `POST /switch` | Scopeo, with another key | the same |
 
 ## Rules that the code keeps, not the model
-- **It cannot change anything.** It can only put a card on the page, and only when the person's words ask for one. Scopeo runs a card after a tap.
+- **One thing it does at once: add films to the person's own requests.** Only when their own words ask for it (`ADD_WORDS` in `steps.py`; a
+  question for ideas or a web page never does). Scopeo makes the request as that person, at most five for a question, and only titles it gave us
+  in this conversation. The page then says what was added, with an undo link. "Added" in an answer comes from Scopeo's reply.
+- **For anything else it can only put a card on the page**, also only when the person's words ask for one. Scopeo runs a card after a tap.
 - **It fills in a form.** Each step is a small form that only has the films and copies found during this question.
 - **Facts do not come from the model.** Numbers and lists go to the page straight from the look-ups. The reason why something is slow is a
   fixed sentence (`words.py`). The model only words the explanation, and that can still be clumsy or wrong.
@@ -28,9 +31,10 @@ the owner's assistant, but nothing else of it: no terminal, files, logs, servers
 `Authorization: Bearer <ASK_KEY>`
 ```json
 {"conversation": "16 to 64 letters or digits", "language": "nl", "messages": [{"role": "user", "text": "Waarom duurt dit zo lang?"}],
- "page": {"media_type": "movie", "tmdb_id": 5, "title": "Example", "year": 2007, "state": "downloading"}}
+ "page": {"media_type": "movie", "tmdb_id": 5, "title": "Example", "year": 2007, "state": "downloading"},
+ "named": []}
 ```
-At most 6 messages of 1500 characters, the last one from the user. `page` may be left out. `state`: `none`, `requested`, `downloading` or `here`.
+At most 6 messages of 1500 characters, the last one from the user. `page` may be left out. `named`: at most 6 titles like `page`, the ones under the last answer. `state`: `none`, `requested`, `downloading` or `here`.
 Closing the connection stops the work, also in the model. The answer is one JSON object per line:
 
 | `type` | Fields |
@@ -41,6 +45,7 @@ Closing the connection stops the work, also in the model. The answer is one JSON
 | `text` | `delta`: plain text; `[1]` in it is the number of a source |
 | `titles` | `items`: `tmdb_id`, `media_type`, `title`, `year` of the titles it named |
 | `proposal` | `action`: `request` (`seasons`: a list, or null: let the person choose) or `try_other_copy` (`copy_id`, `quality`, `size`, `sharers`); `media_type`, `tmdb_id`, `title` |
+| `added` | `media_type`, `tmdb_id`: Scopeo just added this to the requests |
 | `error` | `code`, `text`; the last line |
 | `done` | the last line |
 
@@ -50,9 +55,10 @@ Closing the connection stops the work, also in the model. The answer is one JSON
 | `<what>` | Body | Answer |
 |---|---|---|
 | `requests` | | `{"rows": [title]}` |
-| `films` | `kind` (`new`, `popular`, `cinema`, `search`, `library`), `words`, `genre` (English) | `{"rows": [title]}`, at most 12 |
+| `films` | `kind` (`new`, `popular`, `best`, `cinema`, `search`, `library`), `words`, `genre` (English), and if asked for `language` (English name), `from_year`, `to_year`, `only` (`movie` or `tv`) | `{"rows": [title]}`, at most 12 |
 | `films` | `kind`: `similar`, `media_type`, `tmdb_id` | the same, at most 8 |
 | `mine` | `media_type`, `tmdb_id` | `{"mine": true}` |
+| `add` | `media_type`, `tmdb_id`, `season` (0 for a film) | `{"code": "added"}`, or another code from `ERROR` in `words.py` |
 
 A title: `media_type`, `tmdb_id`, `title`, `year`, `genres` (one text), `score`, `state`, and if known `runtime` (minutes) and `overview` (200 characters;
 the model only sees it for `search` and `similar`).

@@ -35,7 +35,7 @@ class Message(BaseModel):
 
 
 class Page(BaseModel):
-    """The film whose page the person has open."""
+    """A film as Scopeo names it: the one whose page is open, or one under the last answer."""
 
     media_type: Kind
     tmdb_id: int = Field(gt=0)
@@ -51,6 +51,7 @@ class Ask(BaseModel):
     language: Literal["nl", "en"] = "nl"
     messages: list[Message] = Field(min_length=1, max_length=6)
     page: Page | None = None
+    named: list[Page] = Field([], max_length=6)  # the films under the last answer
 
 
 class Switch(BaseModel):
@@ -91,7 +92,11 @@ def talk_app(talk: Talk, key: str) -> FastAPI:
             raise HTTPException(422, "the last message must be a question")
 
         events, stop = talk.start(
-            q.conversation, q.language, [{"role": m.role, "content": m.text} for m in q.messages], q.page and q.page.model_dump()
+            q.conversation,
+            q.language,
+            [{"role": m.role, "content": m.text} for m in q.messages],
+            q.page and q.page.model_dump(),
+            [film.model_dump() for film in q.named],
         )
 
         async def lines() -> AsyncIterator[str]:

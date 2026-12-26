@@ -18,7 +18,7 @@ class Scopeo:
         self.http = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=20, transport=transport)
 
     def look(self, what: str, conversation: str, **arguments: object) -> dict:
-        """what: "requests", "films" or "mine". Raises "no_answer" when Scopeo does not answer."""
+        """what: "requests", "films", "mine" or "add". Raises "no_answer" when Scopeo does not answer."""
         try:
             res = self.http.post(f"/internal/assistant/{what}", json={"conversation": conversation, **arguments})
             res.raise_for_status()
