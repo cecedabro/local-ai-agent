@@ -180,7 +180,7 @@ chat model, and with the words of test images; both searched for in every log:
 **Still there:**
 - **Backups from before the lock** (2026-12-25): the master key alone opens those. Off-site they stay until somebody deletes the old versions.
 - **An account whose owner has not switched the lock on:** the master key alone opens it. Only the owner can switch it on. Images need the lock already.
-- **The PC's memory:** the chat model keeps the last texts there until it stops, for speed. Windows can put that memory in its page file (`D:\\pagefile.sys`).
+- **The PC's memory:** the chat model keeps the last texts there until it stops, for speed. Windows can put that memory in its page file (`D:\pagefile.sys`).
 - **Readable by design:** usernames, dates, profile, sizes and counts.
 
 ## The rest of the path
