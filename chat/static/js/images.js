@@ -121,15 +121,26 @@ function make() {
   const recall = () => { try { (JSON.parse(localStorage.getItem(CHOICE)) || []).forEach((v, i) => { if (has(CHOSEN[i], v)) $(CHOSEN[i]).value = v; }); } catch { /* private mode */ } };
 
   // ---------------------------------------------------------------- the pictures
+  /** A picture as an address for <img>. It comes with fetch, so through the sealed channel (tunnel.js); an <img> by itself would ask outside it. */
+  const picture = async (id, part) => {
+    const r = await fetch(`/api/images/${id}/${part}`, { headers: { "X-Coder": "1" } });
+    if (r.status === 423) { location.replace("/unlock"); throw new Error("locked"); }
+    if (!r.ok) throw new Error("This image can't be opened.");
+    return URL.createObjectURL(await r.blob());
+  };
+  const near = new IntersectionObserver((seen) => seen.filter((x) => x.isIntersecting).forEach(({ target: img }) => {
+    near.unobserve(img);
+    picture(img.dataset.id, "thumb").then((url) => { img.addEventListener("load", () => URL.revokeObjectURL(url), { once: true }); img.src = url; }).catch(() => {});
+  }), { rootMargin: "400px" });
   const tile = (image, fresh) => {
     const b = document.createElement("button"), img = document.createElement("img");
     b.type = "button";
     b.className = fresh ? "fresh" : "";
-    img.loading = "lazy";
     img.alt = image.prompt.slice(0, 200);
     img.addEventListener("load", () => b.classList.add("in"));
-    img.src = `/api/images/${image.id}/thumb`;
+    img.dataset.id = image.id;
     b.append(img);
+    near.observe(img);
     b.addEventListener("click", () => view(image));
     return b;
   };
@@ -156,10 +167,13 @@ function make() {
     $("im-none").hidden = shown.length > 0 || running;
   }
 
+  let big = "";                                                          // the address of the picture that is open
+  const putAway = () => { $("im-big").removeAttribute("src"); if (big) URL.revokeObjectURL(big); big = ""; };
   function view(image) {
     open = image;
     const url = `/api/images/${image.id}/image`;
-    $("im-big").src = url;
+    putAway();
+    picture(image.id, "image").then((blob) => { if (open !== image) { URL.revokeObjectURL(blob); return; } big = blob; $("im-big").src = blob; }).catch((e) => say(e.message, true));
     $("im-big").alt = image.prompt.slice(0, 200);
     $("im-save").href = url;
     $("im-save").download = `dewdrop-${image.id}.png`;
@@ -294,7 +308,7 @@ function make() {
   $("im-all").addEventListener("click", () => more($("im-more").hidden));
   $("im-hide").addEventListener("click", () => { $("im-job").hidden = true; });
   $("im-older").addEventListener("click", () => load(true).catch((e) => say(e.message, true)));
-  $("im-view").addEventListener("close", () => { open = null; $("im-big").removeAttribute("src"); });
+  $("im-view").addEventListener("close", () => { open = null; putAway(); });
   $("im-view").addEventListener("click", (e) => { if (e.target === $("im-view")) close(); });
   $("im-view").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") next(1); else if (e.key === "ArrowLeft") next(-1); });
   $("im-close").addEventListener("click", close);

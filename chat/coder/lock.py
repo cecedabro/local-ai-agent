@@ -18,7 +18,7 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from . import images, vault
 
 IDLE = 15 * 60                                  # seconds without use before a session is locked again
-PASSIVE = ("/api/model", "/api/lock", "/api/browser/frame", "/api/browser/now", "/api/images/now", "/api/images/model", "/healthz", "/static/", "/manifest.json", "/apple-touch-icon.png")   # not "use"
+PASSIVE = ("/api/channel", "/api/sealed", "/api/model", "/api/lock", "/api/browser/frame", "/api/browser/now", "/api/images/now", "/api/images/model", "/healthz", "/static/", "/manifest.json", "/apple-touch-icon.png")   # not "use"
 
 
 class Keys:

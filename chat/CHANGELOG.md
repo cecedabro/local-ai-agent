@@ -3,6 +3,9 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-26
+- **Cloudflare can no longer read along** (SPEC §24, `ENCRYPTION.md` "On the way"). Everything between your screen and Dewdrop is encrypted once more inside HTTPS: messages, answers,
+  titles, files, pictures, passwords. Dewdrop refuses anything that is not. What it still sees: that you use Dewdrop, when, how much, your username and the cookies.
+- **Encrypted inside the homelab too**: Dewdrop talks to the model's gateway, the search engines and the browsers over TLS and accepts only the homelab's own certificates (`HOME_CA`).
 - **Images sits below New chat** and opens inside the app. From Make on you see every step: sent, image model, drawing (step 3 of 8), saved, with the seconds. Your text stays in the
   box, and you can chat while it draws.
 - **Fixed: Make did nothing, and only emptied the text.** The browser ran the new page with an older script from Cloudflare's cache. Every release now has its own address for scripts and

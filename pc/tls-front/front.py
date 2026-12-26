@@ -4,6 +4,7 @@
 llama-server is built without TLS, so prompts crossed the home network readable. This program listens on the old port. A
 connection that starts with a TLS handshake is decrypted here and passed on; a plain one is passed on as it is (the devbox and
 others still use that). With PLAIN=local only programs on this PC may still talk plain.
+The homelab runs the same file next to every service Dewdrop talks to (apps/platform/tls-front in the homelab repo).
 It stores and logs nothing about the traffic. Python 3.11+, standard library only. Contract: pc/tls-front/README.md.
 """
 from __future__ import annotations
@@ -17,7 +18,7 @@ import threading
 
 HELLO = 10                    # seconds for the first byte and the handshake
 CHUNK = 65536
-MAX_OPEN = 64                 # connections at the same time
+MAX_OPEN = int(os.environ.get("MAX_OPEN", "64"))      # connections at the same time
 
 
 def _starts_with_tls(conn: socket.socket) -> bool | None:

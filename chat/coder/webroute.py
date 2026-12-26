@@ -13,6 +13,8 @@ import httpx
 
 from webtools.names import by_name  # noqa: F401
 
+from . import inside
+
 VPN = ("uncensored",)          # profiles whose searches and pages go through the VPN
 
 
@@ -41,7 +43,7 @@ async def _anonymous(request: httpx.Request) -> None:
 def for_profile(profile: str, settings: Any) -> Route:
     """The way out for a chat with this profile. The caller closes `client`."""
     if profile not in VPN:
-        return Route(httpx.AsyncClient(), getattr(settings, "SEARXNG_URL", ""), {})
+        return Route(inside.web(settings), getattr(settings, "SEARXNG_URL", ""), {})
     search, proxy = settings.VPN_SEARXNG_URL.strip(), settings.VPN_PROXY_URL.strip()
     options = {"resolve": by_name}
     try:
@@ -51,10 +53,10 @@ def for_profile(profile: str, settings: Any) -> Route:
         if at.scheme not in ("http", "https") or not at.hostname:
             raise ValueError
         # Everything goes to the proxy, except the search server itself: it is inside the cluster, where the proxy can't go.
-        inside = f"{at.scheme}://{at.netloc.rpartition('@')[2]}"
+        ours = f"{at.scheme}://{at.netloc.rpartition('@')[2]}"
         client = httpx.AsyncClient(trust_env=False, event_hooks={"request": [_anonymous]},
                                    transport=httpx.AsyncHTTPTransport(proxy=proxy, trust_env=False),
-                                   mounts={inside: httpx.AsyncHTTPTransport(trust_env=False)})
+                                   mounts={ours: httpx.AsyncHTTPTransport(verify=inside.verify(settings), trust_env=False)})
     except (ValueError, httpx.InvalidURL):
         return Route(httpx.AsyncClient(trust_env=False, transport=_NoRoad()), "", options,
                      "the web is off for this profile: its VPN is not set up")

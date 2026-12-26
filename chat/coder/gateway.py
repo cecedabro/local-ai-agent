@@ -11,6 +11,8 @@ from typing import Any, AsyncIterator
 
 import httpx
 
+from . import inside
+
 
 
 class Busy(Exception):
@@ -152,7 +154,7 @@ async def stream_chat(settings: Any, messages: list[dict], think: bool, tools: l
     url = settings.GATEWAY_URL.rstrip("/") + "/chat/completions"
 
     try:
-        async with httpx.AsyncClient(timeout=600) as client:
+        async with httpx.AsyncClient(timeout=600, verify=inside.verify(settings)) as client:
             async with client.stream("POST", url, json=request_body(messages, think, tools=tools, model=model), headers=headers) as resp:
                 if resp.status_code in (503, 429):
                     raise await busy_from(resp)
@@ -182,7 +184,7 @@ async def complete(settings: Any, messages: list[dict], model: str = "coder") ->
     url = settings.GATEWAY_URL.rstrip("/") + "/chat/completions"
 
     try:
-        async with httpx.AsyncClient(timeout=600) as client:
+        async with httpx.AsyncClient(timeout=600, verify=inside.verify(settings)) as client:
             async with client.stream("POST", url, json=request_body(messages, think=False, stream=False, model=model), headers=headers) as resp:
                 if resp.status_code in (503, 429):
                     raise await busy_from(resp)
@@ -204,7 +206,7 @@ async def model_state(settings: Any, pick: bool = False, model: str = "uncensore
     headers = {"Authorization": f"Bearer {settings.GATEWAY_KEY}"} if settings.GATEWAY_KEY else {}
     url = settings.GATEWAY_URL.rstrip("/") + "/model"
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, verify=inside.verify(settings)) as client:
             resp = await (client.post(url, json={"model": model}, headers=headers) if pick
                           else client.get(url, params={"model": model} if model != "uncensored" else None, headers=headers))
         out = resp.json()

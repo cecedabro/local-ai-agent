@@ -22,7 +22,7 @@ class Settings:
         "DATA_DIR", "GATEWAY_URL", "GATEWAY_KEY", "STATUS_URL",
         "CTX_DEFAULT", "ADMIN_USER", "ADMIN_PASSWORD", "SECURE_COOKIES",
         "MODEL_LABEL", "HARDWARE_LABEL", "REPO_URL",         "WAIT_LIMIT", "RP_ID", "ORIGIN",
-        "SEARXNG_URL", "VPN_SEARXNG_URL", "VPN_PROXY_URL", "DEVICE_GATE", "WEB_ADMIN", "VAULT_KEY", "BROWSER_URL", "BROWSER_VPN_URL", "BROWSER_KEY",
+        "SEARXNG_URL", "VPN_SEARXNG_URL", "VPN_PROXY_URL", "DEVICE_GATE", "WEB_ADMIN", "VAULT_KEY", "BROWSER_URL", "BROWSER_VPN_URL", "BROWSER_KEY", "SEALED_ONLY", "HOME_CA",
         "IMAGES_DIR",
     )
 
@@ -59,3 +59,7 @@ class Settings:
         self.BROWSER_KEY = str(raw.get("BROWSER_KEY", env.get("BROWSER_KEY", "")))
         # SPEC §22: the folder for encrypted pictures; empty = no images
         self.IMAGES_DIR = str(raw.get("IMAGES_DIR", env.get("IMAGES_DIR", "")))
+        # channel.py: refuse /api outside the sealed channel. On in the image (chat/Dockerfile); off in tests and scripts that talk to /api directly
+        self.SEALED_ONLY = _bool(raw.get("SEALED_ONLY", env.get("SEALED_ONLY", "0")))
+        # inside.py: the file with the homelab's own certificate authority; every address inside must then be https
+        self.HOME_CA = str(raw.get("HOME_CA", env.get("HOME_CA", "")))

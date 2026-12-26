@@ -245,7 +245,7 @@ Log in with Touch ID, Face ID or a phone instead of typing the password (WebAuth
   username in UTF-8 (`passkeys.user_handle`).
 - Challenges are single use and live 5 minutes: table `webauthn_challenges(key_hash pk, kind,
   username, challenge blob, expires)`. The browser holds the key in cookie `coder_wa` (random,
-  `HttpOnly`, `SameSite=Lax`, `Path=/api/passkeys`, `Max-Age=300`, `Secure` like the session cookie);
+  `HttpOnly`, `SameSite=Lax`, `Path=/api` (the sealed channel asks at `/api/sealed`), `Max-Age=300`, `Secure` like the session cookie);
   the database stores only `sha256(key)`. Every verify call deletes the challenge first, whether the
   check passes or not.
 - Relying party: id `RP_ID`, name `Dewdrop`, expected origin `ORIGIN`. Registration asks for a
@@ -917,3 +917,25 @@ Judge: `chat/tests/test_images.py`, `chat/tests/js/images.test.mjs`, `imagegen/t
 The pages ask for `/v-<hash of chat/static>/static/…` (`coder/assets.py`; `{{ v }}` in a template). Cloudflare lets browsers keep scripts and styles for 4 hours, whatever the
 app says, so with plain `/static/…` a browser could run a new script with an old module. A release has its own address, so it can't; that address may be kept for a year. Scripts
 import each other with `./name.js`. Another release's address gets the current file with `no-store`. Judge: `chat/tests/test_step_live_fixes.py`, and the images part of `run.mjs`.
+
+## 24. The sealed channel, and TLS inside
+
+Why, and what stays visible: `chat/ENCRYPTION.md`, "On the way". All of it is human-owned.
+
+**Channel** (`coder/channel.py`, `static/js/tunnel.js`). `POST /api/channel {"key"}` (P-256, uncompressed, base64) → `{"id", "key"}`. Keys: HKDF-SHA256 of the shared secret, salt
+`dewdrop/v1`, info `channel up|down <id>`. `POST /api/sealed` with `X-Channel: <id>`: 8 bytes number + AES-GCM of `[head length, body length, head, body, zeros]`, head =
+`{"m": method, "p": path with query, "h": headers}`; of the headers only `content-type`, `x-coder` and `accept` count, the rest comes from the outer request. The answer is always 200
+with frames `[length, AES-GCM of [kind, length, data, zeros]]`: kind 0 = `{"status", "headers"}`, 1 = data, 2 = the end. Nonce = number of the frame (4 bytes) + number of the request
+(8 bytes). Everything is filled up to steps of 256 bytes. `Set-Cookie` goes outside. An unknown channel, a number that was used, or anything that does not open: **409**
+`{"error": "channel"}`, and the browser makes a new channel and asks once more. Over 12 MB: 413.
+
+- `Unseal` runs outside the app: the gate, the login, the lock and the CSRF rule see the request that was sealed.
+- `SEALED_ONLY` (on in the image, off by default in the code): `/api` outside the channel answers **426**, except `/api/channel`, `/api/sealed` and `/api/enter`.
+- `tunnel.js` is the first script of every page and replaces `fetch()` for `/api`. So: **no `<img src="/api/…">`** and no form that posts by itself. Fetch it and use a `blob:` address, as
+  `images.js` does. A link `<a href="/api/…">` is fetched and saved by `tunnel.js`. A cookie for `/api` needs `Path=/` or `/api`: the browser asks at `/api/sealed`.
+- To look at the API by hand (`curl`), run Dewdrop locally with `SEALED_ONLY=0`.
+
+**Inside** (`coder/inside.py`). `HOME_CA`: file with the homelab's own authority. Then `GATEWAY_URL`, `STATUS_URL`, `SEARXNG_URL`, `VPN_SEARXNG_URL`, `BROWSER_URL` and `BROWSER_VPN_URL` must be
+https (else no start) and only that authority counts for them; the open web is checked as always. Every new client for an address inside takes `verify=inside.verify(settings)`.
+
+Judges: `test_channel.py`, `js/tunnel.test.mjs`, `test_inside.py`, and "the wire" in `browser/run.mjs`: it records all traffic of the whole browser test and looks for readable text.
