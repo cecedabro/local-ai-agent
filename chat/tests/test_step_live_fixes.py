@@ -320,3 +320,26 @@ def test_a_search_summary_only_for_a_site_that_refuses():
         t.error = error
         got, _ = asyncio.run(research.gather([{"source": "site:nvog.nl", "query": "q"}], {"sources": []}, None, "", t))
         assert len(got) == n, error
+
+
+def test_a_heading_has_its_name_once():
+    text = "## Short answer (in Dutch: Kort antwoord)\nA [1].\n\n## Studies (Onderzoek)\n## Studies (n = 3)"
+    assert research.tidy(text, [], "English")[0] == "## Short answer\nA [1].\n\n## Studies\n## Studies (n = 3)"
+    assert research.tidy(text, [], "Dutch (Nederlands)")[0].startswith("## Kort antwoord\nA [1].\n\n## Onderzoek\n")
+
+
+def test_the_whole_abstract_is_the_source():
+    class T:
+        async def pubmed_search(self, client, q, filters=None, n=5, mesh=None, info=None):
+            return [{"title": f"S{i}", "url": f"u{i}", "journal": "J", "year": "2020", "type": "RCT", "abstract": "Start",
+                     "full": "Start and the conclusion."} for i in range(3)]
+    cfg = {"sources": [{"kind": "pubmed", "enabled": True, "filters": {}}]}
+    got, _ = asyncio.run(research.gather([{"source": "pubmed", "query": "q"}], cfg, None, "", T()))
+    assert [s["text"] for s in got] == ["Start and the conclusion."] * 3
+
+
+def test_a_number_behind_the_full_stop_counts():
+    src = [{"n": 1, "title": "T", "text": SRC}, {"n": 2, "title": "U", "text": SRC}]
+    out, _ = research.tidy("## Studies\nMelatonin helps adults a little. [1] It is not advised for them. [1][2]\n\n```\na. [1]\n```", src)
+    assert out == "## Studies\nMelatonin helps adults a little [1]. It is not advised for them [1][2].\n\n```\na. [1]\n```"
+    assert not verify.check(out, src)["uncited"]

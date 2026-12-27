@@ -357,7 +357,7 @@ async def gather(plan: list[dict], cfg: dict, client: Any, searxng_url: str, t: 
         for a in res:
             parts = [p for p in (a.get("type"), a.get("journal"), a.get("year")) if p]
             meta = " · ".join(parts)
-            add(a["title"], a["url"], "pubmed", meta, a.get("abstract", ""), type_=a.get("type"))
+            add(a["title"], a["url"], "pubmed", meta, a.get("full") or a.get("abstract", ""), type_=a.get("type"))
             if broad and sources and sources[-1]["url"] == a["url"]:
                 sources[-1]["broad"] = True     # from the search without filters and MeSH: checked by on_topic
 
@@ -762,6 +762,23 @@ def differ_line(text: str, lang: str) -> str:
                    for i, p in enumerate(parts))
 
 
+HEADINGS = (("Short answer", "Kort antwoord"), ("Dutch guidelines", "Nederlandse richtlijnen"), ("Studies", "Onderzoek"),
+            ("Dosing and special groups", "Dosering en bijzondere groepen"), ("Strength of the evidence", "Sterkte van het bewijs"))
+
+
+def plain_headings(text: str, lang: str) -> str:
+    """A section's name only once: "## Short answer (in Dutch: Kort antwoord)" -> the name in the answer's language."""
+    for pair in HEADINGS:
+        a, b = map(re.escape, pair)
+        name = pair[lang.startswith("Dutch")]
+        text = re.sub(rf"^(#{{1,6}})[ \t]*(?:{a}|{b})[ \t]*\((?:in (?:Dutch|English):?[ \t]*)?(?:{a}|{b})\)?[ \t]*(?=:|$)",
+                      lambda m: f"{m.group(1)} {name}", text, flags=re.M | re.I)
+    return text
+
+
+_LATE_CITE = re.compile(r"([.!?])[ \t]*(\[\d+(?:\s*[,;]\s*\d+)*\](?:[ \t]*\[\d+(?:\s*[,;]\s*\d+)*\])*)(?=[ \t]|$)")
+
+
 def tidy(answer_text: str, sources: list[dict], lang: str = "") -> tuple[str, int]:
     """The written answer made true to its sources before it is stored (SPEC §15.5): (text, removed).
     - A heading the model wrote with its instruction after a colon ("## Short answer: two or three sentences.") keeps
@@ -769,10 +786,12 @@ def tidy(answer_text: str, sources: list[dict], lang: str = "") -> tuple[str, in
     - Each blockquote that is one quote and its [n]: the quote is made word for word with verify.fix_quote against the
       cited sources (cut words run on to the end of the sentence, near-identical quotes become the exact span). A
       quote that is in none of them, or is a source's title, is taken out; `removed` counts them.
-    - With `lang`: the "sources differ" warning on its own line, in that language (differ_line).
+    - With `lang`: the "sources differ" warning on its own line, in that language (differ_line), and
+      headings without their translation in brackets (plain_headings).
+    - A [n] behind the full stop moves in front of it, so that the check sees which sentence it belongs to.
     Code blocks are left alone."""
     if lang:
-        answer_text = differ_line(answer_text, lang)
+        answer_text = plain_headings(differ_line(answer_text, lang), lang)
     text = _HEAD_COLON.sub(lambda m: f"{m.group(1)} {m.group(2).strip()}", answer_text)
     by_n = {int(s["n"]): s for s in sources}
     lines = text.split("\n")
@@ -784,7 +803,8 @@ def tidy(answer_text: str, sources: list[dict], lang: str = "") -> tuple[str, in
         if line.startswith("```"):
             in_code = not in_code
         if in_code or not line.lstrip().startswith(">"):
-            out.append(line)
+            # "... asleep. [2]" -> "... asleep [2].", or the check would call the sentence uncited
+            out.append(line if in_code else _LATE_CITE.sub(r" \2\1", line))
             i += 1
             continue
         block = []

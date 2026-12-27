@@ -37,6 +37,7 @@ question ──► 1 Understand ──► 2 Search ──► 3 Read one by one �
    - Sites: a site-restricted search through SearXNG, then the top 2 pages are opened. PubMed Central links are
      read as full text. Bot-check pages ("Just a moment…") are refused, never bypassed; for a site of your own list the
      search engine's summary is then the source ("search summary").
+   - Studies on PubMed are read by their whole abstract (the General chat's search gives only the first 1200 characters).
    - PDFs are read too (up to 200 pages, 8 MB); of a long one only the parts that fit the search go to the model.
    - A journal, news item or meeting minutes on a guideline maker's website is a "Publication", not a guideline.
    - All PubMed / MeSH / PMC calls go through `tools.ncbi_get`: at most ~3 per second (10 with an `NCBI_API_KEY`),
