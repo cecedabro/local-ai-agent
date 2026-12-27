@@ -3,6 +3,14 @@
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
 ## 2026-12-27
+- **Clear Source: the improvements of 21 November are in at last.** Pull requests #56, #57 and #58 were merged into each other instead of into `main`, so they never went live.
+  - Quotes that are almost right become the source's exact words; quotes that are in no source are taken out, and a note says how many.
+  - It reads the documents on your sources page, and your notes help it choose where to search. "Summarise this file" uses only the file.
+  - Sources that disagree are named in a "⚠ Bronnen verschillen" box. NHG-Standaarden is a new default source; everyone gets it once.
+  - Sources under an answer are grouped by what they are, in the language of the answer. While it writes, the time keeps counting.
+  - Adding a website also asks its name, group and note.
+- **A chat you open while the page loads stays open.** The page could jump to your latest chat, and a message could land there.
+- Escape stops an answer. Retry only on the last answer. "Copied ✓", "Compressed ✓". The word next to the stop button is gone; the drop shows the phase.
 - **Fixed: passkeys in Firefox on a Mac.** Adding a passkey and unlocking your chats opened Firefox's own security key window. They now ask for Touch ID in the Mac's
   own window, as signing in already did. In Firefox on a Mac a new passkey is always one of the Mac itself; add a USB security key in another browser.
 

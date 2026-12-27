@@ -1,7 +1,7 @@
 // The profiles page (chat/coder/templates/profiles.html, chat/SPEC.md §12.5). ES module.
 // Each function below is one task. Fill in only the one your task names; keep the others.
 // Never set inline styles except the CSS variable --w on the budget segments.
-import { enter, sure } from "./dialog.js";
+import { fill, sure } from "./dialog.js";
 
 const $ = (sel) => document.querySelector(sel);
 const state = { profile: null, data: null, timers: {} };
@@ -11,7 +11,7 @@ const LANGS = [["english", "English"], ["dutch", "Dutch"]];
 const PRESETS = [["strict", "Strict", "Reviews, meta-analyses and guidelines · last 10 years · humans"],
   ["balanced", "Balanced", "+ randomised trials · last 15 years · humans"], ["broad", "Broad", "All study types · any year"]];
 const KIND = { pubmed: "PubMed", website: "Website", file: "Document" };
-const GROUPS = [["guidelines", "Guidelines"], ["medicines", "Medicines"], ["research", "Research"], ["documents", "Your documents"],
+const GROUPS = [["guidelines", "Guidelines"], ["medicines", "Medicines"], ["research", "Research"], ["patients", "Patient information"], ["documents", "Your documents"],
   ["websites", "Other websites"]];
 
 /** fetch() for /api with the CSRF header; on 401 go to /login. (done) */
@@ -72,7 +72,10 @@ function drawBudget(budget) {
   const pct = round(100 * used / max);
   $("#budget-text").textContent = `${fmt(used)} of ${fmt(max)} tokens (${pct}%)`;
   const legend = $("#budget-legend");
-  legend.innerHTML = parts.map((p) => `<li><b>${esc(p.label)}</b> ${fmt(p.tokens)}</li>`).join("");
+  // "Instructions" is the built-in rules plus yours: say so, so an empty box with 761 tokens makes sense (UI-5)
+  const own = (state.data?.instructions || "").trim();
+  const name = (p) => (p.label === "Instructions" ? (own ? "Built-in rules + your instructions" : "Built-in rules") : p.label);
+  legend.innerHTML = parts.map((p) => `<li><b>${esc(name(p))}</b> ${fmt(p.tokens)}</li>`).join("");
   const hint = $("#budget-hint");
   if (used > max / 2) {
     hint.textContent = "This profile takes more than half of the context: remove a document or shorten the notes so there is room for the conversation.";
@@ -88,9 +91,9 @@ function round(n) { return Math.round(n); }
  * <article class="src-card[ off]" data-source="ID" data-kind="KIND">
  *   <header><span class="src-kind">PubMed|Website|Document</span><b>TITLE</b>[<small>fmt(tokens) tokens</small> for files]
  *     <label class="switch" title="On or off"><input type="checkbox" data-enabled[ checked]><span class="track"></span></label>
- *     <button type="button" class="link danger" data-delete>Remove</button></header>
+ *     <button type="button" class="iconbtn trash" data-delete title="Remove">(bin)</button></header>
  *   for pubmed: <div class="filters"> per TYPES <label><input type="checkbox" data-type="KEY"[ checked]> LABEL</label>,
- *     <label>Last <select data-years> options "" (any), 5, 10, 20 (selected = filters.years) </select> years</label>,
+ *     <label>Last <select data-years> options "" (any), 5, 10, 15, 20 (selected = filters.years) </select> years</label>,
  *     <label><input type="checkbox" data-humans[ checked]> Humans only</label>,
  *     per LANGS <label><input type="checkbox" data-lang="KEY"[ checked]> LABEL</label> </div>
  *   <textarea data-note rows="2" maxlength="1000" placeholder="Note for the model, e.g. …">NOTE</textarea>
@@ -113,9 +116,11 @@ function cardHtml(s) {
     desc = s.domain || "";
   }
   const bubble = s.kind === "file" ? "\uD83D\uDCD4" : esc(name.charAt(0).toUpperCase());
-  h += `<header><span class="bubble">${bubble}</span><div class="who"><b>${esc(name)}</b><small>${esc(desc)}</small></div>`;
+  const note = (s.note || "").trim();                 // the note under the name: what the source is for (UI-5)
+  h += `<header><span class="bubble">${bubble}</span><div class="who"><b>${esc(name)}</b><small>${esc(desc)}</small>` +
+    `${note ? `<small class="sub" title="${esc(note)}">${esc(note)}</small>` : ""}</div>`;
   h += `<label class="switch" title="${s.enabled ? "On" : "Off"}"><input type="checkbox" data-enabled${enabled}><span class="track"></span></label>`;
-  h += `<button type="button" class="link danger" data-delete>Remove</button></header>`;
+  h += `<button type="button" class="iconbtn trash" data-delete title="Remove" aria-label="Remove ${esc(name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></header>`;
   const isPubmed = s.kind === "pubmed";
   h += `<details class="more"${isPubmed ? " open" : ""}><summary>${isPubmed ? "Strictness and note" : "Note"}</summary>`;
   if (isPubmed) {
@@ -134,7 +139,7 @@ function cardHtml(s) {
     }
     const yr = f.years;
     h += `<label>Last <select data-years>`;
-    for (const y of ["", 5, 10, 20]) {
+    for (const y of ["", 5, 10, 15, 20]) {         // 15: the Balanced preset (PR-3)
       h += `<option value="${y}"${String(y) === String(yr ?? "") ? " selected" : ""}>${y || "any"}</option>`;
     }
     h += `</select> years</label>`;
@@ -264,8 +269,17 @@ async function start() {
       const card = target.closest("[data-source]");
       const id = card.dataset.source;
       later("note" + id, async () => {
-        try { await sourceApi(id, { note: target.value }); } catch { /* ignore */ }
-        refresh();
+        let ok = true;
+        try { ok = (await sourceApi(id, { note: target.value })).ok; } catch { ok = false; }
+        const sum = card.querySelector(".more > summary");       // a short "Saved ✓" next to Note (PR-1)
+        if (sum) {
+          sum.dataset.saved = ok ? "Saved ✓" : "Not saved";
+          clearTimeout(sum._t);
+          sum._t = setTimeout(() => { delete sum.dataset.saved; }, 1600);
+        }
+        const res = await api(`/api/profiles/${state.profile}`);      // only the budget changes: keep the cards
+        state.data = await res.json();
+        drawBudget(state.data.budget);
       });
     } else if (target.matches("[data-enabled]") && target.closest("[data-source]")) {
       const card = target.closest("[data-source]");
@@ -347,12 +361,23 @@ async function start() {
     refresh();
   });
   $("#add-website").addEventListener("click", async () => {
-    const url = await enter("Add a website", { hint: "For example rivm.nl", yes: "Add", max: 500, kind: "url", save: async (u) => {
-      const res = await api(`/api/profiles/${state.profile}/sources`, { method: "POST", json: { kind: "website", url: u } });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Failed to add website");
-      return u;
+    const added = await fill("Add a website", [
+      { name: "url", label: "Address", hint: "For example rivm.nl", max: 500, kind: "url", need: true },
+      { name: "title", label: "Name (optional)", hint: "For example NHG-Standaarden", max: 120 },
+      { name: "group", label: "Group", value: "websites", options: GROUPS.filter(([g]) => !["research", "documents"].includes(g)) },
+      { name: "note", label: "When to use it (optional)", hint: "For example: first choice for primary care", max: 1000 },
+    ], { yes: "Add", save: async (got) => {
+      const res = await api(`/api/profiles/${state.profile}/sources`, { method: "POST", json: { kind: "website", url: got.url, note: got.note } });
+      const made = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(made?.error || "Failed to add website");
+      const extra = { ...(got.title ? { title: got.title } : {}), ...(got.group !== "websites" ? { group: got.group } : {}) };
+      if (Object.keys(extra).length) {
+        const more = await sourceApi(made.id, extra).catch(() => null);
+        if (!more?.ok) say("The website was added, but not its name or group.", true);
+      }
+      return true;
     } });
-    if (!url) return;
+    if (!added) return;
     refresh();
   });
   $("#add-defaults").addEventListener("click", async () => {
