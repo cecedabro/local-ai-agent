@@ -68,7 +68,7 @@ class FakeTools:
         self.calls.append(("web", q, site))
         return [{"title": f"R{i}", "url": f"https://www.rivm.nl/p{i}", "snippet": "s"} for i in (1, 2, 3)]
 
-    async def fetch_page(self, client, url, resolve=None, allowed=None):
+    async def fetch_page(self, client, url, resolve=None, allowed=None, read_pdf=None):
         self.calls.append(("page", url, allowed("www.rivm.nl") if allowed else None))
         return {"title": "Page " + url[-2:], "url": url, "text": "Page text of " + url}
 

@@ -303,7 +303,7 @@ const WORDS = {
     kinds: { Guideline: "Richtlijn", "Public health": "Volksgezondheid", "Drug information": "Geneesmiddeleninformatie",
       "Drug review": "Geneesmiddelenbeoordeling", "Side effects": "Bijwerkingen", "Patient information": "Patiënteninformatie",
       Website: "Website", "Your file": "Jouw bestand", "Your document": "Jouw document", "Meta-analysis": "Meta-analyse",
-      "Systematic review": "Systematische review", Review: "Review" } },
+      "Systematic review": "Systematische review", Review: "Review", Publication: "Publicatie" } },
 };
 const NL_WORDS = /\b(de|het|een|van|en|niet|bij|voor|zijn|wordt|geen|ook|dat|deze|wordt|met|naar|bij)\b/g;
 const EN_WORDS = /\b(the|and|of|is|are|for|with|not|this|that|from|be)\b/g;
@@ -321,6 +321,7 @@ export function sourcesHtml(sources, lang = "en") {
   const groups = ["file", "guide", "drug", "study", "patient", "other"];
   const groupOf = (s) => {
     if (s.kind === "file") return "file";
+    if (s.type === "Publication") return "other";       // a journal or minutes on a guideline maker's site
     if (s.site) return { "Drug information": "drug", "Drug review": "drug", "Side effects": "drug",
       "Patient information": "patient" }[SITE_KINDS[s.site]] || "guide";
     if (s.type === "Guideline") return "guide";
@@ -354,6 +355,7 @@ const SITE_KINDS = { "richtlijnen.nhg.org": "Guideline", "richtlijnendatabase.nl
 /** A source's kind for the list under an answer: [css key, label] or null. */
 export function sourceKind(s) {
   if (s.kind === "file") return ["file", s.meta === "Your document" ? "Your document" : "Your file"];
+  if (s.type === "Publication") return ["other", s.type];
   if (s.type) return [{ Guideline: "guide", "Meta-analysis": "review", "Systematic review": "review", RCT: "rct" }[s.type] || "study", s.type];
   if (s.site) {
     const k = SITE_KINDS[s.site] || "Website";

@@ -185,3 +185,12 @@ test("sourcesHtml: real groups and Dutch labels for a Dutch answer (UX review CS
   assert.equal(langOf("Ibuprofen is in het derde trimester niet toegestaan en de dosis is laag."), "nl");
   assert.equal(langOf("Ibuprofen is not allowed in the third trimester and the dose is low."), "en");
 });
+
+test("sourcesHtml: a journal on a guideline maker's site is a publication, not a guideline", async () => {
+  const { sourcesHtml, sourceKind } = await import("../../static/js/stream.js");
+  const src = { n: 1, title: "NTOG 6", url: "https://www.nvog.nl/NTOG_2024_6_web.pdf", kind: "page", site: "nvog.nl", type: "Publication" };
+  assert.deepEqual(sourceKind(src), ["other", "Publication"]);
+  assert.equal(sourceKind({ ...src, type: null })[0], "guide");
+  const html = sourcesHtml([src], "nl");
+  assert.ok(html.includes("Publicatie") && !html.includes("Richtlijn"));
+});

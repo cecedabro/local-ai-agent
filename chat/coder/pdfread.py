@@ -11,15 +11,16 @@ import sys
 MAX_PAGES = 60
 MAX_CHARS = 60_000
 SECONDS = 20
+ENOUGH = 12                 # after this many seconds it stops at the page it is on and gives what it has
 MEMORY = 128 * 1024 * 1024
 _one = asyncio.Semaphore(1)
 
 
-async def text_of(data: bytes) -> str:
-    """The text, or a ToolError."""
+async def text_of(data: bytes, pages: int = MAX_PAGES, chars: int = MAX_CHARS) -> str:
+    """The text of the first `pages` pages, at most about `chars` characters, or a ToolError."""
     from webtools.errors import ToolError
     async with _one:
-        p = await asyncio.create_subprocess_exec(sys.executable, "-I", __file__, stdin=asyncio.subprocess.PIPE,
+        p = await asyncio.create_subprocess_exec(sys.executable, "-I", __file__, str(pages), str(chars), stdin=asyncio.subprocess.PIPE,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, env={})
         try:
             out, _ = await asyncio.wait_for(p.communicate(data), SECONDS)
@@ -40,6 +41,8 @@ async def text_of(data: bytes) -> str:
 def _main() -> None:
     import io
     import resource
+    import time
+    pages, chars, started = int(sys.argv[1]), int(sys.argv[2]), time.monotonic()
     for what, limit in ((resource.RLIMIT_CPU, SECONDS), (resource.RLIMIT_DATA, MEMORY), (resource.RLIMIT_CORE, 0)):
         try:
             resource.setrlimit(what, (limit, limit))
@@ -47,11 +50,11 @@ def _main() -> None:
             pass
     import pypdf
     reader, size = pypdf.PdfReader(io.BytesIO(sys.stdin.buffer.read())), 0
-    for i in range(min(len(reader.pages), MAX_PAGES)):
-        text = (reader.pages[i].extract_text() or "").strip()[:MAX_CHARS - size]
+    for i in range(min(len(reader.pages), pages)):
+        text = (reader.pages[i].extract_text() or "").strip()[:chars - size]
         sys.stdout.buffer.write(text.encode("utf-8", errors="replace") + b"\n\n")
         size += len(text)
-        if size >= MAX_CHARS:
+        if size >= chars or time.monotonic() - started > ENOUGH:
             break
 
 
