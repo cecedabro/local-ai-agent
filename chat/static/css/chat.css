@@ -258,7 +258,8 @@ body.admin header a{margin-left:auto}
 .say-more{color:var(--muted)}
 .say-bad{color:var(--bad)}
 .say-bad:empty{display:none}
-.say input{box-sizing:border-box;width:100%;min-height:44px;padding:0 14px;font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--stroke);border-radius:14px}
+.say :is(input,select){box-sizing:border-box;width:100%;min-height:44px;padding:0 14px;font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--stroke);border-radius:14px}
+.say-fields{display:grid;gap:10px}.say-fields label{display:grid;gap:5px;font-size:13px;font-weight:600;color:var(--muted)}.say-fields :is(input,select){font-weight:400}
 .say-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
 .say-row button{min-height:44px}
 @keyframes say-in{from{opacity:0;transform:translateY(8px)}}
@@ -709,34 +710,23 @@ a.cite{cursor:pointer;margin:0 1px}
 .ai .src .stype::before{background:var(--k)}
 .ai .src .stype[data-kind=guide]{--k:#3fae6a}.ai .src .stype[data-kind=rct]{--k:#8b6cf0}.ai .src .stype[data-kind=study]{--k:#3d9be6}
 .ai .src .stype[data-kind=review]{--k:#e0913a}
+.ai .src .stype[data-kind=drug]{--k:#1f9e9a}.ai .src .stype[data-kind=patient]{--k:#9a7f95}.ai .src .stype[data-kind=file]{--k:#7c4dcc}
 
 /* a checked quote is a link to its source */
 .ai .bub .q-link{cursor:pointer;transition:background .15s,text-decoration-color .15s}
 .ai .bub blockquote.q-link:hover{background:color-mix(in srgb,var(--accent) 7%,transparent);border-radius:0 10px 10px 0}
 .ai .bub .q-inline.q-link:hover{text-decoration-color:var(--accent)}
 
-/* while an answer is made, the stop button is a dewdrop: the drop fills the button, the stop square sits on top,
-   and a small glass label beside it names the phase */
+/* while an answer is made, the stop button is a dewdrop: the drop fills the button, the stop square sits on top */
 .send{flex:none}
 .send.has-drop,.send.has-drop:hover{background:transparent;animation:none;box-shadow:0 4px 16px var(--glow)}
 .send.has-drop::after{z-index:2}
 .send .sd-orb{position:absolute;inset:0;width:auto;height:auto;transition:none;z-index:0;animation:sd-in .45s cubic-bezier(.3,1.5,.5,1) both}
 .send.has-drop .sq{z-index:3;width:12px;height:12px;margin:-6px;background:var(--primary);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 1px 4px rgba(0,40,80,.35)}
 .send.drop-out .sd-orb{animation:sd-gone .35s ease-in both}
-.cbar .sd-label{align-self:center;overflow:hidden;margin-right:8px;padding:5px 11px;border-radius:999px;white-space:nowrap;font-size:12.5px;
-  font-weight:650;color:var(--ink);background:var(--glass);border:1px solid var(--stroke);box-shadow:inset 0 1px 0 var(--hi);
-  animation:sd-label .35s .1s both}
-.cbar .sd-label.out{animation:sd-label-out .3s both}
-/* the word shimmers like the phase label in the thread, and a new phase rolls in from below */
-.cbar .sd-label b{display:inline-block;font-weight:inherit;background:linear-gradient(90deg,var(--ink) 30%,var(--accent) 50%,var(--ink) 70%);
-  background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 2s linear infinite}
-.cbar .sd-label b.roll{animation:sd-roll .4s cubic-bezier(.3,1.4,.5,1),sweep 2s linear infinite}
-@keyframes sd-roll{from{opacity:0;transform:translateY(70%)}to{opacity:1;transform:none}}
 @keyframes sd-in{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}
 @keyframes sd-gone{to{transform:scale(.3);opacity:0}}
-@keyframes sd-label{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
-@keyframes sd-label-out{to{opacity:0;transform:translateX(8px)}}
-@media (prefers-reduced-motion:reduce){.send .sd-orb,.send.drop-out .sd-orb,.cbar .sd-label,.cbar .sd-label.out,.cbar .sd-label b{animation:none}}
+@media (prefers-reduced-motion:reduce){.send .sd-orb,.send.drop-out .sd-orb{animation:none}}
 /* the working drop in the thread keeps some air above the composer */
 .thread{padding-bottom:36px}
 @media (max-width:760px){.thread{padding-bottom:30px}}
@@ -809,6 +799,30 @@ body.admin .pf-head a.back:hover{box-shadow:inset 0 1px 0 var(--hi),0 4px 14px v
   /* while typing the home-indicator gap under the composer is not needed: the keyboard is there */
   html.kb-open .dock{padding-bottom:8px}
   html.kb-open .dock .ctx,html.kb-open .dock .hint{display:none}   /* the composer sits right on the keyboard */
+}
+
+/* Clear Source: "⚠ Sources differ" when two sources say different things */
+.ai .bub p.differ{padding:10px 14px;border-radius:14px;border:1px solid color-mix(in srgb,var(--warn,#d98a00) 45%,transparent);
+  background:color-mix(in srgb,var(--warn,#d98a00) 10%,transparent)}
+
+/* table cell alignment from Markdown (a class: the CSP refuses style attributes) */
+.bub .al-left{text-align:left}.bub .al-center{text-align:center}.bub .al-right{text-align:right}
+.pf-list .src-card .more>summary[data-saved]::after{content:"  " attr(data-saved);color:var(--ok);font-weight:600}
+
+/* ---- UX review polish (PR C) ---- */
+/* the theme switch's "auto" icon */
+.seg.theme label .auto-ic{width:15px;height:15px;vertical-align:-2px}
+/* the profiles page: a quiet trash button; the note under the name */
+.pf-list .src-card .trash{width:30px;height:30px;padding:0;display:grid;place-items:center;color:var(--muted);background:none;
+  border:0;box-shadow:none;opacity:.7}
+.pf-list .src-card .trash:hover{color:var(--bad);opacity:1}
+.pf-list .src-card .trash svg{width:17px;height:17px}
+.pf-list .src-card .who small.sub{margin-top:1px;color:var(--muted);opacity:.85}
+@media (max-width:760px){
+  .m-who{display:none}                                   /* the stats line: "558 tokens · 38 tok/s" fits */
+  .trail .rows .step{grid-template-columns:minmax(0,1fr) auto}
+  .trail .rows .where{grid-column:1/-1;font-size:11.5px}
+  .trail .rows .what{min-width:0}
 }
 
 /* password fields: show/hide eye, change password (SPEC §17) */
@@ -884,8 +898,6 @@ button.more{width:28px;height:28px}
 }
 @media (max-width:760px){
   .pmenu{top:calc(60px + env(safe-area-inset-top))}
-  /* while it answers, Quick/Think show only their icons: the word next to the stop button needs the room */
-  .cbar:has(.sd-label) .seg label{font-size:0;gap:0}
   /* once there is text, the answer gets the full width; the big drop is there while Dewdrop reads and thinks */
   .ai:has(>.content>.bub:not(:empty)){grid-template-columns:minmax(0,1fr)}
   .ai:has(>.content>.bub:not(:empty))>.orb{display:none}

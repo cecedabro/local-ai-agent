@@ -178,6 +178,20 @@ async function main() {
     if (!m.stopped || m.content.length < 50 || m.content.length > 2000) throw new Error("stored answer: stopped=" + m.stopped + ", " + m.content.length + " chars");
   });
 
+  await check("Escape stops an answer, but not while a menu is open", async () => {
+    const esc = () => ev(`document.getElementById('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+    await sendText("a long one please");
+    await waitFor(() => ev(`document.querySelector('#send').classList.contains('has-drop')&&(${last(".bub")}?.textContent||'').length>5`), 10000, "the answer being written");
+    await ev(`document.getElementById('profile').click()`);
+    await esc();
+    await sleep(300);
+    if (await ev(`!!${last(".note.stopped")}`)) throw new Error("Escape in an open menu stopped the answer");
+    await ev(`document.getElementById('profile').click()`);
+    await esc();
+    await waitFor(() => ev(`!!${last(".note.stopped")}`), 5000, "the answer stopped");
+    await idle();
+  });
+
   await check("round 2: folders: new folder, move a chat with the menu, delete a chat", async () => {
     await ev(`document.getElementById('new-folder').click()`);
     await reply(/New folder/, { text: "  " });
@@ -210,7 +224,7 @@ async function main() {
     await go("/profiles");
     await waitFor(() => ev(`document.querySelectorAll('.pf-tab').length===2`), 5000, "two profile tabs");
     await ev(`document.querySelector('.pf-tab[data-profile=evidence]').click()`);
-    await waitFor(() => ev(`document.querySelectorAll('.src-card').length===16`), 5000, "the seeded PubMed and 15 guideline and medicine cards");
+    await waitFor(() => ev(`document.querySelectorAll('.src-card').length===17`), 5000, "the seeded PubMed and 16 guideline, medicine and patient cards");
     if (!(await ev(`document.querySelector('.pf-tab[data-profile=evidence]').getAttribute('aria-selected')==='true'`))) throw new Error("the open tab is not aria-selected");
     if (!(await ev(`document.querySelectorAll('#budget-bar i').length>=1 && /tokens/.test(document.getElementById('budget-text').textContent)`))) throw new Error("no budget bar");
     await ev(`(()=>{const t=document.querySelector('.src-card[data-kind=pubmed] [data-note]');t.value='Alleen RCTs en reviews';t.dispatchEvent(new Event('input',{bubbles:true}))})()`);
@@ -221,14 +235,21 @@ async function main() {
     if (pub.note !== "Alleen RCTs en reviews") throw new Error("the note was not saved: " + JSON.stringify(pub.note));
     if (!pub.filters.types.includes("review")) throw new Error("the filter was not saved: " + JSON.stringify(pub.filters));
     await ev(`document.getElementById('add-website').click()`);
+    await waitFor(() => ev(`document.querySelectorAll('dialog.say[open] .say-fields :is(input,select)').length===4`), 5000, "address, name, group and note");
+    await reply(/Add a website/, { text: "" });
+    await waitFor(() => ev(`/type something/.test(document.querySelector('.say .say-bad').textContent)`), 3000, "a word about the empty address");
+    await ev(`(()=>{const f=document.querySelectorAll('.say-fields :is(input,select)');f[1].value='Kinderartsen';f[2].value='guidelines';f[3].value='Eerste keus bij kinderen'})()`);
     await reply(/Add a website/, { text: "nvk.nl" });
-    await waitFor(() => ev(`[...document.querySelectorAll('.src-card b')].some(b=>b.textContent==='nvk.nl')`), 5000, "the nvk.nl card");
+    await waitFor(() => ev(`[...document.querySelectorAll('.pf-group[data-group=guidelines] .src-card')].some(c=>c.querySelector('b').textContent==='Kinderartsen'&&/nvk.nl/.test(c.textContent)&&/Eerste keus/.test(c.textContent))`), 5000, "the nvk.nl card");
     const doc = join(data, "richtlijn.md");
     (await import("node:fs")).writeFileSync(doc, "# Richtlijn\n" + "Vitamine D advies. ".repeat(300));
     const node = await cmd("DOM.querySelector", { nodeId: (await cmd("DOM.getDocument")).root.nodeId, selector: "#add-doc" });
     await cmd("DOM.setFileInputFiles", { nodeId: node.nodeId, files: [doc] });
     await waitFor(() => ev(`!!document.querySelector('.src-card[data-kind=file]')`), 8000, "the document card");
     await waitFor(() => ev(`/richtlijn\.md/.test(document.getElementById('budget-legend').textContent)`), 5000, "the document in the budget legend");
+    // a profile document is read first in every Clear Source answer (SPEC §15.4): take it out again for the later rounds
+    await ev(`fetch('/api/profiles/evidence').then(r=>r.json()).then(p=>Promise.all(p.sources.filter(s=>s.kind==='file')
+      .map(s=>fetch('/api/profiles/evidence/sources/'+s.id,{method:'DELETE',headers:{'X-Coder':'1'}}))))`);
   });
 
   await check("round 3: a searched answer shows numbered sources and citation links", async () => {
@@ -262,8 +283,10 @@ async function main() {
     if (!(await ev(`!!${last('.trail a[href^="https://pubmed.ncbi.nlm.nih.gov/?term="]')}`))) throw new Error("the PubMed search is not a link");
     if (!/Thought/.test(await ev(`${last(".thought summary")}?.textContent||''`))) throw new Error("no thinking block");
     if (!(await ev(`!!${last("blockquote.q-ok .q-mark")}`))) throw new Error("the real quote has no ✓");
-    if (!(await ev(`!!${last("blockquote.q-bad")}`))) throw new Error("the made-up quote is not flagged");
-    if (!/no source/.test(await ev(`${last(".verify-note summary")}?.textContent||''`))) throw new Error("no note about sentences without a source");
+    if (await ev(`!!${last("blockquote.q-bad")}`)) throw new Error("the made-up quote is still in the answer (SPEC §15.5 tidy)");
+    const note = await ev(`${last(".verify-note summary")}?.textContent||''`);
+    if (!/no source|geen bron/.test(note)) throw new Error("no note about sentences without a source");
+    if (!/removed|verwijderd/.test(note)) throw new Error("no note about the removed quote: " + note);
   });
 
   await check("round 14: no Quick/Think in Clear Source, the quote opens its source, the send drop, a draft stays", async () => {
@@ -272,9 +295,9 @@ async function main() {
     await ev(`${last("blockquote.q-ok.q-link")}.click()`);
     await waitFor(() => ev(`!!${last("details.src[open]")}`), 3000, "the quote opens its source card");
     await sendText("Helpt paracetamol bij hoofdpijn?");
-    await waitFor(() => ev(`!!document.querySelector('#send.has-drop .sd-orb') && !!document.querySelector('.cbar .sd-label b')`), 5000, "the stop button is a drop with a phase label");
+    await waitFor(() => ev(`!!document.querySelector('#send.has-drop .sd-orb') && /^Stop/.test(document.querySelector('#send').title) && !document.querySelector('.sd-label')`), 5000, "the stop button is a drop that names the phase in its title");
     await idle();
-    await waitFor(() => ev(`!document.querySelector('#send .sd-orb') && !document.querySelector('.cbar .sd-label')`), 3000, "the drop and label go when the answer is done");
+    await waitFor(() => ev(`!document.querySelector('#send .sd-orb')`), 3000, "the drop goes when the answer is done");
     await ev(`(()=>{const i=document.getElementById('input');i.value='a draft for later';i.dispatchEvent(new Event('input'))})()`);
     await go("/");
     await waitFor(() => ev(`document.getElementById('input').value==='a draft for later'`), 5000, "the draft is back after a reload");
@@ -296,7 +319,7 @@ async function main() {
     const href = await ev(`${last('.trail a[href^="https://pubmed.ncbi.nlm.nih.gov/?term="]')}?.href||''`);
     if (!href.includes("MeSH")) throw new Error("the PubMed link is not the exact search: " + href);
     const badge = await ev(`${last(".sources details.src .stype")}?.textContent||''`);
-    if (badge !== "Meta-analysis") throw new Error("study type badge: " + JSON.stringify(badge));
+    if (!["Meta-analysis", "Meta-analyse"].includes(badge)) throw new Error("study type badge: " + JSON.stringify(badge));
   });
 
   await check("round 5: the Dutch guideline sources and the add-defaults button", async () => {
@@ -432,8 +455,7 @@ async function main() {
       await ev(`${last(".dl")}.click()`);
       if (await ev(`${last(".dl-menu")}.getBoundingClientRect().right>innerWidth||${last(".dl-menu")}.getBoundingClientRect().left<0`)) throw new Error("the Download menu falls off the screen");
       await sendText("a long one please");
-      await waitFor(() => ev(`document.querySelector('.sd-label')?.textContent==='Writing'`), 8000, "the word next to stop");
-      if (await ev(`(()=>{const l=document.querySelector('.sd-label');return l.scrollWidth>l.clientWidth+1})()`)) throw new Error("the word next to stop is cut off");
+      await waitFor(() => ev(`/Writing/.test(document.querySelector('#send').title)`), 8000, "the phase in the stop button's title");
       await idle();
       await go("/profiles");
       await ev(`document.querySelector('.pf-tab[data-profile=evidence]').click()`);

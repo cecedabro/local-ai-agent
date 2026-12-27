@@ -737,7 +737,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         body = await request.json()
         if not body:
             return JSONResponse({"error": "Nothing to change"}, status_code=400)
-        updatable = {"note", "enabled", "filters"} & set(body.keys())
+        updatable = {"note", "enabled", "filters", "title", "group"} & set(body.keys())
         if not updatable:
             return JSONResponse({"error": "Nothing to change"}, status_code=400)
         src = app.state.db.get_source(source_id, username)
@@ -755,6 +755,16 @@ def create_app(settings: dict | None = None) -> FastAPI:
                 return JSONResponse({"error": "Filters only for pubmed"}, status_code=400)
             clean = profiles.clean_filters(body["filters"])
             body = {**body, "filters": clean}
+        if "title" in body:                                    # a website's or document's own name (PR-2)
+            title = body["title"]
+            if not isinstance(title, str) or not title.strip() or len(title) > 120:
+                return JSONResponse({"error": "Invalid name"}, status_code=400)
+            body = {**body, "title": title.strip()}
+        if "group" in body:                                    # where a website shows on the sources page (PR-2)
+            if src.get("kind") != "website" or body["group"] not in profiles.GROUPS:
+                return JSONResponse({"error": "Invalid group"}, status_code=400)
+            body = {**body, "filters": {**(src.get("filters") or {}), "group": body["group"]}}
+            updatable = (updatable - {"group"}) | {"filters"}
         if app.state.db.update_source(source_id, username,
                                         **{k: v for k, v in body.items() if k in updatable}):
             return JSONResponse(_source_json(app.state.db.get_source(source_id, username)))

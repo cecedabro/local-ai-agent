@@ -25,7 +25,7 @@
     {% if images %}<div class="title" id="im-title">Images</div><span class="im-pill" id="im-pill" data-is="idle" role="status">Asking the PC…</span>{% endif %}
     <button class="profile gen" id="profile" data-profile="general"><span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span><span id="profile-name">General</span></button>
     <div class="seg four icons theme" role="radiogroup" aria-label="Theme">
-      <input type="radio" name="theme" id="th-auto" value="auto"><label for="th-auto" title="Auto">◐</label>
+      <input type="radio" name="theme" id="th-auto" value="auto"><label for="th-auto" title="Auto"><svg class="auto-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></label>
       <input type="radio" name="theme" id="th-light" value="light"><label for="th-light" title="Light">☀</label>
       <input type="radio" name="theme" id="th-dark" value="dark"><label for="th-dark" title="Dark">☾</label>
       <input type="radio" name="theme" id="th-blossom" value="blossom"><label for="th-blossom" title="Blossom">✿</label>
@@ -67,7 +67,7 @@
     <div class="ctx" id="ctx"><span id="ctx-text">Context 0 / 0</span>
       <div class="bar" title="At the line, older messages are summarised automatically"><i></i><span class="line"></span></div>
       <button type="button" id="compress">Compress now</button></div>
-    <div class="hint">{{ settings.MODEL_LABEL }} {{ settings.HARDWARE_LABEL }} · <a href="{{ settings.REPO_URL }}" target="_blank" rel="noopener">how it works ↗</a></div>
+    <div class="hint">{{ settings.MODEL_LABEL }} {{ settings.HARDWARE_LABEL }} · <a href="/static/clear-source.html">how it works</a> · <a href="{{ settings.REPO_URL }}" target="_blank" rel="noopener">source code ↗</a></div>
   </div>
   {% if images %}{% include "images.html" %}{% endif %}
 </div>

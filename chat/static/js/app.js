@@ -2,7 +2,7 @@
 // Each function below is one task. Fill in only the one your task names; keep the others.
 // Never set inline styles except the CSS variables named in the SPEC (style.setProperty("--x", v)).
 import { readEvents, Typewriter, renderFade, placeTail, groupChats, metaText, Follow, codeBlocks, codeActions, sourcesHtml, citeLinks, sourceActions,
-  orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail } from "./stream.js";
+  orbHtml, startOrb, flyFrom, trailHtml, thoughtHtml, markVerify, animateTrail, langOf } from "./stream.js";
 import { glitch, matrix } from "./matrix.js";
 import { examples, greeting } from "./greet.js";
 import { pickModel, watchModel } from "./model.js";
@@ -16,13 +16,30 @@ const $ = (sel) => document.querySelector(sel);
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
 /** The model sometimes writes a quote inside a paragraph: `… text. > "quote" [1] More text.` Put it on its own line as a
  * blockquote, and end the blockquote after its [n], so it renders (and is checked and clickable) like the others. */
+/** An answer that is only one ```markdown (or md) block is prose the model wrapped by mistake: show it as Markdown (CH-8). */
+export function unwrapMarkdown(text) {
+  const m = /^\s*```(?:markdown|md)[ \t]*\n([\s\S]*?)\n```\s*$/i.exec(String(text));
+  return m && !/```/.test(m[1]) ? m[1] : text;
+}
 export function fixQuotes(text) {
   return String(text).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part   // code stays as is
     .replace(/([^\n])[ \t]+>[ \t]*(["“])/g, "$1\n\n> $2")
     .replace(/(^|\n)(>[ \t]*["“][^\n]*?["”][ \t]*(?:\[\d+(?:\s*[,;]\s*\d+)*\][ \t]*)+)[ \t]+(?=\S)/g, "$1$2\n\n"))).join("");
 }
+// markdown-it writes style="text-align:…" on table cells; the CSP (style-src 'self') refuses it, so it becomes a class
+for (const rule of ["th_open", "td_open"]) {
+  md.renderer.rules[rule] = (tokens, i, opts, env, self) => {
+    const st = tokens[i].attrGet("style");
+    if (st) {
+      tokens[i].attrs = tokens[i].attrs.filter(([k]) => k !== "style");
+      const m = /text-align:\s*(left|center|right)/.exec(st);
+      if (m) tokens[i].attrJoin("class", "al-" + m[1]);
+    }
+    return self.renderToken(tokens, i, opts);
+  };
+}
 const mdRender = md.render.bind(md);
-md.render = (src, env) => mdRender(fixQuotes(src), env);
+md.render = (src, env) => mdRender(fixQuotes(unwrapMarkdown(src)), env);
 
 // A prompt you are typing stays with its chat: kept per chat in this browser, so switching chats, apps or tabs (or a
 // reload) doesn't lose it.
@@ -50,7 +67,8 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 };
 codeBlocks(md);                       // coloured code with a file name, Copy and Download (stream.js)
 
-const state = { chats: [], folders: [], chatId: null, profile: "general", files: [], busy: false, follow: null };
+const state = { chats: [], folders: [], chatId: null, profile: "general", files: [], busy: false, follow: null,
+  userPicked: false };   // the user chose a chat, a new chat or a profile before the page finished loading (CH-1)
 const ORB = '<span class="orb" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
 const MARBLE = '<span class="orb marble" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
 const TINY = '<span class="orb tiny" data-phase="idle"><i></i><i></i><i></i><i></i></span>';
@@ -207,13 +225,26 @@ function drawWelcome() {
  *   if stopped: insert <div class="note stopped">Stopped</div> right after meta (meta.insertAdjacentHTML("afterend", ...)).
  */
 function doneMeta(meta, content, tokens, tps, stopped, retryText, msgId) {
-  meta.innerHTML = TINY + `<span>${metaText(tokens, tps)}</span><button data-copy>Copy</button><button data-retry>Retry</button>`;
+  meta.innerHTML = TINY + `<span>${esc(metaText(tokens, tps)).replace(/^Dewdrop · /, '<span class="m-who">Dewdrop · </span>')}</span>` +
+    "<button data-copy>Copy</button><button data-retry>Retry</button>";
   dlMenu(meta, msgId);
-  meta.querySelector("[data-copy]").addEventListener("click", () => { navigator.clipboard.writeText(content); });
+  const copy = meta.querySelector("[data-copy]");
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(content); copy.textContent = "Copied ✓"; }
+    catch { copy.textContent = "Couldn't copy"; }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1600);
+  });
   meta.querySelector("[data-retry]").addEventListener("click", () => { if (state.busy) return; $("#input").value = retryText(); send(); });
   if (stopped) {
     meta.insertAdjacentHTML("afterend", '<div class="note stopped">Stopped</div>');
   }
+  lastRetryOnly();
+}
+
+/** Retry sends the question again at the bottom, so it is only offered on the last answer (CH-2). */
+function lastRetryOnly() {
+  const all = [...document.querySelectorAll("#messages .ai [data-retry]")];
+  all.forEach((b, i) => { b.hidden = i !== all.length - 1; });
 }
 
 /*
@@ -367,7 +398,7 @@ function drawMessage(m) {
   // assistant
   const div = document.createElement("div");
   div.className = "ai";
-  div.innerHTML = ORB + `<div class="content"><div class="pre">${thoughtHtml(m.thinking, m.thought_s)}${trailHtml(m.trail)}</div><div class="bub">${md.render(m.content)}</div>${filesOutHtml(m.files)}${sourcesHtml(m.sources)}<div class="meta2"></div></div>`;
+  div.innerHTML = ORB + `<div class="content"><div class="pre">${thoughtHtml(m.thinking, m.thought_s)}${trailHtml(m.trail)}</div><div class="bub">${md.render(m.content)}</div>${filesOutHtml(m.files)}${sourcesHtml(m.sources, langOf(m.content))}<div class="meta2"></div></div>`;
   $("#messages").appendChild(div);
   citeLinks(div.querySelector(".bub"), m.sources);
   markVerify(div.querySelector(".bub"), m.verify);
@@ -436,6 +467,7 @@ async function send() {
   const text = $("#input").value.trim();
   if (!text && !state.files.length) return;
   if (state.busy) return;
+  state.userPicked = true;
   try { localStorage.removeItem(draftKey()); } catch { /* private mode */ }
 
   // 1. setBusy(true); everything below in try { ... } finally { setBusy(false) }.
@@ -447,6 +479,7 @@ async function send() {
     if (!state.chatId) {
       const res = await api("/api/chats", { method: "POST", json: { profile: state.profile } });
       state.chatId = (await res.json()).id;
+      loadChats();                                         // the new chat shows in the sidebar straight away (CH-6)
     }
 
     // 3. Remove .welcome; draw user message; then a div.ai with ORB, bub, meta, orb, tiny.
@@ -570,12 +603,16 @@ async function streamAnswer(chatId, open, retryText) {
 
   // 6. await readEvents(res, (event, data) => ...)
   let finished = null;
+  let replaced = null;
   // A phase that takes a while shows how long it has been, so a slow step doesn't look stuck.
-  let phaseLabel = "", phaseAt = 0;
+  let phaseLabel = "", phaseAt = 0, phaseName = "";
+  const fmtSecs = (n) => (n < 90 ? `${n} s` : `${Math.floor(n / 60)} min ${String(n % 60).padStart(2, "0")} s`);
   const drawPhase = () => {
     const secs = Math.round((performance.now() - phaseAt) / 1000);
-    const slow = secs >= 25 && !full && !thinking && !steps.length ? " · the model may still be starting up" : "";
-    meta.innerHTML = `<span class="phase-label">${esc(phaseLabel)}${secs >= 5 ? ` · ${secs} s` : ""}${slow}</span>`;
+    const slow = secs >= 25 && !full && !thinking && !steps.length ? " · the model may still be starting up"
+      // Clear Source thinks for minutes before it writes: say so, so the wait doesn't look stuck (CS-9)
+      : phaseName === "writing" && !full && steps.length && secs >= 15 ? " · this usually takes 2–4 minutes" : "";
+    meta.innerHTML = `<span class="phase-label">${esc(phaseLabel)}${secs >= 5 ? ` · ${fmtSecs(secs)}` : ""}${slow}</span>`;
   };
   const ticker = setInterval(() => { if (phaseLabel && meta.querySelector(".phase-label")) drawPhase(); }, 1000);
   try {
@@ -585,11 +622,12 @@ async function streamAnswer(chatId, open, retryText) {
       orb.dataset.phase = data.phase;
       drop.phase(data.phase);
       phaseLabel = data.label || data.phase;
+      phaseName = data.phase;
       phaseAt = performance.now();
       drawPhase();
       if (data.phase === "writing") {
         writeStart = performance.now();
-        phaseLabel = "";
+        if (full || !steps.length) phaseLabel = "";        // Clear Source: the label keeps counting until the text comes
       }
     } else if (event === "thinking") {
       th0 = th0 ?? performance.now();
@@ -600,11 +638,14 @@ async function streamAnswer(chatId, open, retryText) {
       drawPre(true);
     } else if (event === "sources") {
       liveSources = data.sources;
+    } else if (event === "replace") {
+      replaced = data.text;                     // the answer made true to its sources (quotes fixed or taken out)
     } else if (event === "verify") {
       report = data.report;
     } else if (event === "file") {
       addFileCard(bub, data);
     } else if (event === "delta") {
+      if (!full && phaseName === "writing") phaseLabel = "";
       full += data.text;
       typewriter.push(data.text);
       if (th0 != null && thoughtSecs == null) {
@@ -630,13 +671,17 @@ async function streamAnswer(chatId, open, retryText) {
 
   if (finished && finished.event === "done") {
     const data = finished.data;
+    if (replaced != null) {
+      full = replaced;
+      bub.innerHTML = md.render(full);
+    }
     if (!full && data.stopped) {
       meta.innerHTML = "";
     } else {
       if (data.sources && data.sources.length) {
         bub.innerHTML = md.render(full);
         citeLinks(bub, data.sources);
-        bub.insertAdjacentHTML("afterend", sourcesHtml(data.sources));
+        bub.insertAdjacentHTML("afterend", sourcesHtml(data.sources, langOf(full)));
       }
       doneMeta(meta, full, data.tokens, data.tps, false, retryText, data.message_id);
     }
@@ -670,14 +715,13 @@ const DROP_WORDS = { thinking: "Thinking", searching: "Searching", reading: "Rea
 /**
  * While an answer is made the stop button *is* a dewdrop: the drop fills the button and shows what it is doing (the
  * same phase animations as the big drop: clouds while thinking, radar while searching, lines while reading, water
- * while writing), the stop square sits on top, and a small label beside it names the phase.
+ * while writing) and the stop square sits on top. The phase is named only in the button's title and aria-label.
  * Returns {phase(name), done()}; done() lets the drop sink away and the button turn back into send.
  */
 function sendDrop() {
   const btn = $("#send");
   if (!btn) return { phase() {}, done() {} };
   btn.querySelector(".sd-orb")?.remove();
-  btn.parentElement.querySelector(".sd-label")?.remove();
   const tmp = document.createElement("span");
   tmp.innerHTML = orbHtml("", "thinking");
   const o = tmp.firstElementChild;
@@ -685,31 +729,24 @@ function sendDrop() {
   o.setAttribute("aria-hidden", "true");
   btn.prepend(o);
   btn.classList.add("has-drop");
-  const label = document.createElement("span");
-  label.className = "sd-label";
-  label.setAttribute("aria-live", "polite");
-  label.innerHTML = `<b>${DROP_WORDS.thinking}</b>`;
-  btn.before(label);
-  const word = label.firstElementChild;
+  const name = (w) => { btn.title = `Stop · ${w}`; btn.setAttribute("aria-label", `Stop (${w.toLowerCase()})`); };
+  name(DROP_WORDS.thinking);
   const motion = startOrb(o);
   let gone = false;
   return {
-    phase(name) {
+    phase(phase) {
       if (gone) return;
-      o.dataset.phase = name;
-      const w = DROP_WORDS[name] || name;
-      if (word.textContent === w) return;
-      word.textContent = w;                                   // the new word rolls in (restart the animation)
-      word.classList.remove("roll");
-      void word.offsetWidth;
-      word.classList.add("roll");
+      o.dataset.phase = phase;
+      name(DROP_WORDS[phase] || phase);
     },
     done() {
       if (gone) return;
       gone = true;
       btn.classList.add("drop-out");
-      label.classList.add("out");
-      setTimeout(() => { motion.stop(); o.remove(); label.remove(); btn.classList.remove("has-drop", "drop-out"); }, 380);
+      const plain = state.busy ? "Stop" : "Send";
+      btn.title = plain;
+      btn.setAttribute("aria-label", plain);
+      setTimeout(() => { motion.stop(); o.remove(); btn.classList.remove("has-drop", "drop-out"); }, 380);
     },
   };
 }
@@ -769,8 +806,18 @@ function drawContext(ctx) {
     compressBtn.onclick = async () => {
       const id = state.chatId;
       if (!id) return;
-      await api(`/api/chats/${id}/compress`, { method: "POST" });
-      openChat(id);
+      const before = state.ctx?.used;
+      compressBtn.disabled = true;
+      compressBtn.textContent = "Compressing…";
+      try {
+        await api(`/api/chats/${id}/compress`, { method: "POST" });
+        await openChat(id);
+        const after = state.ctx?.used;
+        compressBtn.textContent = before != null && after != null ? `Compressed ✓ ${fmt(before)} → ${fmt(after)}` : "Compressed ✓";
+      } catch {
+        compressBtn.textContent = "Couldn't compress";
+      }
+      setTimeout(() => { compressBtn.textContent = "Compress now"; compressBtn.disabled = false; }, 2500);
     };
   }
 }
@@ -1028,7 +1075,7 @@ function setupSidebar() {
     if (conv) {
       pics.close();
       const id = Number(conv.dataset.id);
-      if (!state.busy) openChat(id);
+      if (!state.busy) { state.userPicked = true; openChat(id); }
     }
   });
 
@@ -1101,9 +1148,14 @@ async function start() {
   $("#input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
+  document.addEventListener("keydown", (e) => {            // Escape stops the answer being written (CH-6)
+    if (e.key === "Escape" && state.busy && !e.defaultPrevented && $("#cmenu").hidden && $("#pmenu").classList.contains("hidden") &&
+      !document.body.dataset.view && !document.querySelector("dialog[open]")) stopAnswer();   // not for a menu, a question, Images or a key for the browser
+  });
   $("#new-chat").addEventListener("click", () => {
     pics.close();
     if (state.busy) return;
+    state.userPicked = true;
     state.chatId = null;
     loadDraft();
     const show = () => {
@@ -1121,6 +1173,7 @@ async function start() {
   $("#pmenu").querySelectorAll(".opt").forEach((opt) => {
     opt.addEventListener("click", () => {
       if (!opt.dataset.profile) return;           // the settings link
+      state.userPicked = true;
       const pick = () => {
         setProfile(opt.dataset.profile);
         if (opt.dataset.profile === "uncensored") pickModel();
@@ -1155,6 +1208,7 @@ async function start() {
   pics = setupImages({ opened: quiet, closed: () => setProfile(state.profile) }) || pics;
   setProfile(state.profile);
   await loadChats();
+  if (state.userPicked || state.chatId) return;            // the user already chose while the list was loading
   if (state.chats.length > 0) await openChat(state.chats[0].id);
   else { loadDraft(); drawWelcome(); }
 }

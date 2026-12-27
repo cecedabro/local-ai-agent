@@ -25,11 +25,11 @@ body:has(.welcome) canvas.rain.on{opacity:.5}
 
 /* terminal type and corners */
 :root[data-profile=uncensored] :is(.brand b,.top .title,.newchat,#profile-name,.convs h4,.conv,.folder>summary,.welcome h2,.welcome .chips button,
-  .msg.user,.composer textarea,.cbar .seg label,.sd-label,.meta2,.phase-label,.model-load,.ctx,.hint,.pmenu b,.cmenu button,.me b,.search,
+  .msg.user,.composer textarea,.cbar .seg label,.meta2,.phase-label,.model-load,.ctx,.hint,.pmenu b,.cmenu button,.me b,.search,
   .thought>summary,.trail>summary,.tag,.jump){font-family:var(--mono);letter-spacing:-.01em}
 :root[data-profile=uncensored] :is(.conv,.folder>summary){font-size:13px}
 :root[data-profile=uncensored] :is(.side,.composer,.pmenu,.cmenu,.dl-menu,.model-load,.ai .bub .code){border-radius:10px}
-:root[data-profile=uncensored] :is(.newchat,.search,.conv,.profile,.welcome .chips button,.cbar .seg,.cbar .seg label,.cbar .seg .thumb,.sd-label,
+:root[data-profile=uncensored] :is(.newchat,.search,.conv,.profile,.welcome .chips button,.cbar .seg,.cbar .seg label,.cbar .seg .thumb,
   .pmenu .opt,.cmenu button,.jump,.tag,.thought>summary,.trail>summary,.u .msg.user){border-radius:6px}
 :root[data-profile=uncensored] :is(.side,.composer){box-shadow:0 0 0 1px rgba(0,0,0,.5),0 12px 34px rgba(0,0,0,.45)}
 :root[data-profile=uncensored] .side{border-color:var(--stroke)}

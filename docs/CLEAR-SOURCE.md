@@ -16,8 +16,8 @@ strict; the app enforces it:
 2. The model reads one source at a time and may only copy passages from it. The app keeps a passage only when it
    appears **word for word** in that source (`verify.find_quote`).
 3. The answer is written from those passages only.
-4. The checker compares every quote in the answer with the sources again and flags anything that doesn't match, and
-   every claim without a `[n]`.
+4. The app compares every quote in the answer with the sources again: a near miss becomes the source's exact words, a
+   quote that is in no source is taken out, and every claim without a `[n]` is flagged.
 5. When nothing useful is found, the app answers "no reliable evidence found" itself, without asking the model.
 
 ## The flow (what you see in the trail)
@@ -35,31 +35,35 @@ question ──► 1 Understand ──► 2 Search ──► 3 Read one by one �
      the search runs with the profile's filters (study types, years, languages). Fewer than 3 hits → the same search
      once more without filters and MeSH ("broader").
    - Sites: a site-restricted search through SearXNG, then the top 2 pages are opened. PubMed Central links are
-     read as full text. Bot-check pages ("Just a moment…") are refused, never bypassed.
+     read as full text. Bot-check pages ("Just a moment…") are refused, never bypassed; for a site of your own list the
+     search engine's summary is then the source ("search summary").
    - All PubMed / MeSH / PMC calls go through `tools.ncbi_get`: at most ~3 per second (10 with an `NCBI_API_KEY`),
      retried on "429 Too Many Requests".
 3. **Read** (reading): every new source gets its own model call (`EXTRACT_PROMPT`): "copy up to 4 passages that help
-   answer the question". Only verbatim passages count; a source without one is "not relevant".
+   answer the question". Only verbatim passages count (`verify.fix_quote` first repairs a cut word or a changed space).
+   The trail says why a source gave nothing: nothing on this question, quotes didn't match, unreadable, or off topic.
+   Your own documents on the sources page and files in the message are read first. "Summarise this file" uses only the file.
 4. **Round 2**: fewer than 3 useful sources → one more model call (`FOLLOWUP_PROMPT`) plans new searches with
    other words (synonyms, Dutch and English, broader terms, other sites); steps 2–3 run again.
-5. **Write** (writing): the useful sources (max 10, guidelines first, then meta-analyses / reviews, trials, the
-   rest) and their passages go to the answer call (`RULES`): a long answer in the question's language under fixed
+5. **Write** (writing): the useful sources (max 10: your documents and guidelines first, then medicine sites, studies by type,
+   patient information, the rest) and their passages go to the answer call (`RULES`): a long answer in the question's language under fixed
    headings (Kort antwoord, Nederlandse richtlijnen, Onderzoek, Dosering en bijzondere groepen, Sterkte van het
    bewijs), built from quotes as `> "exact words" [n]` with an explanation under each. The app decides the answer's
    language from the question (`answer_language`: Dutch or English) and says so in the prompt, because Dutch sources
    otherwise pull an English question into a Dutch answer. Each quote is used once (no repeating the short answer).
-6. **Check**: `verify.check` marks each quote ✓ or ⚠ and lists uncited claims. The short answer at the top, lead-ins
+   When sources disagree, the answer says so in a "⚠ Bronnen verschillen" box.
+6. **Check**: `tidy` repairs or removes quotes that aren't exact, then `verify.check` marks each quote ✓ or ⚠ and lists uncited claims. The short answer at the top, lead-ins
    ending in ":" and sentences about what the sources don't cover are not counted as claims.
 
 ## Sources
 
 Default sources (`profiles.SEED`, restorable with "↺ Restore Dutch defaults" on the sources page): PubMed,
-Richtlijnendatabase, Farmacotherapeutisch Kompas, Kinderformularium, RIVM, Lareb, Geneesmiddelenbulletin,
+NHG-Standaarden, Richtlijnendatabase, Farmacotherapeutisch Kompas, Kinderformularium, RIVM, Lareb, Geneesmiddelenbulletin,
 JGZ-richtlijnen (youth health care), Palliaweb (palliative care), NVOG (pregnancy and gynaecology), NICE, WHO and CDC
 (international, in English), Apotheek.nl and EMA (medicines) and Thuisarts. This follows what EvidenceHunt
-searches (FMS guidelines, NHG, the Kompas, NICE, PubMed) as far as the sites can be read: NHG's standards sit behind
-a bot check (we don't get around that) and NICE and GGZ-standaarden load their text with JavaScript, so those three
-are not included. Thuisarts is the readable route to NHG advice. General web search starts **off** for Clear Source (the restore button
+searches (FMS guidelines, NHG, the Kompas, NICE, PubMed) as far as the sites can be read: NHG's standards may sit behind
+a bot check (we don't get around that; the search summary is used then) and GGZ-standaarden loads its text with JavaScript, so it
+is not included. Thuisarts is the readable route to NHG advice. General web search starts **off** for Clear Source (the restore button
 turns it off too): open web results let advocacy sites in.
 Users can add their own websites and documents; files attached to a message are read first, as sources (§16.2).
 

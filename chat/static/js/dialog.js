@@ -3,6 +3,8 @@
 
 const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
 
+const first = (field) => (field.matches("input") ? field : field.querySelector("input"));
+
 /** One dialog with buttons. `submit` gives the answer, or throws an Error whose text is shown while the dialog stays open. */
 function show(title, more, yes, danger, field, submit) {
   return new Promise((resolve) => {
@@ -27,11 +29,11 @@ function show(title, more, yes, danger, field, submit) {
       if (busy) return;
       busy = ok.disabled = true;
       bad.textContent = "";
-      try { end(submit ? await submit() : true); } catch (err) { bad.textContent = err.message; busy = ok.disabled = false; field?.focus(); }
+      try { end(submit ? await submit() : true); } catch (err) { bad.textContent = err.message; busy = ok.disabled = false; if (field) first(field).focus(); }
     });
     document.body.append(d);
     d.showModal();
-    if (field) { field.focus(); field.select(); } else no.focus();
+    if (field) { first(field).focus(); first(field).select(); } else no.focus();
   });
 }
 
@@ -52,5 +54,27 @@ export function enter(title, { value = "", hint = "", yes = "Save", max = 200, k
     const v = field.value.trim();
     if (!v) throw new Error("Type something first.");
     return save(v);
+  });
+}
+
+/** Ask for a few things at once: [{name, label, value, hint, max, kind, need, options: [[value, label], …]}], options make a list to
+ *  choose from. The first is a text field. Gives what `save({name: text, …})` returns, or null after Cancel. */
+export function fill(title, fields, { yes = "Save", save = (v) => v } = {}) {
+  const box = make("div", "say-fields"), inputs = {};
+  for (const f of fields) {
+    const label = make("label", "", f.label), x = make(f.options ? "select" : "input");
+    for (const [value, text] of f.options || []) { const o = make("option", "", text); o.value = value; x.append(o); }
+    if (!f.options) { x.type = "text"; x.placeholder = f.hint || ""; x.maxLength = f.max || 200; x.autocomplete = "off"; }
+    if (f.kind === "url") { x.inputMode = "url"; x.autocapitalize = "off"; x.spellcheck = false; }
+    x.value = f.value || "";
+    label.append(x);
+    box.append(label);
+    inputs[f.name] = x;
+  }
+  return show(title, "", yes, false, box, async () => {
+    const got = Object.fromEntries(Object.entries(inputs).map(([name, x]) => [name, x.value.trim()]));
+    const empty = fields.find((f) => f.need && !got[f.name]);
+    if (empty) throw new Error(`${empty.label}: type something first.`);
+    return save(got);
   });
 }

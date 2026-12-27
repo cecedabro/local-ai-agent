@@ -526,11 +526,11 @@ searching` (its label) and a `trail` event `{"step": {...}}` → `phase reading`
   a badge.
 
 ### 14.3 Default sources: Dutch guidelines
-- A new Clear Source profile starts with PubMed and these website cards (`profiles.SEED`): richtlijnendatabase.nl
-  (medical specialists' guidelines), farmacotherapeutischkompas.nl, kinderformularium.nl, rivm.nl (incl. the
+- A new Clear Source profile starts with PubMed and these website cards (`profiles.SEED`): richtlijnen.nhg.org (GP
+  guidelines), richtlijnendatabase.nl (medical specialists' guidelines), farmacotherapeutischkompas.nl, kinderformularium.nl, rivm.nl (incl. the
   LCI guidelines), lareb.nl, ge-bu.nl, jgzrichtlijnen.nl (youth health care, NCJ), palliaweb.nl (palliative care, PZNL),
-  thuisarts.nl (NHG's patient information). NHG's own guideline site, NICE and GGZ-standaarden cannot be read by the
-  app (a bot check; text loaded by JavaScript), so they are not included.
+  thuisarts.nl (NHG's patient information). NHG's site may refuse the app (a bot check, which we don't get around);
+  then the search engine's summary is the source (§15.4). GGZ-standaarden loads its text with JavaScript and is not included.
 - Clear Source sends `sources` = `{"sources": [...]}` (as in `done`) right after its `writing` phase, so the page makes
   every `[n]` a clickable pill while the answer is still being written. A pill opens the source's card under the
   answer, or the source itself in a new tab while there is no card yet.
@@ -571,17 +571,34 @@ NHG's "Beveiligingscontrole") makes `fetch_page` fail with "blocked by a bot che
 ### 15.4 Read one by one (reading)
 Each new candidate is read on its own: `read_one(question, src, settings, complete)` sends `extract_messages` (the
 `EXTRACT_PROMPT`, the question, the source) and reads the reply with `parse_quotes` (`{"quotes": [...]}` or a list;
-strings of 4+ words, quote marks stripped, each once, max `MAX_PASSAGES` = 4). A passage counts only when
-`verify.find_quote` finds it in the source. The trail step: `{"kind": "read", "n", "title", "url", "quotes": k,
-"status": "used" | "not relevant" | "error"}`. Used sources keep their `"passages"`.
+strings of 4+ words, quote marks stripped, each once, max `MAX_PASSAGES` = 4); a reply that is no JSON is asked
+once more. A passage that is the source's title (`verify.is_title`) is dropped; the others go through
+`verify.fix_quote`: exact, or cut inside a word and run on to the end of that sentence, or (≥ `ALIGN_MIN` = 0.88 alike:
+a changed space, quote mark, a lost "²") swapped for the exact span of the source. What is kept is always word for
+word in the source. The trail step: `{"kind": "read", "n", "title", "url", "quotes": k, "status": "used" |
+"not relevant" (the model found nothing) | "unchecked" (passages came back, none is in the source) | "unreadable" |
+"error" | "off topic", "fixed"?}`. Used sources keep their `"passages"`.
+A PubMed hit from the broader search (no filters, no MeSH) that shares none of its search's words with its title or
+abstract (`on_topic`) is not read: status "off topic".
+The planner gets the user's notes on their sources (`source_notes`); the user's enabled profile documents are read
+first, like attached files ("Your document"). A question about the attached file itself (`about_the_file`:
+"Summarise this file") is answered from that file only (`file_messages`), without searching. A site that refuses to be
+read gives its search summary as the source text ("· search summary").
 
 ### 15.5 More rounds, writing and checking (writing)
 - `investigate(question, cfg, settings, complete, t, stop, out)` runs the stages and yields their events; fewer than
   `MIN_USED` (3) useful sources after a round → one more round (`MAX_ROUNDS` = 2): `followup_messages` shows the model
   the searches so far and asks for new ones; searches already done are skipped. `out["used"]` = the useful sources,
   ordered (§14.2), max `MAX_USED` (10), numbered from 1; `out["trail"]` = every step.
-- The answer is written from the passages only (`evidence_messages` lists them under each source) and checked against
-  the full source texts. `public_sources` shows the first passage as the source's quote.
+- The answer is written from the passages only (`evidence_messages` lists them under each source, and tells the model
+  what each source is: guideline, medicine information, study, patient information, the user's document) and checked
+  against the full source texts. Order (§14.2): the user's documents and guideline sites, medicine sites, PubMed by
+  type, patient information sites (Thuisarts, Apotheek.nl), other web pages. The model names disagreements in a line
+  "⚠ Sources differ:" / "⚠ Bronnen verschillen:" (shown as a box, `p.differ`).
+- Before the check, `tidy(answer, sources)` strips instruction text after a colon from headings and runs every
+  blockquote quote through `verify.fix_quote` against its cited sources; a quote that is in none of them (or is a
+  title) is taken out. When the text changed, an SSE `replace` event `{"text"}` gives the page the final text, and
+  the report gets `"removed": k` ("k quotes that weren't in the source removed"). `public_sources` shows the first passage as the source's quote.
 - `verify.summary_sentences(answer)`: in an answer with headings, the sentences before the first heading and under a
   summary heading (short answer, kort antwoord, summary, samenvatting, conclusion, strength, sterkte…) summarise the
   quotes and are not listed as uncited.
@@ -606,10 +623,24 @@ strings of 4+ words, quote marks stripped, each once, max `MAX_PASSAGES` = 4). A
   wrote inside a paragraph (`text. > "quote" [1] more`) is put on its own line as a blockquote before rendering.
 - `[n]` pills take the theme colour; source-type badges are soft tints with the text colour.
 - While an answer is made, the stop button is a dewdrop (`#send.has-drop` with `.sd-orb` inside): the drop fills the
-  button with the same phase animation as the big drop and the stop square sits on top. A glass label beside it
-  (`.cbar .sd-label`) names the phase in a word that shimmers and rolls in when the phase changes. Both go away when
-  the answer ends. The working drop in the thread keeps some air above the composer.
+  button with the same phase animation as the big drop and the stop square sits on top. There is no text label; the
+  phase is named in the button's title and aria-label. The drop goes away when the answer ends. The working drop in the thread keeps some air above the composer.
 - The page glides down (`Follow.glide`) as the research trail grows.
+- UX review fixes (chat): a chat, New chat or a profile picked while the page loads is kept (the start does not open
+  the latest chat over it); Retry only on the last answer; "Copied ✓"; Escape stops an answer; "Compressed ✓ a → b";
+  a new chat is in the sidebar as soon as it is made; Markdown table alignment is a class (`al-left|center|right`),
+  not a style attribute (CSP); tok/s = completion tokens over the time since the first token, thinking included;
+  after a search the phase says "Reading the results…"; a non-Clear-Source trail says how many results it found.
+- Clear Source writing: the phase label keeps counting (min and s) until the text comes, with "this usually takes 2–4
+  minutes" after 15 s.
+- The source list under an answer is grouped by what the sources are: your documents, guidelines (and public health),
+  medicines, studies, patient information, web pages (only web pages: one group "Sources"). Its labels, the short
+  answer's label and the checker's note follow the answer's language (`langOf`: Dutch or English).
+- A source's note on the profiles page shows "Saved ✓" after it is stored. The PubMed years include 15 (Balanced).
+- Polish (UX review): adding a website asks its address, name, group and note in one dialog (`static/js/dialog.js` `fill()`); PATCH …/sources/ID takes `title` and, for websites, `group` (stored in its filters, used by `group_of`). An answer that is one
+  ```markdown block renders as Markdown. The general prompt asks for plain-text formulas. The sources page shows a
+  source's note under its name and a quiet trash button; the budget's first part is "Built-in rules (+ your
+  instructions)". The footer links to the explainer and the source code.
 - What you type is kept per chat in the browser (`localStorage "dewdrop-draft:<chat id | new>"`) until you send it.
 - Profiles page: a top bar (← Chat, title, profile switch); a profile card, instructions and context on the left, sources
   on the right (sources right after the profile card on phones).
