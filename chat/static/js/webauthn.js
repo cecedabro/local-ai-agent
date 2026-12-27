@@ -42,10 +42,16 @@
     return fetch(path, { method: "POST", headers: H, body: JSON.stringify(body || {}), credentials: "same-origin" });
   }
 
+  /** Firefox on a Mac shows its own security key window, without Touch ID, when a new passkey must also make a key
+   *  (prf) and the page does not say it wants the Mac's own passkeys. So say so there; elsewhere every kind stays possible. */
+  function forThisMac(o) {
+    if (!/Macintosh.*Firefox\//.test(navigator.userAgent)) return o;
+    return { ...o, authenticatorSelection: { ...o.authenticatorSelection, authenticatorAttachment: "platform" } };
+  }
   /** Add a passkey for the signed-in user. Resolves to true when it was saved. */
   async function addPasskey(name) {
     const opts = await (await post("/api/passkeys/register/options")).json();
-    const cred = await navigator.credentials.create({ publicKey: { ...creationOptions(opts), extensions: { prf: {} } } });
+    const cred = await navigator.credentials.create({ publicKey: { ...forThisMac(creationOptions(opts)), extensions: { prf: {} } } });
     const res = await post("/api/passkeys/register/verify", { credential: toJSON(cred), name });
     return res.ok;
   }
