@@ -182,9 +182,9 @@ SRC = ("Bij een ongecompliceerde cystitis is nitrofurantoïne de eerste keus. Ge
 
 def test_fix_quote_keeps_the_promise():
     assert verify.fix_quote("Geef 2 dd 100 mg MR gedurende 5 dagen.", SRC) == ("Geef 2 dd 100 mg MR gedurende 5 dagen.", "exact")
-    assert verify.fix_quote("antibiotics are not indi", SRC) == ("antibiotics are not indicated.", "extended")
+    assert verify.fix_quote("antibiotics are not indi", SRC) == ("If the risk is low (<3 points), antibiotics are not indicated.", "extended")
     assert verify.fix_quote("Heterogeneity was high (I=78%) across trials", SRC) == \
-        ("Heterogeneity was high (I²=78%) across trials", "aligned")
+        ("Heterogeneity was high (I²=78%) across trials.", "aligned")
     assert verify.fix_quote("Paracetamol is the first choice for fever in children", SRC) == (None, "")
     for q in ("antibiotics are not indicated.", "Heterogeneity was high (I²=78%) across trials"):
         assert verify.find_quote(q, SRC)
@@ -202,7 +202,7 @@ def test_tidy_headings_and_quotes():
     text = ('## Short answer: two or three sentences.\n\nNitrofurantoïne [1].\n\n'
             '> "antibiotics are not indi" [1]\n\nUitleg [1].\n\n> "Made up words that are nowhere at all" [1]\n\nEinde [1].')
     out, removed = research.tidy(text, sources)
-    assert out.startswith("## Short answer\n") and '> "antibiotics are not indicated." [1]' in out
+    assert out.startswith("## Short answer\n") and '> "If the risk is low (<3 points), antibiotics are not indicated." [1]' in out
     assert "Made up" not in out and removed == 1 and "\n\n\n" not in out
 
 
@@ -216,7 +216,7 @@ def test_read_one_statuses():
             return next(it)
         return asyncio.run(research.read_one("Q", src, SimpleNamespace(), complete))
     q, st = run_with('{"quotes": ["Heterogeneity was high (I=78%) across trials"]}')
-    assert q == ["Heterogeneity was high (I²=78%) across trials"] and st["status"] == "used" and st["fixed"] == 1
+    assert q == ["Heterogeneity was high (I²=78%) across trials."] and st["status"] == "used" and st["fixed"] == 1
     assert run_with('{"quotes": []}')[1]["status"] == "not relevant"
     assert run_with('{"quotes": ["Totally different words that are not there"]}')[1]["status"] == "unchecked"
     assert run_with("Sorry, I cannot.", "still not json")[1]["status"] == "unreadable"
@@ -252,3 +252,94 @@ def test_a_website_the_user_named_and_grouped():
     assert profiles.group_of(src) == "guidelines" and profiles.label_of(src) == "NHG"
     assert profiles.group_of({**src, "filters": {"group": "bogus"}}) == "websites"
     assert profiles.label_of({"kind": "website", "domain": "lareb.nl", "title": "lareb.nl"}) == "Lareb"
+
+
+# ---------------------------------------------------------------- the real-model test of 2026-12-27
+def test_a_quote_is_a_whole_sentence():
+    text = ("Melatonin helped a little. However, melatonin had no significant effect on sleep latency, wake during the sleep\nand "
+            "early waking (p<0.05). More work is needed.\nDosering\nVolwassenen 400 mg\nKinderen 200 mg\n\nEinde")
+    whole = "However, melatonin had no significant effect on sleep latency, wake during the sleep and early waking (p<0.05)."
+    for q in ("However, melatonin had no significant effect on sleep latency, wake during the sleep",
+              "melatonin had no significant effect on sleep latency", "wake during the sleep and early waking (p<0.05)."):
+        assert verify.fix_quote(q, text) == (whole, "extended")
+        assert verify.find_quote(whole, text)
+    assert verify.fix_quote("Melatonin helped a little.", text)[1] == "exact"
+    assert verify.fix_quote("Volwassenen 400 mg", text) == ("Volwassenen 400 mg", "exact"), "a line of a list ends at its line"
+    endless = "word " * 100 + "in the middle of it " + "word " * 100
+    assert verify.fix_quote("in the middle of it", endless) == ("in the middle of it", "exact"), "no end in reach: as it is"
+
+
+def test_the_warning_that_sources_differ():
+    out, _ = research.tidy("## Short answer\nMixed. ⚠ Bronnen verschillen: A says x [1], B says y [2].\n\nMore.", [], "English")
+    assert out == "## Short answer\nMixed.\n\n⚠ Sources differ: A says x [1], B says y [2].\n\nMore."
+    out, _ = research.tidy("**⚠ Sources differ:** A [1].", [], "Dutch (Nederlands)")
+    assert out == "⚠ Bronnen verschillen: A [1]."
+    good = "Kort.\n\n⚠ Bronnen verschillen: A [1]."
+    assert research.tidy(good, [], "Dutch (Nederlands)")[0] == good
+
+
+def test_a_journal_is_no_guideline():
+    assert research.is_publication("2024 - NVOG", "https://www.nvog.nl/wp-content/uploads/2025/03/NTOG_2024_6_web.pdf")
+    assert research.is_publication("Minutes of the PRAC meeting on 05-08 February 2024", "https://www.ema.europa.eu/x.pdf")
+    assert not research.is_publication("Pijnbehandeling tijdens de bevalling", "https://www.nvog.nl/wp-content/uploads/pijn.pdf")
+    assert not research.is_publication("Rest 30 minutes after a vaccination", "https://www.rivm.nl/rust")
+    src = {"n": 1, "kind": "page", "site": "nvog.nl", "type": research.PUBLICATION}
+    assert "NOT a guideline" in research.source_kind(src)
+    assert research.rank({**src, "type": None}) < research.rank({"kind": "pubmed", "type": "RCT"}) < research.rank(src)
+
+
+def test_a_long_pdf_gives_the_part_that_fits():
+    from coder import files
+    text = "Voorwoord van dit verslag.\n\n" + "\n\n".join(
+        f"Onderwerp {i}. " + "Dit gaat over iets heel anders en staat er alleen om het lang te maken. " * 12 for i in range(60))
+    text += "\n\nIbuprofen is gecontra-indiceerd in het derde trimester van de zwangerschap."
+    got = asyncio.run(research.pdf_reader("ibuprofen zwangerschap trimester")(files.render_pdf("Verslag", text)))
+    assert len(got) <= research.SOURCE_CHARS and "gecontra-indiceerd" in " ".join(got.split())
+
+
+def test_words_split_at_the_end_of_a_line():
+    assert research.join_wrapped("tijdens de zwanger-\nschap") == "tijdens de zwangerschap"
+    assert research.join_wrapped("a long-term effect, long-\nterm use") == "a long-term effect, long-term use"
+
+
+def test_a_search_summary_only_for_a_site_that_refuses():
+    from coder import tools
+
+    class T:
+        error = ""
+        pmc_id = staticmethod(lambda url: None)
+
+        async def web_search(self, client, searxng_url, q, site=None):
+            return [{"title": "R", "url": "https://nvog.nl/a", "snippet": "Een samenvatting van de zoekmachine. " * 4}]
+
+        async def fetch_page(self, client, url, resolve=None, allowed=None, read_pdf=None):
+            assert read_pdf is not None, "Clear Source reads PDFs"
+            raise tools.ToolError(self.error)
+    for error, n in (("the page answered 401", 1), ("blocked by a bot check", 1), ("this PDF could not be read", 0)):
+        t = T()
+        t.error = error
+        got, _ = asyncio.run(research.gather([{"source": "site:nvog.nl", "query": "q"}], {"sources": []}, None, "", t))
+        assert len(got) == n, error
+
+
+def test_a_heading_has_its_name_once():
+    text = "## Short answer (in Dutch: Kort antwoord)\nA [1].\n\n## Studies (Onderzoek)\n## Studies (n = 3)"
+    assert research.tidy(text, [], "English")[0] == "## Short answer\nA [1].\n\n## Studies\n## Studies (n = 3)"
+    assert research.tidy(text, [], "Dutch (Nederlands)")[0].startswith("## Kort antwoord\nA [1].\n\n## Onderzoek\n")
+
+
+def test_the_whole_abstract_is_the_source():
+    class T:
+        async def pubmed_search(self, client, q, filters=None, n=5, mesh=None, info=None):
+            return [{"title": f"S{i}", "url": f"u{i}", "journal": "J", "year": "2020", "type": "RCT", "abstract": "Start",
+                     "full": "Start and the conclusion."} for i in range(3)]
+    cfg = {"sources": [{"kind": "pubmed", "enabled": True, "filters": {}}]}
+    got, _ = asyncio.run(research.gather([{"source": "pubmed", "query": "q"}], cfg, None, "", T()))
+    assert [s["text"] for s in got] == ["Start and the conclusion."] * 3
+
+
+def test_a_number_behind_the_full_stop_counts():
+    src = [{"n": 1, "title": "T", "text": SRC}, {"n": 2, "title": "U", "text": SRC}]
+    out, _ = research.tidy("## Studies\nMelatonin helps adults a little. [1] It is not advised for them. [1][2]\n\n```\na. [1]\n```", src)
+    assert out == "## Studies\nMelatonin helps adults a little [1]. It is not advised for them [1][2].\n\n```\na. [1]\n```"
+    assert not verify.check(out, src)["uncited"]

@@ -9,6 +9,11 @@ Newest first. This file starts on 2026-12-25; for earlier changes see `git log -
   - Sources that disagree are named in a "⚠ Bronnen verschillen" box. NHG-Standaarden is a new default source; everyone gets it once.
   - Sources under an answer are grouped by what they are, in the language of the answer. While it writes, the time keeps counting.
   - Adding a website also asks its name, group and note.
+- **Clear Source reads PDFs**, up to 200 pages, and picks the parts that fit your question. It used to see only the search engine's short summary of them.
+  - It reads the whole abstract of a study. Until now it saw only the first 1200 characters, so often not the conclusion.
+  - Quotes are whole sentences: one that stops halfway is completed from the source.
+  - A journal, news item or meeting minutes on a guideline maker's website is called a publication, no longer a guideline.
+  - The "sources differ" warning always gets its own box, in the language of the answer.
 - **A chat you open while the page loads stays open.** The page could jump to your latest chat, and a message could land there.
 - Escape stops an answer. Retry only on the last answer. "Copied ✓", "Compressed ✓". The word next to the stop button is gone; the drop shows the phase.
 - **Fixed: passkeys in Firefox on a Mac.** Adding a passkey and unlocking your chats opened Firefox's own security key window. They now ask for Touch ID in the Mac's

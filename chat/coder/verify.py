@@ -53,13 +53,48 @@ def _soft(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").replace("\\n", " ").translate(_QUOTES)).strip()
 
 
+def _line_starts(text: str) -> str:
+    """As _soft, character for character, but a space where a new line, list item or paragraph starts is a "\n". A line that
+    goes on in lower case is only wrapped (PDFs), so that stays a space."""
+    t = (text or "").replace("\\n", " ").translate(_QUOTES)
+
+    def gap(m: re.Match) -> str:
+        after = t[m.end():m.end() + 1]
+        return "\n" if m.group().count("\n") > 1 or ("\n" in m.group() and not after.islower()) else " "
+    return re.sub(r"\s+", gap, t.strip())
+
+
+REACH = 300               # how far a quote may grow on each side to become a whole sentence
+_END = re.compile(r"""[.!?]["')\]]*(?=\s+[^a-z\s]|\s*$)|(?=\n)|$""")
+_WHOLE = re.compile(r"""["')\]]*(?:[.!?;:]["')\]]*(?=\s|$)|\s*$|\n)""")
+
+
+def whole_sentence(lines: str, start: int, end: int) -> tuple[int, int]:
+    """The span grown to whole sentences: half a sentence can say something else ("antibiotics are not indicated", without
+    its "If the risk is low"). A side whose sentence goes on for more than REACH characters stays as it is."""
+    whole = _WHOLE.match(lines, end)
+    if whole:
+        end = len(lines[:whole.end()].rstrip())         # with its full stop
+    else:
+        m = _END.search(lines, end)
+        if m and m.end() - end <= REACH:
+            end = m.end()
+    before = lines[:start]
+    if before.strip() and before[-1:] != "\n" and not re.search(r"""[.!?]["')\]]*\s*$""", before):
+        ends = [m.end() for m in re.finditer(r"""[.!?]["')\]]*\s+(?=[^a-z\s])|\n""", before)]
+        at = ends[-1] if ends else 0
+        if start - at <= REACH:
+            start = at
+    return start, end
+
+
 ALIGN_MIN = 0.88          # how close a quote must be to a span of the source to be swapped for that span
 
 
 def fix_quote(quote: str, text: str) -> tuple[str | None, str]:
     """A quote the model copied, made exactly true to the source (SPEC §15.4): (quote, how).
-      "exact"    it is in the source as it is (find_quote), and does not stop or start inside a word;
-      "extended" it is, but cut inside a word ("antibiotics are not indi"): it runs on to the end of that sentence;
+      "exact"    it is in the source as it is (find_quote), and is made of whole sentences;
+      "extended" it is, but cut inside a word or a sentence ("antibiotics are not indi"): it grows to the whole sentence;
       "aligned"  it is not, but a span of the source is at least ALIGN_MIN alike (a changed space, quote mark, a lost
                  "²", a dropped bracket): that span, word for word, replaces it;
       (None, "") nothing in the source is close enough.
@@ -74,15 +109,13 @@ def fix_quote(quote: str, text: str) -> tuple[str | None, str]:
     i = low.find(q)
     if i >= 0:
         start, end = i, i + len(q)
-        cut_end = end < len(low) and low[end].isalnum() and q[-1].isalnum()
-        cut_start = start > 0 and low[start - 1].isalnum() and q[0].isalnum()
-        if not cut_end and not cut_start:
-            return quote, "exact"
-        while start > 0 and low[start - 1].isalnum():
+        while q[0].isalnum() and start > 0 and low[start - 1].isalnum():
             start -= 1
-        m = re.compile(r"[.!?](?=\s|$)").search(low, end)
-        end = m.end() if m else len(low)
-        return src[start:end].strip(), "extended"
+        while q[-1].isalnum() and end < len(low) and low[end].isalnum():
+            end += 1
+        start, end = whole_sentence(_line_starts(text), start, end)
+        same = start == i and not re.search(r"\w", src[i + len(q):end])       # only a full stop more
+        return (quote, "exact") if same else (src[start:end].strip(), "extended")
     if len(q.split()) < 4:
         return None, ""
     bounds = [0] + [m.end() for m in re.finditer(r"[.!?;:](?=\s)\s*", low)] + [len(low)]
@@ -110,7 +143,8 @@ def fix_quote(quote: str, text: str) -> tuple[str | None, str]:
             if r > best_r:
                 best, best_r = (s0 + b0, s0 + b1), r
     if best and best_r >= ALIGN_MIN:
-        return src[best[0]:best[1]].strip(" ,;:"), "aligned"
+        start, end = whole_sentence(_line_starts(text), *best)
+        return src[start:end].strip(" ,;:"), "aligned"
     return None, ""
 
 

@@ -14,7 +14,7 @@ from urllib.parse import quote_plus, urlsplit
 
 import httpx
 
-from . import answer, context, gateway, inside, profiles, tools, verify
+from . import answer, context, gateway, inside, pdfread, profiles, tools, verify
 
 MAX_SEARCHES = 7
 MAX_SOURCES = 20          # candidates gathered over all rounds
@@ -26,6 +26,7 @@ MIN_FOUND = 3             # a PubMed search with fewer hits is tried again witho
 MIN_USED = 3              # fewer useful sources than this after a round: one more round with new searches
 MAX_ROUNDS = 2
 MAX_PASSAGES = 4
+PDF_PAGES, PDF_CHARS = 200, 400_000      # of a PDF; focus() then picks the part that fits the search
 PUBMED_WEB = "https://pubmed.ncbi.nlm.nih.gov/?term="
 PLAN_PROMPT = (
     "You plan literature searches for a medical question. Answer with JSON only: an object "
@@ -54,7 +55,9 @@ FOLLOWUP_PROMPT = (
 EXTRACT_PROMPT = (
     "You read one source for a medical question. Copy, word for word, up to 4 passages of the source that help "
     "answer the question: whole sentences, exactly as written, in the source's own language; change nothing, not even "
-    "a space, a bracket or a symbol, and never copy the title, the journal or the year. Answer "
+    "a space, a bracket or a symbol, and never copy the title, the journal or the year. A passage "
+    "must be about the subject of the question itself: a sentence about another medicine, group or condition does not help, however alike it is. Choose sentences that name "
+    "what they are about; when one does not, copy the sentence before it with it. Answer "
     'with JSON only: {"quotes": ["...", "..."]}, or {"quotes": []} when nothing in the source helps.')
 NO_EVIDENCE = {
     "nl": "Ik heb in de bronnen die ik doorzocht geen betrouwbaar bewijs gevonden voor deze vraag. Ik geef daarom "
@@ -354,7 +357,7 @@ async def gather(plan: list[dict], cfg: dict, client: Any, searxng_url: str, t: 
         for a in res:
             parts = [p for p in (a.get("type"), a.get("journal"), a.get("year")) if p]
             meta = " · ".join(parts)
-            add(a["title"], a["url"], "pubmed", meta, a.get("abstract", ""), type_=a.get("type"))
+            add(a["title"], a["url"], "pubmed", meta, a.get("full") or a.get("abstract", ""), type_=a.get("type"))
             if broad and sources and sources[-1]["url"] == a["url"]:
                 sources[-1]["broad"] = True     # from the search without filters and MeSH: checked by on_topic
 
@@ -421,20 +424,70 @@ async def gather(plan: list[dict], cfg: dict, client: Any, searxng_url: str, t: 
                 else:
                     allowed = (lambda h, d=domain: tools.within(h, d)) if domain else None
                     try:
-                        page = await t.fetch_page(client, r["url"], allowed=allowed)
+                        page = await t.fetch_page(client, r["url"], allowed=allowed, read_pdf=pdf_reader(q))
                     except tools.ToolError as e:
                         await step({"kind": "open", "title": r.get("title") or r["url"], "url": r["url"], "error": str(e)})
                         snip = (r.get("snippet") or "").strip()
-                        if domain and len(snip) >= 80:      # a site that refuses readers: the search's own summary of it
+                        if domain and len(snip) >= 80 and REFUSED.search(str(e)):    # a site that refuses readers: the search's summary
                             add(r.get("title") or r["url"], r["url"], "page",
                                 (urlsplit(r["url"]).hostname or "") + " · search summary", snip, site=domain)
                         continue
 
-                await step({"kind": "open", "title": page["title"], "url": page["url"]})
-                add(page["title"], page["url"], "page", urlsplit(page["url"]).hostname or "",
-                    focus(page.get("full") or page["text"], q), site=domain)
+                title = page["title"]
+                if title.lower().endswith(".pdf"):           # a PDF has only its file name
+                    title = r.get("title") or title
+                await step({"kind": "open", "title": title, "url": page["url"]})
+                add(title, page["url"], "page", urlsplit(page["url"]).hostname or "",
+                    focus(page.get("full") or page["text"], q), site=domain,
+                    type_=PUBLICATION if domain and is_publication(title, page["url"]) else None)
 
     return sources, trail
+
+
+REFUSED = re.compile(r"answered 40[13]|bot check")
+PUBLICATION = "Publication"      # the type of a page on a source's website that is no guideline or medicine text
+_PUBLICATION = re.compile(r"\bntog\b|ntog_|themanummer|tijdschrift|magazine|nieuwsbrief|newsletter|notulen|jaarverslag|annual[ _-]report|"
+                          r"persbericht|press[ _-]release|/news/|/nieuws/|minutes[ _-](of|prac|chmp|meeting)\b", re.I)
+
+
+def is_publication(title: str, url: str) -> bool:
+    """A journal, news item or minutes on the website of a guideline maker: worth reading, but not their guideline."""
+    return bool(_PUBLICATION.search(title) or _PUBLICATION.search(urlsplit(url).path))
+
+
+def join_wrapped(text: str) -> str:
+    """A PDF's text with the words that were split at the end of a line in one piece. A word that is also written with its
+    hyphen elsewhere in the text ("long-term") keeps it."""
+    low = text.lower()
+
+    def word(m: re.Match) -> str:
+        a, b = m.group(1), m.group(2)
+        return f"{a}-{b}" if f"{a}-{b}".lower() in low else a + b
+    return re.sub(r"([^\W\d_]+)-[ \t]*\n[ \t]*([a-zà-ÿ]+)", word, text)
+
+
+def pdf_reader(query: str) -> Callable:
+    """Reads a PDF for a search: many pages, of which focus() keeps the part that fits."""
+    async def read(data: bytes) -> str:
+        return focus(join_wrapped(await pdfread.text_of(data, PDF_PAGES, PDF_CHARS)), query)
+    return read
+
+
+PIECE = 900
+
+
+def pieces(paragraph: str) -> list[str]:
+    """A long paragraph (a whole page, in a PDF) in pieces of about PIECE characters, cut where a line ends."""
+    if len(paragraph) <= 2 * PIECE:
+        return [paragraph]
+    out, now = [], ""
+    for line in paragraph.split("\n"):
+        if now and len(now) + len(line) > PIECE:
+            out.append(now)
+            now = line
+        else:
+            now = f"{now}\n{line}" if now else line
+    return out + [now]
 
 
 def focus(text: str, query: str, limit: int = SOURCE_CHARS) -> str:
@@ -448,7 +501,12 @@ def focus(text: str, query: str, limit: int = SOURCE_CHARS) -> str:
     if len(text) <= limit:
         return text
     words = {w for w in re.findall(r"\w+", query.lower()) if len(w) > 3}
-    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    paras, goes_on = [], set()                       # goes_on: the pieces that continue the one before
+    for p in re.split(r"\n\s*\n", text):
+        for k, piece in enumerate(pieces(p.strip()) if p.strip() else []):
+            if k:
+                goes_on.add(len(paras))
+            paras.append(piece)
     if not words or len(paras) < 2:
         return text[:limit]
     low = [p.lower() for p in paras]
@@ -459,18 +517,19 @@ def focus(text: str, query: str, limit: int = SOURCE_CHARS) -> str:
     for i in sorted(range(len(paras)), key=lambda k: (-scores[k], k)):
         if scores[i] <= 0 or size >= limit * 0.9:
             break
-        for j in range(i, min(i + 4, len(paras))):
+        # in the middle of a long paragraph: also the piece before, which often names the subject
+        for j in range(i - (i in goes_on), min(i + 4, len(paras))):
             if j not in keep and size + len(paras[j]) + 2 <= limit:
                 keep.add(j)
                 size += len(paras[j]) + 2
-    out: list[str] = []
+    out = ""
     prev = -1
     for j in sorted(keep):
-        if prev != -1 and j != prev + 1:
-            out.append("…")
-        out.append(paras[j])
+        if prev != -1:
+            out += "\n\n…\n\n" if j != prev + 1 else "\n" if j in goes_on else "\n\n"
+        out += paras[j]
         prev = j
-    return "\n\n".join(out)[:limit]
+    return out[:limit]
 
 
 def extract_messages(question: str, src: dict) -> list[dict]:
@@ -632,6 +691,8 @@ def rank(src: dict) -> float:
     if src.get("kind") == "page":
         if not src.get("site"):
             return 5
+        if src.get("type") == PUBLICATION:
+            return 4.2
         g = profiles.group_of({"kind": "website", "domain": src["site"]})
         return {"medicines": 0.5, "patients": 4.5}.get(g, 0)
     return RANKS.get(src.get("type") or "", 4)
@@ -678,6 +739,8 @@ def source_kind(s: dict) -> str:
     if s.get("kind") == "page":
         if not s.get("site"):
             return "web page"
+        if s.get("type") == PUBLICATION:
+            return f"an article, news item or minutes on {s['site']}, NOT a guideline"
         g = profiles.group_of({"kind": "website", "domain": s["site"]})
         return {"guidelines": "guideline", "medicines": "medicine information",
                 "patients": "patient information"}.get(g, "website")
@@ -688,14 +751,47 @@ _BQ_QUOTE = re.compile(r'^\s*["“„](.+?)["”]\s*(\[\d+(?:\s*[,;]\s*\d+)*\])\
 _HEAD_COLON = re.compile(r"^(#{1,6})\s*([^:\n]{2,60}?)\s*:.*$", re.M)
 
 
-def tidy(answer_text: str, sources: list[dict]) -> tuple[str, int]:
+_DIFFER = re.compile(r"\s*\**⚠️?[ \t]*\**(?:Sources differ|Bronnen verschillen)\**[ \t]*:?[ \t]*\**[ \t]*", re.I)
+
+
+def differ_line(text: str, lang: str) -> str:
+    """The model's "sources differ" warning as a paragraph of its own (the page makes that a box), in the answer's language."""
+    name = "Bronnen verschillen" if lang.startswith("Dutch") else "Sources differ"
+    parts = re.split(r"(```[\s\S]*?(?:```|$))", text)                    # code stays as it is
+    return "".join(p if i % 2 else _DIFFER.sub(lambda m: ("\n\n" if p[:m.start()].strip() else "") + f"⚠ {name}: ", p)
+                   for i, p in enumerate(parts))
+
+
+HEADINGS = (("Short answer", "Kort antwoord"), ("Dutch guidelines", "Nederlandse richtlijnen"), ("Studies", "Onderzoek"),
+            ("Dosing and special groups", "Dosering en bijzondere groepen"), ("Strength of the evidence", "Sterkte van het bewijs"))
+
+
+def plain_headings(text: str, lang: str) -> str:
+    """A section's name only once: "## Short answer (in Dutch: Kort antwoord)" -> the name in the answer's language."""
+    for pair in HEADINGS:
+        a, b = map(re.escape, pair)
+        name = pair[lang.startswith("Dutch")]
+        text = re.sub(rf"^(#{{1,6}})[ \t]*(?:{a}|{b})[ \t]*\((?:in (?:Dutch|English):?[ \t]*)?(?:{a}|{b})\)?[ \t]*(?=:|$)",
+                      lambda m: f"{m.group(1)} {name}", text, flags=re.M | re.I)
+    return text
+
+
+_LATE_CITE = re.compile(r"([.!?])[ \t]*(\[\d+(?:\s*[,;]\s*\d+)*\](?:[ \t]*\[\d+(?:\s*[,;]\s*\d+)*\])*)(?=[ \t]|$)")
+
+
+def tidy(answer_text: str, sources: list[dict], lang: str = "") -> tuple[str, int]:
     """The written answer made true to its sources before it is stored (SPEC §15.5): (text, removed).
     - A heading the model wrote with its instruction after a colon ("## Short answer: two or three sentences.") keeps
       only its name.
     - Each blockquote that is one quote and its [n]: the quote is made word for word with verify.fix_quote against the
       cited sources (cut words run on to the end of the sentence, near-identical quotes become the exact span). A
       quote that is in none of them, or is a source's title, is taken out; `removed` counts them.
+    - With `lang`: the "sources differ" warning on its own line, in that language (differ_line), and
+      headings without their translation in brackets (plain_headings).
+    - A [n] behind the full stop moves in front of it, so that the check sees which sentence it belongs to.
     Code blocks are left alone."""
+    if lang:
+        answer_text = plain_headings(differ_line(answer_text, lang), lang)
     text = _HEAD_COLON.sub(lambda m: f"{m.group(1)} {m.group(2).strip()}", answer_text)
     by_n = {int(s["n"]): s for s in sources}
     lines = text.split("\n")
@@ -707,7 +803,8 @@ def tidy(answer_text: str, sources: list[dict]) -> tuple[str, int]:
         if line.startswith("```"):
             in_code = not in_code
         if in_code or not line.lstrip().startswith(">"):
-            out.append(line)
+            # "... asleep. [2]" -> "... asleep [2].", or the check would call the sentence uncited
+            out.append(line if in_code else _LATE_CITE.sub(r" \2\1", line))
             i += 1
             continue
         block = []
@@ -1069,7 +1166,7 @@ async def run_evidence(db: Any, settings: Any, chat: dict, think: bool, *,
             except Exception:
                 pass
 
-    clean, removed = tidy(text, sources)
+    clean, removed = tidy(text, sources, answer_language(question))
     if clean != text:
         text = clean
         yield _sse("replace", {"text": text})

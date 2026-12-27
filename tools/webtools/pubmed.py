@@ -161,7 +161,7 @@ def pubmed_term(query: str, filters: dict | None, mesh: list[str] | None = None)
 
 async def pubmed_search(client: httpx.AsyncClient, query: str, filters: dict | None = None, n: int = 5,
                         mesh: list[str] | None = None, info: dict | None = None) -> list[dict]:
-    """Articles from PubMed, the most relevant first: [{"pmid", "title", "journal", "year", "types", "type", "abstract", "url"}].
+    """Articles from PubMed, the most relevant first: [{"pmid", "title", "journal", "year", "types", "type", "abstract" (its start), "full", "url"}].
 
     info: a dict that gets how PubMed read the search ("term", "translation") and how many articles there are ("count").
     Raises ToolError when PubMed fails. Nothing found is an empty list.
@@ -210,7 +210,9 @@ def _article(element: ET.Element) -> dict:
     title = element.find(".//ArticleTitle")
     abstract = element.find(".//Abstract")
     # a structured abstract has several parts: background, methods, results
-    parts = [part.text for part in abstract.iter("AbstractText") if part.text] if abstract is not None else []
+    # itertext: the text goes on after a word in italics or superscript
+    parts = ["".join(part.itertext()) for part in abstract.iter("AbstractText")] if abstract is not None else []
+    whole = _tidy(" ".join(parts))
     types = [kind.text for kind in element.iterfind(".//PublicationTypeList/PublicationType") if kind.text]
     return {
         "pmid": pmid,
@@ -220,7 +222,8 @@ def _article(element: ET.Element) -> dict:
         "year": element.findtext(".//PubDate/Year") or (element.findtext(".//PubDate/MedlineDate") or "")[:4],
         "types": types[:4],
         "type": study_type(types),
-        "abstract": _tidy(" ".join(parts))[:ABSTRACT_CHARS],
+        "abstract": whole[:ABSTRACT_CHARS],
+        "full": whole,                       # the conclusion is at the end: for a caller that reads one article at a time
         "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
     }
 
@@ -248,7 +251,7 @@ async def pubmed_page(client: httpx.AsyncClient, pmid: str) -> dict:
     except (httpx.HTTPError, KeyError, ET.ParseError) as e:
         raise ToolError(f"PubMed failed ({type(e).__name__})") from e
     text = "\n".join(filter(None, (a["title"], " · ".join(filter(None, (a["journal"], a["year"], ", ".join(a["types"])))),
-                                   a["abstract"] or "PubMed has no abstract for this article.")))
+                                   a["full"] or "PubMed has no abstract for this article.")))
     return {"title": a["title"] or f"PubMed {pmid}", "url": a["url"], "text": text, "full": text}
 
 

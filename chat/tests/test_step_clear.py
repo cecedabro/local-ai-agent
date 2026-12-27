@@ -163,7 +163,7 @@ class FakeTools:
         host = site or "example.org"
         return [{"title": "R", "url": f"https://www.{host}/{q}", "snippet": ""}]
 
-    async def fetch_page(self, client, url, resolve=None, allowed=None):
+    async def fetch_page(self, client, url, resolve=None, allowed=None, read_pdf=None):
         return {"title": "Page " + url.rsplit("/", 1)[-1], "url": url, "text": "Text of " + url}
 
     def pmc_id(self, url):

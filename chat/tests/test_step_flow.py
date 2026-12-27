@@ -101,7 +101,7 @@ class FakeTools:
         self.calls.append(("pmc", pmcid))
         return {"title": "PMC study", "url": f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/", "text": "Full text of the study."}
 
-    async def fetch_page(self, client, url, resolve=None, allowed=None):
+    async def fetch_page(self, client, url, resolve=None, allowed=None, read_pdf=None):
         raise tools.ToolError("blocked by a bot check")
 
 

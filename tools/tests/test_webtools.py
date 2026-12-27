@@ -135,3 +135,14 @@ def test_pdf_only_with_a_reader(monkeypatch):
 def test_pubmed_links():
     assert pubmed_id("https://pubmed.ncbi.nlm.nih.gov/32887691/") == pubmed_id("http://www.ncbi.nlm.nih.gov/pubmed/32887691?x=1") == "32887691"
     assert pubmed_id("https://pubmed.ncbi.nlm.nih.gov/?term=x") is None and pubmed_id("https://evil.example/pubmed/1") is None
+
+
+def test_a_pubmed_abstract_is_whole():
+    import xml.etree.ElementTree as ET
+
+    from webtools.pubmed import ABSTRACT_CHARS, _article
+    xml = ("<PubmedArticle><PMID>1</PMID><ArticleTitle>T</ArticleTitle><Abstract><AbstractText>Heterogeneity (I<sup>2</sup>) was low. "
+           + "Word. " * 400 + "</AbstractText><AbstractText><i>H. pylori</i> was the conclusion.</AbstractText></Abstract></PubmedArticle>")
+    a = _article(ET.fromstring(xml))
+    assert a["full"].startswith("Heterogeneity (I2) was low.") and a["full"].endswith("H. pylori was the conclusion.")
+    assert len(a["abstract"]) == ABSTRACT_CHARS

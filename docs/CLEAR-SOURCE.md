@@ -37,10 +37,13 @@ question ──► 1 Understand ──► 2 Search ──► 3 Read one by one �
    - Sites: a site-restricted search through SearXNG, then the top 2 pages are opened. PubMed Central links are
      read as full text. Bot-check pages ("Just a moment…") are refused, never bypassed; for a site of your own list the
      search engine's summary is then the source ("search summary").
+   - Studies on PubMed are read by their whole abstract (the General chat's search gives only the first 1200 characters).
+   - PDFs are read too (up to 200 pages, 8 MB); of a long one only the parts that fit the search go to the model.
+   - A journal, news item or meeting minutes on a guideline maker's website is a "Publication", not a guideline.
    - All PubMed / MeSH / PMC calls go through `tools.ncbi_get`: at most ~3 per second (10 with an `NCBI_API_KEY`),
      retried on "429 Too Many Requests".
 3. **Read** (reading): every new source gets its own model call (`EXTRACT_PROMPT`): "copy up to 4 passages that help
-   answer the question". Only verbatim passages count (`verify.fix_quote` first repairs a cut word or a changed space).
+   answer the question". Only verbatim passages count (`verify.fix_quote` first completes a cut sentence and repairs a changed space).
    The trail says why a source gave nothing: nothing on this question, quotes didn't match, unreadable, or off topic.
    Your own documents on the sources page and files in the message are read first. "Summarise this file" uses only the file.
 4. **Round 2**: fewer than 3 useful sources → one more model call (`FOLLOWUP_PROMPT`) plans new searches with
@@ -51,7 +54,7 @@ question ──► 1 Understand ──► 2 Search ──► 3 Read one by one �
    bewijs), built from quotes as `> "exact words" [n]` with an explanation under each. The app decides the answer's
    language from the question (`answer_language`: Dutch or English) and says so in the prompt, because Dutch sources
    otherwise pull an English question into a Dutch answer. Each quote is used once (no repeating the short answer).
-   When sources disagree, the answer says so in a "⚠ Bronnen verschillen" box.
+   When sources disagree, the answer says so in a "⚠ Bronnen verschillen" box ("⚠ Sources differ" in English).
 6. **Check**: `tidy` repairs or removes quotes that aren't exact, then `verify.check` marks each quote ✓ or ⚠ and lists uncited claims. The short answer at the top, lead-ins
    ending in ":" and sentences about what the sources don't cover are not counted as claims.
 

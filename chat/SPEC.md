@@ -400,7 +400,7 @@ www.rivm.nl…"); these may repeat, and `writing` may come again after them.
 - `open_page` fetches only public http(s) pages on ports 80/443 (every address the host resolves
   to must be public: no private, loopback, link-local, CGNAT/Tailscale or reserved ranges, checked
   again on each of at most 3 redirects): HTML, plain text, CSV, JSON, news feeds (at most 2 MB) and PDF (at most 8 MB), and 6000 characters
-  of readable text handed on. PDF text is read in a separate process with limits (`pdfread.py`: 20 s, 60 pages). Articles on PubMed and PubMed
+  of readable text handed on. PDF text is read in a separate process with limits (`pdfread.py`: 20 s, 60 pages; Clear Source 200). Articles on PubMed and PubMed
   Central come from NCBI's own service. With `web` off it may only open the profile's website domains.
 - **No made-up addresses** (`openable.py`): the model may open only links that the person typed in this chat, addresses from search results
   or earlier sources, and pages on the profile's own sites. Anything else is refused without a request, so a page with hidden orders can't make the
@@ -573,7 +573,8 @@ Each new candidate is read on its own: `read_one(question, src, settings, comple
 `EXTRACT_PROMPT`, the question, the source) and reads the reply with `parse_quotes` (`{"quotes": [...]}` or a list;
 strings of 4+ words, quote marks stripped, each once, max `MAX_PASSAGES` = 4); a reply that is no JSON is asked
 once more. A passage that is the source's title (`verify.is_title`) is dropped; the others go through
-`verify.fix_quote`: exact, or cut inside a word and run on to the end of that sentence, or (≥ `ALIGN_MIN` = 0.88 alike:
+`verify.fix_quote`: exact, or cut inside a word or sentence and grown to the whole sentence (at most `REACH` = 300
+characters on each side), or (≥ `ALIGN_MIN` = 0.88 alike:
 a changed space, quote mark, a lost "²") swapped for the exact span of the source. What is kept is always word for
 word in the source. The trail step: `{"kind": "read", "n", "title", "url", "quotes": k, "status": "used" |
 "not relevant" (the model found nothing) | "unchecked" (passages came back, none is in the source) | "unreadable" |
@@ -583,7 +584,9 @@ abstract (`on_topic`) is not read: status "off topic".
 The planner gets the user's notes on their sources (`source_notes`); the user's enabled profile documents are read
 first, like attached files ("Your document"). A question about the attached file itself (`about_the_file`:
 "Summarise this file") is answered from that file only (`file_messages`), without searching. A site that refuses to be
-read gives its search summary as the source text ("· search summary").
+read (401, 403 or a bot check) gives its search summary as the source text ("· search summary"); any other failure gives no source.
+A PDF is read up to `PDF_PAGES` (200) pages; `focus` keeps the parts that fit the search. A journal, news item or minutes on a
+source's website (`is_publication`) has the type "Publication": never called a guideline, and ranked below the studies.
 
 ### 15.5 More rounds, writing and checking (writing)
 - `investigate(question, cfg, settings, complete, t, stop, out)` runs the stages and yields their events; fewer than
@@ -594,7 +597,8 @@ read gives its search summary as the source text ("· search summary").
   what each source is: guideline, medicine information, study, patient information, the user's document) and checked
   against the full source texts. Order (§14.2): the user's documents and guideline sites, medicine sites, PubMed by
   type, patient information sites (Thuisarts, Apotheek.nl), other web pages. The model names disagreements in a line
-  "⚠ Sources differ:" / "⚠ Bronnen verschillen:" (shown as a box, `p.differ`).
+  "⚠ Sources differ:" / "⚠ Bronnen verschillen:" (shown as a box, `p.differ`; `differ_line`
+  gives it its own paragraph, in the language of the answer).
 - Before the check, `tidy(answer, sources)` strips instruction text after a colon from headings and runs every
   blockquote quote through `verify.fix_quote` against its cited sources; a quote that is in none of them (or is a
   title) is taken out. When the text changed, an SSE `replace` event `{"text"}` gives the page the final text, and
