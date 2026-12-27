@@ -70,6 +70,11 @@ is not included. Thuisarts is the readable route to NHG advice. General web sear
 turns it off too): open web results let advocacy sites in.
 Users can add their own websites and documents; files attached to a message are read first, as sources (§16.2).
 
+## Measuring it
+
+[evals/clearsource](../evals/clearsource/README.md) asks the real model 30 questions with known answers and gives a score. Run it before and
+after a change to the prompts, the reading or the checks.
+
 ## Limits worth knowing
 
 - **Time**: an answer is ~10 model calls and takes 1–3 minutes with an idle GPU; much longer while an agent loop runs

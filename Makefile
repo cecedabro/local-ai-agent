@@ -5,7 +5,7 @@ PY_FILES := $(shell git ls-files '*.py')
 YAML_FILES := $(shell git ls-files '*.yaml' '*.yml')
 
 # The homelab assistant and the shared tools have their own: assistant/Makefile and tools/Makefile. Changes there do not touch Dewdrop.
-.PHONY: lint test check status-test chat-test image-test chat-browser-test
+.PHONY: lint test check status-test chat-test image-test chat-browser-test clearsource-eval
 lint:
 	shellcheck $(SH_FILES)
 	python3 -m py_compile $(PY_FILES)
@@ -19,6 +19,7 @@ test:
 	python3 -m unittest discover -q -s pc/power/tests
 	python3 -m unittest discover -q -s pc/model-switch/tests
 	python3 -m unittest discover -q -s pc/tls-front/tests
+	python3 -m unittest discover -q -s evals/clearsource
 	harness/tests/selftest.sh
 
 # The agent loop's project check (CHECK_CMD=make check): fast, and no packages the devbox lacks.
@@ -45,6 +46,10 @@ chat-test: $(CHAT_VENV)/.stamp
 # The rules on images, the presets and the encrypted files (imagegen/studio).
 image-test: $(CHAT_VENV)/.stamp
 	$(CHAT_VENV)/bin/python -m unittest discover -q -s imagegen/tests
+
+# Clear Source on the real model: 30 questions with known answers (evals/clearsource/README.md). Takes 1 to 2 hours.
+clearsource-eval:
+	python3 evals/clearsource/run.py --against evals/clearsource/baseline.json
 
 # Dewdrop in a real headless Chromium: sign in, send a message, add and use a passkey (chat/tests/browser/).
 chat-browser-test: $(CHAT_VENV)/.stamp
