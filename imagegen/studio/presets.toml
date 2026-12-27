@@ -18,6 +18,7 @@ max_steps = 50
 # takes: seconds on this PC for reading the text, one step, and making the picture of it, at the first size (and the last length); for the progress bar,
 # until it has seen one itself.
 # edit = true: it can change a photo (the engine calls that ref_images).
+# scripts = true: Claude sessions may use it too (imagegen/API.md). Only models without conditions on what you do with the pictures (Apache 2.0).
 
 [models.z-image-turbo]
 label = "Z-Image Turbo"
@@ -26,6 +27,7 @@ recipe = "z-image-turbo"
 takes = { text = 1.5, step = 0.75, decode = 1 }
 steps = 8
 cfg = 1.0
+scripts = true
 [models.z-image-turbo.files]
 diffusion_model = "diffusion_models/z_image_turbo_int8_convrot.safetensors"
 llm = "text_encoders/Qwen3-4B-Q8_0.gguf"
@@ -38,6 +40,7 @@ recipe = "flux2-klein-4b"
 takes = { text = 1, step = 0.6, decode = 1 }
 steps = 4
 cfg = 1.0
+scripts = true
 edit = true
 [models.flux2-klein.files]
 diffusion_model = "diffusion_models/flux-2-klein-4b-Q8_0.gguf"
@@ -76,6 +79,7 @@ recipe = "z-image"
 takes = { text = 1.5, step = 1.05, decode = 1 }
 steps = 25
 cfg = 4.0
+scripts = true
 [models.z-image.files]
 diffusion_model = "diffusion_models/z_image_int8_convrot.safetensors"
 llm = "text_encoders/Qwen3-4B-Q8_0.gguf"

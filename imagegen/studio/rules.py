@@ -5,6 +5,7 @@
     OWNER_ONLY   only the account of ADMIN_USER may make images and videos. Goes to False once what is finished is checked by a program.
 
 Dewdrop calls `check` on the server with the whole text that goes to the engine, right before every job, so the page can't skip it.
+The picture service for Claude sessions (chat/coder/pictures.py) does the same, as the account of ADMIN_USER.
 A rule gets the job and returns None (fine) or the sentence that the person sees. A refusal is never stored or logged.
 """
 from __future__ import annotations

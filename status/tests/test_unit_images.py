@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from test_contract import TOKEN, Base, app
 
-DEW, OTHER = "dew-key-123", "scrum-key-123"
-KEYS = {DEW: ("dewdrop", "interactive"), OTHER: ("scrum-agent", "interactive")}
+DEW, OTHER, SCRIPT = "dew-key-123", "scrum-key-123", "script-key-123"
+KEYS = {DEW: ("dewdrop", "interactive"), OTHER: ("scrum-agent", "interactive"), SCRIPT: ("pictures", "batch")}
 JOB = {"prompt": "SECRET-WORDS bread and cheese", "width": 1024, "height": 768, "seed": 7, "steps": 8,
        "model": {"recipe": "z-image-turbo", "files": {"diffusion_model": "diffusion_models/z.safetensors"}}}
 
@@ -163,6 +163,43 @@ class ImageTest(Base):
         self.assertEqual(self.pick(key=OTHER), 403)
         self.assertEqual(self.pick("uncensored", OTHER), 202)
         self.assertEqual(self.pick("nonsense"), 400)
+
+    def test_the_picture_service_waits_for_the_model_and_lets_people_go_first(self) -> None:
+        """chat/SPEC.md §25: a batch client that may draw. It asks for no model itself; its job does."""
+        self.pc("coder")
+        self.assertEqual(self.pick(key=SCRIPT), 403)
+        self.fake.answer = lambda n: {"status": "generating", "progress": {"stage": "sampling", "completed": 1, "total": 8}}
+        got: list = []
+
+        def go(name: str, key: str) -> None:
+            t = threading.Thread(target=lambda: got.append((name, self.draw(key=key)[0])), daemon=True)
+            t.start()
+            self.addCleanup(t.join, 10)
+
+        def until(count: int, what: str) -> None:
+            for _ in range(200):
+                if len(self.status()["gateway"][what]) == count:
+                    return
+                time.sleep(0.02)
+            self.fail(f"never {count} {what}")
+
+        go("script 1", SCRIPT)
+        until(1, "waiting")
+        self.assertEqual(self.pc("coder"), "image")
+        self.pc(None)
+        self.pc("image")
+        until(1, "running")
+        go("script 2", SCRIPT)
+        until(1, "waiting")
+        go("person", DEW)
+        until(2, "waiting")
+        self.assertEqual([w["client"] for w in self.status()["gateway"]["waiting"]], ["dewdrop", "pictures"])
+        self.fake.answer = lambda n: {"status": "completed", "result": {"images": [{"index": 0, "b64_json": "UE5H"}]}}
+        for _ in range(500):
+            if len(got) == 3:
+                break
+            time.sleep(0.02)
+        self.assertEqual(got, [("script 1", 200), ("person", 200), ("script 2", 200)])
 
     def test_a_pc_without_the_engine(self) -> None:
         self.pc("coder", models=["coder", "uncensored"])
