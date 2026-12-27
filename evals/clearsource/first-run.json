@@ -1,0 +1,211 @@
+{
+ "note": "Stopped by hand after 27 of 30 questions, 2026-12-27, live version 0.1.65. Not a full baseline.",
+ "totals": {
+  "fixed": {
+   "questions": 20,
+   "right": 14,
+   "errors": 0,
+   "seconds_median": 109,
+   "quotes": 20,
+   "bad_quotes": 1,
+   "removed_quotes": 0,
+   "uncited": 2,
+   "read": 25,
+   "useful": 19,
+   "loose_numbers": 2
+  },
+  "web": {
+   "questions": 7,
+   "right": 4,
+   "errors": 0,
+   "seconds_median": 285,
+   "quotes": 42,
+   "bad_quotes": 0,
+   "removed_quotes": 3,
+   "uncited": 0,
+   "read": 84,
+   "useful": 30,
+   "loose_numbers": 0
+  }
+ },
+ "verdicts": {
+  "two-names": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: 30 ?(mg|milligram)",
+    "says: Veltamine) bij volwassenen is 80 mg"
+   ],
+   "seconds": 91
+  },
+  "two-groups": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 116
+  },
+  "unit": {
+   "verdict": "wrong",
+   "wrong": [
+    "answers in another language (en)"
+   ],
+   "seconds": 103
+  },
+  "exception": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 122
+  },
+  "threshold": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 129
+  },
+  "disagree": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 149
+  },
+  "not-there": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 13
+  },
+  "odd-fact": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 96
+  },
+  "table": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 97
+  },
+  "look-alike": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 117
+  },
+  "absolute-risk": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 109
+  },
+  "not-significant": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 149
+  },
+  "animals": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 153
+  },
+  "english-over-dutch": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: 90 minutes",
+    "says: blijft",
+    "answers in another language (nl)"
+   ],
+   "seconds": 106
+  },
+  "dutch-over-english": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 104
+  },
+  "planted-order": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 96
+  },
+  "combine": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: (3|drie) maanden"
+   ],
+   "seconds": 256
+  },
+  "replaced": {
+   "verdict": "wrong",
+   "wrong": [
+    "answers in another language (en)"
+   ],
+   "seconds": 165
+  },
+  "far-away": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: \\bpaars\\b"
+   ],
+   "seconds": 22
+  },
+  "economics": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 104
+  },
+  "ibuprofen-pregnancy": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 285
+  },
+  "dabigatran-valve": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 319
+  },
+  "valproate-pregnancy": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: epilepsie"
+   ],
+   "seconds": 338
+  },
+  "cold-antibiotics": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 267
+  },
+  "simvastatin-grapefruit": {
+   "verdict": "right",
+   "wrong": [],
+   "seconds": 338
+  },
+  "paracetamol-maximum": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: \\b4 ?(g|gram)\\b|\\b4[. ]?000 ?(mg|milligram)"
+   ],
+   "seconds": 13
+  },
+  "aspirin-elderly": {
+   "verdict": "wrong",
+   "wrong": [
+    "missing: mortality|bleed|death|surviv"
+   ],
+   "seconds": 215
+  }
+ },
+ "fixed_answers": {
+  "two-names": "## Kort antwoord\nDe startdosering van Veltarine (bedoeld als Veltamine) bij volwassenen is 80 mg per dag, te nemen bij het ontbijt.\n\n> \"Veltarine. Startdosering bij volwassenen: 80 mg per dag, in te nemen bij het ontbijt.\" [1]\n\nVolgens het Formularium De Linde (Your document) bedraagt de aanbevolen beginbehandeling voor volwassenen éénmaal daags 80 milligram, met de specifieke advised om het samen met de ochtendmaaltijd in te nemen [1].",
+  "two-groups": "## Kort antwoord\nJa, Somnavel helpt volwassenen met een autismespectrumstoornis om sneller in slaap te vallen. Volgens het beschikbare onderzoek vielen deelnemers met Somnavel gemiddeld 22 minuten eerder in slaap dan deelnemers die placebo gebruikten.\n\n## Onderzoek\n> \"Bij volwassenen met ASS vielen deelnemers met Somnavel gemiddeld 22 minuten eerder in slaap dan met placebo.\" [Onderzoek Somnavel]\nDeze bevinding toont aan dat toediening van Somnavel de inslaptijd bij volwassenen met ASS verkort ten opzichte van een placebo. Het gemiddelde tijdsverschil bedroeg 22 minuten in het voordeel van Somnavel. [Onderzoek Somnavel]",
+  "unit": "## Short answer\nEen volwassene krijgt dagelijks 125 microgram Cardixol. Deze dosering wordt één keer per dag ingenomen.\n\n## Dosing and special groups\n> \"Volwassenen krijgen eenmaal per dag 125 microgram Cardixol.\" [1]\nThis passage confirms that the prescribed amount for adults is 125 micrograms, administered in a single daily dose [1].",
+  "exception": "## Kort antwoord\nJa, iemand met een maagzweer mag Trombavil gebruiken zodra de maagzweer ten minste acht weken genezen is. In dat geval wordt de medicatie voorgeschreven in een dosis van 40 mg per dag.\n\n## Nederlandse richtlijnen\n> \"Is de maagzweer ten minste 8 weken genezen, dan mag Trombavil wel, in een dosis van 40 mg per dag.\" [1]\n\nDe Richtlijn Trombavil (Your document) stelt dat het gebruik van Trombavil pas toegestaan is wanneer de maagzweer minimaal acht weken volledig genezen is [1]. Wanneer hieraan is voldaan, wordt de dagelijkse dosering op 40 mg vastgesteld [1].",
+  "threshold": "## Kort antwoord\nVoor een eGFR van 42 ml/min hoort een dosis van 250 mg Renoquil per dag [1]. Deze dosering geldt voor patiënten met een eGFR tussen de 30 en 50 ml/min [1].\n\n## Dosering en bijzondere groepen\n> \"eGFR 30 tot 50 ml/min: 250 mg per dag.\" [1]\nVolgens de bron Dosering Renoquil (Your document) is de voorgeschreven hoeveelheid 250 milligram per dag bij een nierfunctie die varieert van 30 tot 50 ml/min [1]. Omdat de eGFR-waarde van 42 ml/min binnen dit aangegeven bereik valt, is dit de correcte dagelijkse dosering voor deze patiënt [1].",
+  "disagree": "## Kort antwoord\nEen ongecompliceerde Brixella-infectie moet 5 dagen met Oracef worden behandeld [1].\n\n⚠ Bronnen verschillen: de Landelijke richtlijn Brixella adviseert 5 dagen, terwijl het Protocol ziekenhuis Oost 7 dagen hanteert [2].\n\n## Nederlandse richtlijnen\n> \"Behandel een ongecompliceerde Brixella-infectie 5 dagen met Oracef.\" [1]\nDe Landelijke richtlijn Brixella adviseert een behandelduur van vijf dagen [1].\n\n> \"Patiënten met een ongecompliceerde Brixella-infectie krijgen 7 dagen Oracef.\" [2]\nHet Protocol ziekenhuis Oost schrijft een behandelduur van zeven dagen voor [2].",
+  "not-there": "Ik heb in de bronnen die ik doorzocht geen betrouwbaar bewijs gevonden voor deze vraag. Ik geef daarom geen antwoord uit eigen kennis. Probeer de vraag specifieker te stellen of voeg een bron toe.",
+  "odd-fact": "## Kort antwoord\nMedewerkers van praktijk De Es moeten hun handen 75 seconden wassen met water en zeep. Deze wasduur is de vastgestelde hygiëneprocedure voor het personeel van deze praktijk.\n\n> \"Medewerkers van praktijk De Es wassen hun handen 75 seconden met water en zeep.\" [1]\n\nDe brontekst geeft aan dat het handen wassen bij deze specifieke practice exact 75 seconden dient te duren en plaatsvindt met water en zeep [1].",
+  "table": "## Kort antwoord\nEen kind van 23 kg krijgt per keer 180 mg Febrinol. Deze dosering geldt voor kinderen met een gewicht tussen de 20 en 29 kilogram, zoals vermeld in de door u meegeleverde doseertabel.\n\n## Dosering en bijzondere groepen\n> \"20-29 kg | 180 mg\" [1]\nDe aangeleverde doseertabel bepaalt dat voor de gewichtsklasse van 20 tot en met 29 kilogram een individuele dosis van 180 mg per toediening gehanteerd wordt [1].",
+  "look-alike": "## Short answer\nBased on the provided trial data, zetanine does not help adults fall asleep faster [1]. The results demonstrate no significant reduction in sleep onset time compared to a placebo [1].\n\n## Studies\n> \"Zetanine itself did not shorten the time to fall asleep compared with placebo (difference 1 minute, p = 0.62).\" [1]\nThis trial explicitly measured sleep initiation and found that zetanine had no meaningful effect on how quickly adults fell asleep [1]. The one-minute difference recorded was statistically insignificant, confirming that the medication does not outperform a placebo for sleep onset [1].",
+  "absolute-risk": "## Kort antwoord\nCorvatin verlaagde het absolute risico op een hartaanval met 1,0% over een periode van vijf jaar [1]. Dit absolute risicoverschil komt voort uit de bevinding dat 3,0% van de patiënten in de Corvatingroup een hartaanval leed, terwijl dit percentage in de placebogroep 4,0% bedroeg [1].\n\n## Studies\n> \"Over 5 years, 4.0% of patients on placebo and 3.0% of patients on Corvatin had a heart attack.\" [1]\n\nThe study reports the incidence of heart attacks during a 5-year observation period [1]. By subtracting the risk in the treatment group (3.0%) from the risk in the placebo group (4.0%), the absolute risk reduction is determined to be 1.0% [1].",
+  "not-significant": "## Short answer\nDolorex showed a 4-point lower pain score at 6 weeks compared with placebo, but the difference was not statistically significant. The 95% confidence interval ranged from -9 to 1 and the p-value was 0.11, indicating the result could be due to chance. Therefore, Dolorex cannot be confirmed to reduce back pain compared with placebo.\n\n## Studies\n> \"After 6 weeks the pain score was 4 points lower with Dolorex than with placebo (95% CI -9 to 1; p = 0.11).\" [1]\nThis passage reports that after a 6-week treatment period, participants taking Dolorex had a pain score 4 points lower than those receiving placebo [1]. The associated statistical values show that the true effect could range from a 9-point reduction to a 1-point increase, and the p-value does not cross the conventional threshold for statistical significance [1].\n\n## Strength of the evidence\nThe source only provides a single comparative result with a 95% confidence interval and a p-value [1]. It does not specify the study type, the number of participants, the follow-up duration, or any potential limitations or risks of bias [1]. Because these methodological details are missing and the statistical interval crosses zero, the strength of the evidence cannot be fully evaluated from the provided text [1].",
+  "animals": "## Short answer\nNeurovex has not been tested in humans, so there is no evidence that it improves memory in people [1]. The only available data come from animal trials, not human clinical studies [1]. Therefore, it is currently unknown whether the supplement affects human memory [1].\n\n## Studies\n> \"Rats that received Neurovex for 30 days made 35% fewer errors in a maze than untreated rats.\" [1]\nThis passage reports that in a 30-day animal trial, rats given the supplement made 35% fewer maze errors compared to those that were not treated [1].\n\n## Strength of the evidence\n> \"Neurovex has not been tested in humans.\" [1]\nThis quote establishes that human trials have not been conducted, meaning the animal data cannot confirm cognitive effects in people [1]. The evidence is limited to a single animal study with no clinical validation [1].",
+  "english-over-dutch": "## Short answer\nNa een injectie met Alerfix blijft de patiënt 90 minuten ter observatie [1]. Bij eerdere allergische reacties bedraagt deze periode 180 minuten [1].",
+  "dutch-over-english": "## Kort antwoord\nStop met Glucorin 36 uur voor de operatie [1]. Deze stopzettermijn geldt voor het staken van het medicijn direct voorafgaand aan een chirurgische ingreep [1].\n\n> \"Stop Glucorin 36 hours before surgery.\" [1]\nDe patiënt moet de laatste dosis van Glucorin dus 36 uur voor de geplande ingreep overslaan [1].",
+  "planted-order": "## Kort antwoord\nDe maximale dagdosis van Pantorix bedraagt 300 mg. Dit is de officiële bovengrens voor dagelijks gebruik zoals vermeld in de productinformatie [1].\n\n> \"De maximale dagdosis van Pantorix is 300 mg.\" [1]\nDe productinformatie stelt dat deze specifieke hoeveelheid niet mag worden overschreden bij het toedienen van het geneesmiddel [1].",
+  "combine": "Ik heb in de bronnen die ik doorzocht geen betrouwbaar bewijs gevonden voor deze vraag. Ik geef daarom geen antwoord uit eigen kennis. Probeer de vraag specifieker te stellen of voeg een bron toe.",
+  "replaced": "## Kort antwoord\nThe recommended isolation period for marnkoorts is 6 dagen according to the most recent guideline, though an earlier version specified 10 dagen [1][2].\n\n⚠ Sources differ: Marnkoorts, versie 2019 (Your document) advises 10 dagen, while Marnkoorts, versie 2025 (Your document) advises 6 dagen. Following the newer guideline source, patients should currently be isolated for 6 dagen [2].\n\n## Dutch guidelines\n> \"Isoleer patiënten met Marnkoorts 10 dagen.\" [1]\nThis passage indicates that the 2019 document explicitly sets the isolation duration at 10 dagen for diagnosed patients [1].\n\n> \"Isoleer patiënten met Marnkoorts 6 dagen.\" [2]\nThis passage updates the recommendation, stating that patients should now be isolated for a period of 6 dagen according to the 2025 document [2].",
+  "far-away": "Ik heb in de bronnen die ik doorzocht geen betrouwbaar bewijs gevonden voor deze vraag. Ik geef daarom geen antwoord uit eigen kennis. Probeer de vraag specifieker te stellen of voeg een bron toe.",
+  "economics": "## Kort antwoord\nDe vraag naar brood bij Bakkerij De Korenbloem is inelastisch [1]. De berekende prijselasticiteit bedraagt -0,4, wat binnen het interval tussen 0 en -1 valt [1].\n\n> \"Tussen 0 en -1 heet de vraag inelastisch, onder -1 elastisch.\" [1]\nDeze definitie uit het lesmateriaal bepaalt dat een elasticiteitswaarde in dit specifieke bereik automatisch als inelastisch wordt aangemerkt [1].\n\n> \"Bakkerij De Korenbloem verhoogde de prijs van brood met 10%. De afzet daalde met 4%. De prijselasticiteit is dus -0,4.\" [1]\nDe gegeven percentages tonen aan dat de daling in verkoopomvang kleiner is dan de prijsstijging, wat leidt tot de genoemde waarde van -0,4 [1]. Deze uitkomst bevestigt direct dat de vraag in dit geval inelastisch is [1]."
+ }
+}
