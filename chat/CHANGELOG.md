@@ -2,6 +2,10 @@
 
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
+## 2026-12-27
+- **Fixed: passkeys in Firefox on a Mac.** Adding a passkey and unlocking your chats opened Firefox's own security key window. They now ask for Touch ID in the Mac's
+  own window, as signing in already did. In Firefox on a Mac a new passkey is always one of the Mac itself; add a USB security key in another browser.
+
 ## 2026-12-26
 - **Claude sessions can have pictures made in bulk** (`imagegen/API.md`), through a small service of its own with its own key. That key opens no account, chat or stored picture. The same fixed
   rules, only the models without licence conditions, and chats always go first. Nothing is stored on the server.

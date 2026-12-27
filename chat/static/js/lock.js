@@ -94,10 +94,13 @@ async function post(action, body) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "That did not work.");
 }
 
+// Where a passkey may be. Without this, Firefox on a Mac takes a known passkey for a security key and shows its own
+// window instead of Touch ID. All kinds are listed, so a real security key keeps working.
+const ANYWHERE = ["internal", "hybrid", "usb", "nfc", "ble"];
 /** Face ID, Touch ID or a security key: {credential, secret}. Says so when the passkey can't make a key. */
 async function askPasskey(only = []) {
   const cred = await navigator.credentials.get({ publicKey: { challenge: random(32), userVerification: "required",
-    allowCredentials: only.map((id) => ({ type: "public-key", id: unb64u(id) })), extensions: { prf: PRF } } });
+    allowCredentials: only.map((id) => ({ type: "public-key", id: unb64u(id), transports: ANYWHERE })), extensions: { prf: PRF } } });
   const secret = cred.getClientExtensionResults().prf?.results?.first;
   if (!secret) throw new Error("This passkey can't make a key on this device. Use your recovery code, or another passkey.");
   return { credential: b64u(cred.rawId), secret };
