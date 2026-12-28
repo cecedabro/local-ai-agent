@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import threading
@@ -12,8 +13,9 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from coder import browse, vault
+from coder import browse, context, vault
 from coder.app import create_app
 from fake_browser import KEY, FakeBrowser
 from fake_gateway import FakeGateway
@@ -27,7 +29,7 @@ def world(tmp_path):
     gw, fb = FakeGateway(), FakeBrowser()
     gw.start()
     app = create_app({"DATA_DIR": str(tmp_path), "GATEWAY_URL": gw.url + "/v1", "GATEWAY_KEY": "k", "STATUS_URL": gw.url, "ADMIN_USER": "cedric",
-                      "ADMIN_PASSWORD": "admin-password-123", "SECURE_COOKIES": "0", "DEVICE_GATE": "0", "BROWSER_URL": fb.url, "BROWSER_VPN_URL": fb.url, "BROWSER_KEY": KEY,
+                      "ADMIN_PASSWORD": "admin-password-123", "SECURE_COOKIES": "0", "DEVICE_GATE": "0", "SEARXNG_URL": gw.url, "BROWSER_URL": fb.url, "BROWSER_VPN_URL": fb.url, "BROWSER_KEY": KEY,
                       "VAULT_KEY": base64.b64encode(bytes(range(32))).decode()})
     with TestClient(app, headers=H) as c:
         app.state.db.set_user_rights("cedric", ALL)
@@ -54,7 +56,10 @@ def world(tmp_path):
                 time.sleep(0.05)
             t.join(5)
             assert "event: done" in out["text"], out
-            return gw.chat_requests()[-1]["body"]["messages"][-1]["content"], seen
+            got = gw.chat_requests()[-1]["body"]["messages"][-1]["content"]
+            out["pictures"] = [p for p in got if p["type"] == "image_url"] if isinstance(got, list) else []
+            ask.out = out
+            return context.text_of(got), seen
         yield SimpleNamespace(c=c, app=app, db=app.state.db, gw=gw, fb=fb, ask=ask, tmp=tmp_path)
     gw.stop()
     fb.close()
@@ -218,3 +223,75 @@ def test_sign_out_closes_it(world):
     world.c.post("/api/browser/open?profile=general", json={})
     world.c.post("/api/logout")
     assert not world.fb.open
+
+
+# ---------------------------------------------------------------- searching, what the model sees, and giving the browser back
+def test_a_search_is_ours_and_its_results_may_be_read(world):
+    world.gw.search_results = [{"title": "Bikes", "url": "https://www.shop.example/bikes", "content": "Many", "img_src": "https://shop.example/b.jpg", "thumbnail_src": "https://small.example/b.jpg"}]
+    text, asked = world.ask("browser_search", {"query": "blue  bikes"}, [])
+    sent = world.fb.acts[-1]
+    assert (sent["action"], sent["query"], sent["results"][0]["url"]) == ("search", "blue bikes", "https://www.shop.example/bikes") and sent["pictures"][0]["small"] == "https://small.example/b.jpg"
+    assert "The results of your search." in text and 'link "Bikes"' in text and not asked and sent["free"] == ["shop.example"]
+    assert 'Browser: searching for' in world.ask.out["text"] and '"kind": "search", "source": "the web", "query": "blue bikes", "found": 1' in world.ask.out["text"]
+    text, _ = world.ask("browser_search", {"query": " "}, [])
+    assert text.startswith("Error")
+
+
+def test_an_address_of_the_user_opens_without_a_question(world):
+    _, asked = world.ask("browser_open", {"url": "https://shop.example/bikes"}, [], say="open shop.example/bikes")
+    assert not asked and world.fb.acts[-1]["free"] == ["shop.example"] and world.db.browser_sites("cedric", "home") == []
+    _, asked = world.ask("browser_type", {"element": 1, "text": "blue"}, [True], say="open shop.example/bikes")
+    assert [q["kind"] for q in asked] == ["site"] and world.fb.acts[-1]["action"] == "fill", "telling a site something is asked, and then it is done"
+    assert world.db.browser_sites("cedric", "home") == ["shop.example"]
+
+
+def test_the_model_sees_the_page(world):
+    world.db.add_browser_site("cedric", "home", "shop.example")
+    world.ask("browser_open", {"url": "shop.example"}, [])
+    url = world.ask.out["pictures"][0]["image_url"]["url"]
+    im = Image.open(io.BytesIO(base64.b64decode(url.split(",")[1])))
+    assert (im.format, im.size) == ("JPEG", (768, 576)), "small, because each one takes the model a moment"
+    assert browse._seen("bm90IGEgcGljdHVyZQ==", 768) is None
+
+
+def test_the_browser_is_asked_back(world):
+    world.db.add_browser_site("cedric", "home", "shop.example")
+    world.c.post("/api/browser/open?profile=general", json={})
+    world.c.post("/api/browser/control?profile=general", json={"to": "user"})
+    text, asked = world.ask("browser_read", {}, [True])
+    assert [q["kind"] for q in asked] == ["back"] and "Bikes" in text and world.c.get("/api/browser/now?profile=general").json()["browser"]["control"] == "model"
+    world.c.post("/api/browser/control?profile=general", json={"to": "user"})
+    text, _ = world.ask("browser_read", {}, [False])
+    assert "still has the browser" in text
+
+
+def test_words_in_the_address_bar_are_searched(world):
+    for text, url in (("nu.nl", "https://nu.nl"), (" marktplaats.nl/q/fiets ", "https://marktplaats.nl/q/fiets"), ("http://a.example/x", "http://a.example/x"),
+                      ("weather utrecht", None), ("what is example.com", None), ("3.5", None), ("tea", None)):
+        assert browse.address(text) == url, text
+    world.gw.search_results = [{"title": "Tea", "url": "https://tea.example/", "content": ""}]
+    world.c.post("/api/browser/open?profile=general", json={})
+    world.c.post("/api/browser/control?profile=general", json={"to": "user"})
+    r = world.c.post("/api/browser/input?profile=general", json={"sealed": seal(world.app, [{"t": "go", "url": "green tea"}, {"t": "results", "query": "forged"}, {"t": "go", "url": "nu.nl"}])})
+    assert r.status_code == 200, r.text
+    assert [(e["t"], e.get("query") or e.get("url")) for e in world.fb.inputs] == [("results", "green tea"), ("go", "https://nu.nl")]
+    assert world.fb.inputs[0]["results"][0]["url"] == "https://tea.example/"
+
+
+def test_an_old_browser_service_during_a_release(world):
+    world.c.post("/api/browser/open?profile=general", json={})
+    r = world.c.get("/api/browser/frame?profile=general&after=0")
+    assert r.status_code == 200 and r.headers["X-Page"]
+    world.fb.old = True
+    r = world.c.get("/api/browser/frame?profile=general&after=0")
+    assert r.status_code == 503 and "being updated" in r.json()["error"]
+
+
+def test_older_pictures_are_left_out():
+    page = lambda: {"role": "tool", "content": [{"type": "text", "text": "x" * 900}, {"type": "image_url", "image_url": {"url": "data:"}}]}  # noqa: E731
+    messages = [page() for _ in range(browse.PICTURES)]
+    browse.shorten(messages, list(range(8)))
+    assert all(isinstance(m["content"], list) for m in messages), "nothing changes while there is room"
+    messages.append(page())
+    browse.shorten(messages, list(range(9)))
+    assert [isinstance(m["content"], list) for m in messages] == [False] * 7 + [True] * 2 and messages[0]["content"] == "x" * 900

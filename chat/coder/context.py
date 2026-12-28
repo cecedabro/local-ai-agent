@@ -7,12 +7,15 @@ title, profile, last_prompt_tokens, last_completion_tokens, ...).
 from __future__ import annotations
 
 import base64
+import io
 import math
 import time
 from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable
 
 from studio import rules
+
+from PIL import Image
 
 from . import files
 
@@ -43,6 +46,7 @@ SUMMARISE_PROMPT = ("Write notes of this conversation so far, so that you can co
 KEEP = 4                      # at least so many messages are kept word for word after a compression ...
 KEEP_PART = 0.6               # ... and as many more of the newest as fit in this part of the conversation's length
 
+WEB_SIDE, WEB_TOKENS = 512, 250   # a picture from the web goes to the model smaller
 PICTURE_TOKENS = 1500         # about what one picture takes, for the estimate before the model has counted
 
 _cache: dict[str, tuple[float, int]] = {}    # STATUS_URL -> (time fetched, n_ctx)
@@ -92,21 +96,30 @@ def picture_part(data: bytes) -> dict:
     return {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(data).decode()}}
 
 
+def small(data: bytes) -> bytes:
+    """A web picture as the model gets it: about 200 tokens, enough to say what is on it."""
+    im, out = files.open_picture(data), io.BytesIO()
+    im.thumbnail((WEB_SIDE, WEB_SIDE), Image.Resampling.LANCZOS)
+    im.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 def pictures_of(msgs: list[dict]) -> list[tuple[str, int]]:
-    """Every picture of a chat in order, sent ("file") or made ("drawn"). Number 1 is the first; deleted ones keep their number, so a number never changes."""
-    return [x for m in msgs for x in ([("drawn", i) for i in m.get("drawn") or []] if m["role"] == "assistant"
-                                      else [("file", f["id"]) for f in m.get("files") or [] if f["kind"] == "image"] if m["role"] == "user" else [])]
+    """Every picture of a chat in order: sent or from the web ("file"), or made ("drawn"). Number 1 is the first; deleted ones keep their number, so a number never changes."""
+    return [x for m in msgs if m["role"] in ("user", "assistant") for x in [*(("file", f["id"]) for f in m.get("files") or [] if f["kind"] == "image"),
+                                                                            *(("drawn", i) for i in (m.get("drawn") or [] if m["role"] == "assistant" else []))]]
 
 
 def with_pictures(db: Any, msgs: list[dict], look: Callable[[int], bytes | None] | None = None, numbers: dict[tuple[str, int], int] | None = None) -> dict[int, list[dict]]:
     """The newest PICTURES_MOST pictures of these messages (SPEC §16.7), as parts for the model: message id -> parts.
     `look` opens a picture the model made itself (SPEC §26). It goes with the message after it: the model's own messages hold only text.
+    So do pictures from the web (SPEC §27), small, and counted apart: a search never pushes a photo of the user out of sight.
     With `numbers` each picture has its number in front, so the model can say which one to change."""
     def named(kind: str, i: int, data: bytes) -> list[dict]:
         return [*([{"type": "text", "text": f"Picture {numbers[kind, i]}:"}] if numbers else []), picture_part(data)]
 
     out: dict[int, list[dict]] = {}
-    left = files.PICTURES_MOST
+    left, web = files.PICTURES_MOST, files.PICTURES_MOST
     after = None                                                     # the next message of the user
     for m in reversed(msgs):
         if m["role"] == "assistant" and look and after is not None:
@@ -115,6 +128,12 @@ def with_pictures(db: Any, msgs: list[dict], look: Callable[[int], bytes | None]
                 if data:
                     out[after] = [*named("drawn", i, data), *out.get(after, [])]
                     left -= 1
+        if m["role"] == "assistant" and after is not None and web:
+            for i in reversed([f["id"] for f in m.get("files") or [] if f["kind"] == "image"][-web:]):
+                data = db.get_file_content(i)
+                if data:
+                    out[after] = [*named("file", i, small(bytes(data))), *out.get(after, [])]
+                    web -= 1
         after = m.get("id") if m["role"] == "user" else after
         ids = [f["id"] for f in m.get("files") or [] if f["kind"] == "image"] if m["role"] == "user" and left else []
         for fid in ids[-left:] if ids else []:
@@ -134,6 +153,7 @@ def context_messages(db: Any, chat: dict, pictures: bool = True, drawer: Any = N
       3. out = []; if found: out.append({"role": "system", "content": SUMMARY_PREFIX + that content})
       4. append {"role": m["role"], "content": m["content"]} for every user/assistant message after it
     """
+    from . import webpics                        # it uses this file too
     msgs = db.get_messages(chat["id"], chat["username"])
     last_summary_idx = -1
     for i in range(len(msgs) - 1, -1, -1):
@@ -148,6 +168,8 @@ def context_messages(db: Any, chat: dict, pictures: bool = True, drawer: Any = N
     parts = with_pictures(db, rest, drawer.look if drawer else None, numbers) if pictures else {}
     for m in rest:
         seen = parts.get(m.get("id"))
+        if m["role"] == "assistant" and webpics.ids_of(m):
+            out.extend(webpics.as_said(db, chat["username"], m))
         if m["role"] == "assistant" and m.get("drawn"):
             # the call as it was made: a model that only reads "I made a picture" says that the next time too, without making one
             out.extend(drawer.as_said(m) if drawer else [{"role": "assistant", "content": (m["content"] + " (A picture was made here.)").strip()}])
@@ -166,14 +188,15 @@ def build_messages(db: Any, chat: dict, pictures: bool = True, drawer: Any = Non
     return [{"role": "system", "content": profiles.system_prompt(cfg)}] + context_messages(db, chat, pictures, drawer)
 
 
-def pictures_seen(db: Any, chat: dict) -> int:
-    """How many pictures of this chat the model sees with the next message."""
-    n = 0
+def pictures_seen(db: Any, chat: dict) -> tuple[int, int]:
+    """How many pictures of this chat the model sees with the next message: (sent or made, from the web)."""
+    n = web = 0
     for m in reversed(db.get_messages(chat["id"], chat["username"])):
         if m["role"] == "summary":
             break
-        n += sum(f["kind"] == "image" for f in m.get("files") or []) if m["role"] == "user" else len(m.get("drawn") or [])
-    return min(n, files.PICTURES_MOST)
+        here = sum(f["kind"] == "image" for f in m.get("files") or [])
+        n, web = (n + here, web) if m["role"] == "user" else (n + len(m.get("drawn") or []), web + here)
+    return min(n, files.PICTURES_MOST), min(web, files.PICTURES_MOST)
 
 
 def no_pictures(chat: dict, new: int, text: str, db: Any) -> str | None:
@@ -182,7 +205,7 @@ def no_pictures(chat: dict, new: int, text: str, db: Any) -> str | None:
         return f"At most {files.PICTURES_MOST} pictures in one message."
     if new and chat["profile"] == "evidence":
         return "Clear Source can't look at pictures. Start a General chat for that."
-    if chat["profile"] == "uncensored" and (new or pictures_seen(db, chat)) and rules.no_sexual_images_of_children({"prompt": text}):
+    if chat["profile"] == "uncensored" and (new or any(pictures_seen(db, chat))) and rules.no_sexual_images_of_children({"prompt": text}):
         return "Dewdrop never talks about anybody under 18 in a sexual way with a picture, and this text could mean that."
     return None
 
@@ -197,7 +220,8 @@ def used(db: Any, chat: dict) -> int:
     if chat["last_prompt_tokens"] is not None:
         return chat["last_prompt_tokens"] + (chat["last_completion_tokens"] or 0)
     total_chars = sum(len(m["content"]) for m in build_messages(db, chat, pictures=False))
-    return math.ceil(total_chars / 4) + PICTURE_TOKENS * pictures_seen(db, chat)
+    own, web = pictures_seen(db, chat)
+    return math.ceil(total_chars / 4) + PICTURE_TOKENS * own + WEB_TOKENS * web
 
 
 def info(db: Any, chat: dict, settings: Any) -> dict:

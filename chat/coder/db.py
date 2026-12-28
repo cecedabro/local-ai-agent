@@ -886,6 +886,14 @@ class DB:
                 return None
             return self._open(conn, row["username"], "files", row)
 
+    def get_file_texts(self, ids: list[int], username: str) -> dict[int, dict[str, Any]]:
+        """The stored texts of these files of this person, without their contents."""
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute(f"SELECT id, text FROM files WHERE username = ? AND id IN ({','.join('?' * len(ids))})", (username, *ids)).fetchall() if ids else []
+            key = self._key(conn, username) if rows and self._vault else None
+            return {r["id"]: dict(self._open(conn, username, "files", {"id": r["id"], "text": r["text"]}, key=key)) for r in rows}
+
     def get_file_content(self, file_id: int) -> bytes | None:
         with self._lock:
             conn = self._connect()

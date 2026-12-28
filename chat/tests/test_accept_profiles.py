@@ -102,7 +102,7 @@ class TestProfileAnswers:
         body = gw.chat_requests()[-1]["body"]
         system = body["messages"][0]["content"]
         assert "Be brief." in system and "SECRET PLAN" in system
-        assert [t["function"]["name"] for t in body["tools"]] == ["web_search", "open_page", "make_file"]
+        assert [t["function"]["name"] for t in body["tools"]] == ["web_search", "open_page", "make_file", "show_pictures"]
         client.patch("/api/profiles/general", json={"web": False}, headers=H)
         send(client, cid, "again")
         assert [t["function"]["name"] for t in gw.chat_requests()[-1]["body"]["tools"]] == ["make_file"], \

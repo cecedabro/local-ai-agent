@@ -904,35 +904,48 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
 
 - **Right:** `browser`, given by name (`user-rights NAME --add browser`); `admin` does not include it. Without the right, without `BROWSER_KEY`, or without the
   profile's address (`BROWSER_URL`, `BROWSER_VPN_URL`): no button, no tools, **403** on `/api/browser/…`. No tools either when the profile's web switch is off.
-- **Tools:** `browser_open`, `browser_click`, `browser_type`, `browser_choose`, `browser_read`, `browser_find`, `browser_scroll`, `browser_back`, `browser_login`.
-  The model gets a page as text, at most 6,000 characters at once, with a number for everything that can be used. Once it uses the browser an answer has at most
+- **Tools:** `browser_search`, `browser_look`, `browser_open`, `browser_click`, `browser_type`, `browser_choose`, `browser_read`, `browser_find`, `browser_scroll`, `browser_back`, `browser_login`.
+  The model gets a page as text, at most 4,500 characters at once, with a number for everything that can be used. Once it uses the browser an answer has at most
   40 tool rounds. Above 60,000 characters of pages (less in a long chat, so that all fits) the older ones are cut short, to about half at once:
   seldom, because the model has to read everything again after it.
+- **Searching.** Google and other search engines refuse a browser that a program controls, and this one says what it is. So `browser_search`, and words typed in the address
+  bar, go to our own search engine by the profile's way out (`browse.find`), and the browser shows the results as a page of its own, `search.dewdrop` (`browserd/results.py`):
+  text only, all of it escaped, nothing on it can run. That address never goes out. Something with a dot and no spaces is an address, the rest is searched.
+- **Pictures for the model.** With every page it opened or changed the model also gets what is on the screen, at most 768 pixels wide (about 400 tokens, 2 seconds);
+  `browser_look` gives one of 1120. What the user typed in a field is dots in it. At most 8 stay in its context, then the newest 2.
 - **What needs a yes.** The code decides (`browser/browserd/rules.py`), never the model:
 
 | | |
 |---|---|
-| A site it did not use before | asked once, then remembered per account and profile; the user can remove it |
+| Reading a page that a search in this answer or the user gave, on a site where the user never was in this browser | free |
+| Typing on such a site; any other site it did not use before | asked once, then remembered per account and profile; the user can remove it |
 | Searching, opening links, "more", "next", taking filters away, a number of up to 6 digits in a field, refusing cookies | free on an allowed site |
 | Every other button, sending a form, typing outside a search box | asked each time; the yes counts once, for exactly that |
 | Text in a search box | free up to 100 characters, and only when the answer has used one site; else asked |
 | Password and code fields, uploads, downloads, other programs | never |
 
+- **Where the user was** (`Session.own`): every site they opened or that set or changed a cookie while they had the browser, a yes to a button there, and all that was saved
+  before. There can be a login, so the model may only read it after a yes. What sites leave behind that the model only read is not saved.
 - **Addresses:** a bare site (`marktplaats.nl`), or an address the user or a search gave (§12.3). Otherwise the model has to click its way there.
 - **Questions:** the answer stream gets `ask` `{id, kind: site|action|login, …}` and `asked` `{id, yes}`; `POST /api/browser/answer {id, yes}`. No answer in 5 minutes, or
-  Stop, is no. `browser` `{open, way}` tells the page that the browser is in use: the button lights up
-  and says "Watch". The panel never opens by itself, only when the user presses the button or says yes to taking over. What the model does is in the
-  `phase` label ("Browser: clicking “Zoeken”").
-- **Taking over:** the user or the model has the browser, never both. While the user has it the model gets nothing and waits, at most 15 minutes. What the user types goes to
+  Stop, is no. `browser` `{open, way}` tells the page that the browser is in use. **The panel then opens
+  by itself**: beside the chat, or on a phone as a card at the top that a tap makes large and that goes away with the answer. Not again in an answer in which the user hid it.
+  Under the page stands what the model does ("Dewdrop is clicking “Zoeken”", from the `phase` label).
+- **Taking over:** the user or the model has the browser, never both. While the user has it the model gets nothing. When it needs the browser it asks it back
+  (`ask` with kind `back`; "Give back" in the panel is a yes too) and waits at most 15 minutes. When no answer is busy, a click in the page or the address bar takes over by itself. What the user types goes to
   the server encrypted (as the device part in §20), because Cloudflare is in between. The pictures of the page are not hidden from Cloudflare, like the chats.
 - **Logins** (cookies and site storage) are kept encrypted in `browser_logins`, saved when the user gives the browser back or hides it, and after an answer.
   "Forget all logins" deletes them. Passwords are never stored. Signing out closes the browsers; 15 minutes without use does too.
-- **Routes**, all with `?profile=`: `GET /api/browser/now`, `GET /api/browser/frame?after=N` (JPEG, or 204 after 20 s without change),
+- **Routes**, all with `?profile=`: `GET /api/browser/now`, `GET /api/browser/frame?after=N&have=P&light=0|1&dots=D` (JPEG or WebP, empty when picture P is still the newest; 204 after
+  20 s without change; `X-Frame` the number, `X-Page` the state in base64: address, owner, cursor, loading),
   `POST /api/browser/open|save|close|size|control|input|answer|forget`. `now` and `frame` do not count as use for the passkey lock.
 - Calm on sites: the model opens at most one page every 2 seconds. A site that answers 403 or 429 is left alone by the model for 10 minutes, or until the user
   gets in.
 - The model is told that it has a browser and uses it without being asked to (`browse.HINT`).
-- The panel keeps 3 `frame` requests waiting, so pictures follow each other without a trip in between, at most 20 a second.
+- The panel keeps 3 `frame` requests waiting, so pictures follow each other without a trip in between, at most 20 a second. While the page moves they are quick and rough;
+  0.3 seconds after it stands still comes one as sharp as the user's screen, and then nothing until something changes. A slow line gets smaller ones.
+- While someone watches, the cursor goes to what is clicked, and typing and scrolling go at a pace one can follow. Without a watcher they are instant.
+- Beside a chat the page is laid out at least 960 pixels wide and shown smaller, because many sites fall off at the right in a narrow window.
 - Logging in with Google does not work: Google refuses every browser that a program can control. The panel says so there.
 - It does not hide that it is automated and does not go around robot checks. Passkeys on other sites do not work in it.
 
@@ -1049,3 +1062,20 @@ You ask for a picture in a chat; the chat model writes the text for the image mo
   After a refusal by a rule the tool does nothing more in that answer. This can refuse something harmless; a new chat then helps.
 
 Judges: `test_drawing.py`, `js/drawn.test.mjs`, and `drawn` in `browser/run.mjs`.
+
+## 27. Pictures from the web in a chat
+
+"Show me some red cars": the model searches for pictures, and they appear in the answer, each with a link to its website. `chat/coder/webpics.py`, `static/js/found.js`.
+
+- **Who**: everyone, in General and Uncensored, when the profile's web switch is on. Clear Source never gets the tool.
+- **Tool** `show_pictures` `{query, count?}`: at most 6 at once and 12 in one answer, through our own search engine with its strictest filter. A query that could mean sexual pictures
+  of somebody under 18 is not searched.
+- **Dewdrop fetches the pictures itself**, by the way out of the profile (Uncensored: the VPN), so a website never sees who looks. The same address checks as for pages (§12.3): only public
+  addresses, also after a redirect; at most 8 MB each and 12 seconds for all. When a website refuses, the search engine's small copy is used. The same picture is shown once.
+- **Stored** as files of the answer, encrypted like every file: a clean JPEG of at most 1024 pixels with nothing hidden in it, and in the file's text the title, page and query. Deleting the
+  chat deletes them.
+- **The page**: event `found` `{pictures: [{id, title, url, site}]}`; `GET /api/chats/ID` gives them as `found`, not in `files`. The page gets each with `GET /api/files/ID`.
+- **The model** sees them at most 512 pixels wide (about 200 tokens each), with the numbers of §26, so "which is the oldest?" and "make the second one blue" work. In later messages it sees
+  the newest 6, counted apart from photos and made pictures. They count as photos for the rules of §26.
+
+Judges: `test_webpics.py`, `js/found.test.mjs`, `tools/tests/test_webtools.py`.

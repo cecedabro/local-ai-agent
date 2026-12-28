@@ -5,9 +5,10 @@ import httpx
 import pytest
 
 from webtools.errors import ToolError
-from webtools.pages import fetch_page, html_text, is_public, looks_blocked
+from webtools import pages
+from webtools.pages import fetch_page, fetch_picture, html_text, is_public, looks_blocked
 from webtools.pubmed import pmc_id, pubmed_id, pubmed_term, study_type
-from webtools.search import web_search, within
+from webtools.search import picture_search, web_search, within
 
 
 def address(*ips):
@@ -146,3 +147,31 @@ def test_a_pubmed_abstract_is_whole():
     a = _article(ET.fromstring(xml))
     assert a["full"].startswith("Heterogeneity (I2) was low.") and a["full"].endswith("H. pylori was the conclusion.")
     assert len(a["abstract"]) == ABSTRACT_CHARS
+
+
+def test_picture_search():
+    asked = []
+    results = [{"url": "https://cars.example/1", "title": "Red  car", "img_src": "https://cars.example/1.jpg", "thumbnail_src": "//small.example/1.jpg"},
+               {"url": "https://cars.example/2", "img_src": "https://cars.example/1.jpg"}, {"url": "https://x.example/", "img_src": "data:image/png;base64,xx"}, "nonsense",
+               {"url": "javascript:x", "img_src": "https://a.example/a.jpg"}, {"url": "https://b.example/", "title": "", "img_src": "", "thumbnail_src": "https://b.example/s.jpg"}]
+
+    def world(request):
+        asked.append(dict(request.url.params))
+        return httpx.Response(200, json={"results": results})
+    got = ask(world, picture_search, "http://searx", "red cars")
+    assert got == [{"title": "Red car", "url": "https://cars.example/1", "picture": "https://cars.example/1.jpg", "small": "https://small.example/1.jpg"},
+                   {"title": "b.example", "url": "https://b.example/", "picture": "https://b.example/s.jpg", "small": ""}]
+    assert asked == [{"q": "red cars", "categories": "images", "safesearch": "2", "format": "json"}]
+
+
+def test_fetch_a_picture():
+    assert ask(page("PIXELS", "image/jpeg"), fetch_picture, "https://a.example/x.jpg", address("8.8.8.8")) == b"PIXELS"
+    for world in (page(), lambda r: httpx.Response(404, headers={"content-type": "image/png"}), page("x" * (pages.MAX_PICTURE_BYTES + 1), "image/png"),
+                  lambda r: httpx.Response(302, headers={"location": "ftp://a.example/x"})):
+        with pytest.raises(ToolError):
+            ask(world, fetch_picture, "https://a.example/x.jpg", address("8.8.8.8"))
+    with pytest.raises(ToolError, match="not a public address"):
+        ask(page("PIXELS", "image/jpeg"), fetch_picture, "https://nas.example/x.jpg", address("192.168.1.10"))
+    inside = lambda host, _: address("10.0.0.1" if host == "in.example" else "8.8.8.8")()  # noqa: E731
+    with pytest.raises(ToolError, match="not a public address"):
+        ask(lambda r: httpx.Response(302, headers={"location": "https://in.example/x.jpg"}), fetch_picture, "https://a.example/x.jpg", inside)

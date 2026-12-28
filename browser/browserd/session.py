@@ -13,17 +13,22 @@ import secrets
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import Error as PageError, Page, Playwright, Request, Route
 
-from . import rules
+from . import results, rules
 from .proxy import Door
 
 INFO = (Path(__file__).parent / "info.js").read_text().strip()
 READ = (Path(__file__).parent / "page.js").read_text().replace("INFO;", f"{INFO};", 1).split("\n", 1)[1]
-PART = 6000                    # characters of a page that the model gets at once
+MASK = (Path(__file__).parent / "mask.js").read_text().split("\n", 1)[1]
+PART = 4500                    # characters of a page that the model gets at once
 TABS = 5
 FRAME = 0.05                   # at most 20 pictures a second
+STILL = 0.3                    # seconds without movement before the sharp picture is made
+WATCHED = 3.0                  # someone looks when the last question for a picture is this recent: only then things go slow enough to follow
+SHOWN = {"open", "click", "fill", "select", "back", "scroll", "resume"}       # after these the model also gets a picture
 PACE = 2.0                     # seconds between two actions of the model that can open a page: a site is not a race track
 REFUSED, REST = {403, 429}, 10 * 60      # a site that says no is left alone by the model for this long
 KEYS = {"Enter", "Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"}
@@ -41,6 +46,10 @@ class Session:
         self.control = "model"
         self.used = time.monotonic()
         self.sites: list[str] = []             # the sites the user allowed, as of the last action
+        self.free: list[str] = []              # sites a search or the user gave: they may be read, as long as the user has nothing of their own there
+        self.own: set[str] = set()             # sites where the user was: there can be a login
+        self._before: dict[tuple, str] = {}    # the cookies at the moment the user took over
+        self.searches: dict[str, str] = {}     # our own search pages: address -> page
         self.seen: set[str] = set()            # sites the model has read in this answer
         self.pending = ""                      # an address that waits for the user's yes for its site
         self.approved = False                  # may a form be sent now
@@ -51,7 +60,16 @@ class Session:
         self.refused: dict[str, float] = {}    # site -> when it said no
         self.busy = asyncio.Lock()
         self.pages: list[Page] = []
-        self.frame, self.frame_no = b"", 0
+        self.frame, self.frame_no, self.picture_no = b"", 0, 0     # the number also goes up when only the cursor or the address changes
+        self._moving = b""                     # the last picture of the stream
+        self._still: asyncio.Task | None = None
+        self._echoes: list[bytes] = []
+        self._echo_until, self._again = 0.0, 2
+        self.sharp = False
+        self.light, self.dots = False, 1.0     # a slow line gets smaller pictures; how many dots a pixel of the screen has
+        self.watched = -WATCHED
+        self.cursor: dict[str, Any] = {}       # where the model points
+        self.loading = False
         self.new_frame = asyncio.Condition()
         self._due = 0                          # pictures to confirm once someone looks: Chromium sends only a few ahead of that
         self._pace = asyncio.Lock()
@@ -69,7 +87,8 @@ class Session:
         home = self.way == "home"
         self.context = await self.browser.new_context(
             storage_state=state or None, viewport=self.size, accept_downloads=False, service_workers="block",
-            locale="nl-NL" if home else "en-US", timezone_id="Europe/Amsterdam" if home else "UTC")
+            locale="nl-NL" if home else "en-US", timezone_id="Europe/Amsterdam" if home else "UTC", reduced_motion="reduce")
+        self.own = {self._bare(c["domain"]) for c in (state or {}).get("cookies", [])} | {rules.host_of(o["origin"]) for o in (state or {}).get("origins", [])}
         self.context.set_default_timeout(10_000)
         await self.context.route("**/*", self._route)
         self.context.on("page", self._adopt)
@@ -77,11 +96,24 @@ class Session:
         self.context.on("request", self._fetching)
         for over in ("requestfinished", "requestfailed"):
             self.context.on(over, lambda r: self.flying.pop(r, None))
+        self.context.on("requestfailed", lambda r: self._load(False) if r.resource_type == "document" else None)
         await self.context.new_page()
 
     def _fetching(self, r: Request) -> None:
         if r.resource_type in ("document", "xhr", "fetch"):
             self.flying[r] = time.monotonic()
+        try:
+            if r.is_navigation_request() and r.frame.parent_frame is None:
+                self._load(True)
+                if self.control == "user" and rules.host_of(r.url) not in ("", results.HOST):
+                    self.own.add(rules.host_of(r.url))
+        except PageError:                      # a tab that is only just opening
+            pass
+
+    def _load(self, on: bool) -> None:
+        if on != self.loading:
+            self.loading = on
+            self._changed()
 
     def _answered(self, r: Any) -> None:
         """Remember which site refused a page, and forget it when it lets us in again (the user may have solved it)."""
@@ -107,8 +139,35 @@ class Session:
             pass
         await self.door.stop()
 
+    @staticmethod
+    def _bare(domain: str) -> str:
+        return domain.lower().lstrip(".").removeprefix("www.")
+
+    def _is_own(self, host: str) -> bool:
+        """Is this, or a part of it or what it is a part of, a site where the user was?"""
+        return any(host == o or host.endswith("." + o) or o.endswith("." + host) for o in self.own if o)
+
+    def _may(self, url: str) -> bool:
+        """May the model read this page? A site the user allowed, our own search page, or a site that was given and where the user has nothing."""
+        return rules.host_of(url) == results.HOST or rules.on_site(url, self.sites) or (rules.on_site(url, self.free) and not self._is_own(rules.host_of(url)))
+
+    async def _cookies(self) -> dict[tuple, str]:
+        return {(c["name"], c["domain"], c["path"]): c["value"] for c in await self.context.cookies()}
+
+    async def _mark(self) -> None:
+        """Every site that put something in the browser while the user had it can have a login, also one behind the page, such as a school's."""
+        now = await self._cookies()
+        self.own |= {self._bare(k[1]) for k, v in now.items() if self._before.get(k) != v}
+
     async def state(self) -> dict:
-        return await self.context.storage_state(indexed_db=True)
+        """The logins. Not what sites left behind that the model only read."""
+        if self.control == "user":
+            await self._mark()
+        got = await self.context.storage_state(indexed_db=True)
+
+        def keep(host: str) -> bool:
+            return self._is_own(host) or any(host == s or host.endswith("." + s) or s.endswith("." + host) for s in self.sites)
+        return {"cookies": [c for c in got["cookies"] if keep(self._bare(c["domain"]))], "origins": [o for o in got["origins"] if keep(rules.host_of(o["origin"]))]}
 
     @property
     def page(self) -> Page:
@@ -119,6 +178,9 @@ class Session:
     def _adopt(self, page: Page) -> None:
         """A new tab becomes the one that is shown; closing it goes back to the one before."""
         self.pages.append(page)
+        self._changed()
+        page.on("domcontentloaded", lambda p: self._load(False))
+        page.on("framenavigated", lambda f: self._changed() if f.parent_frame is None else None)
         page.on("close", lambda p: self.pages.remove(p) if p in self.pages else None)
         page.on("dialog", lambda d: asyncio.ensure_future(self._dialog(d)))
         if len(self.pages) > TABS:
@@ -134,13 +196,17 @@ class Session:
     async def _route(self, route: Route, request: Request) -> None:
         """The second lock, behind rules.py: with the model at the wheel no page of another site opens and no form is sent without a yes."""
         try:
+            if rules.host_of(request.url) == results.HOST:                          # never goes out
+                body = self.searches.get(request.url) if request.is_navigation_request() else None
+                return await route.fulfill(status=200 if body else 404, content_type="text/html; charset=utf-8", headers=results.HEADERS,
+                                           body=body or results.page("This search is gone. Search again.", [], []))
             if self.control == "model" and request.is_navigation_request():
                 try:
                     top = request.frame.parent_frame is None
                 except PageError:                      # a tab that is only just opening
                     top = True
                 if top and request.url != "about:blank":
-                    if not rules.on_site(request.url, self.sites):
+                    if not self._may(request.url):
                         self.pending = request.url if request.method == "GET" else ""
                         return await route.abort("aborted")
                     if request.method != "GET" and not self.approved:
@@ -158,12 +224,12 @@ class Session:
             self.used = time.monotonic()
             if self.control != "model":
                 return {"needs": {"kind": "control"}}
-            self.sites = [str(s) for s in body.get("sites") or []]
+            self.sites, self.free = [str(s) for s in body.get("sites") or []], [str(s) for s in body.get("free") or []][:200]
             if body.get("first"):
                 self.seen = set()
             self.pending, self.approved, self.sent_blocked = self.pending if body.get("action") == "resume" else "", False, False
             try:
-                if body.get("action") not in ("read", "find", "scroll"):
+                if body.get("action") not in ("read", "find", "scroll", "look", "search"):
                     await asyncio.sleep(max(0.0, self.last_page + PACE - time.monotonic()))
                     self.last_page = time.monotonic()
                 needs = await self._do(str(body.get("action") or ""), body)
@@ -172,7 +238,10 @@ class Session:
                 for last in (False, False, True):          # a page that moves on while we read it: read again, never act again
                     await self._settle()
                     try:
-                        return await self._view(int(body.get("part") or 1), str(body.get("text") or "")[:200] if body.get("action") == "find" else "")
+                        got = await self._view(int(body.get("part") or 1), str(body.get("text") or "")[:200] if body.get("action") == "find" else "", body.get("action") == "look")
+                        if "view" in got and body.get("eyes") and (body.get("action") in SHOWN and got["view"]["site"] != results.HOST or body.get("action") == "look"):
+                            got["view"]["picture"] = await self._glance()
+                        return got
                     except PageError:
                         if last:
                             raise
@@ -197,33 +266,51 @@ class Session:
             url = url if "://" in url else "https://" + url
             if not rules.host_of(url):
                 raise Stop("this is not a web address")
-            if not rules.on_site(url, self.sites):
+            if not self._may(url):
                 self.pending = url
                 return self._site(url)["needs"]
             await self._goto(url)
             return None
+        if action == "search":
+            await self._search(body)
+            return None
         if action == "resume":
             if self.pending:
                 url, self.pending = self.pending, ""
-                if not rules.on_site(url, self.sites):
+                if not self._may(url):
                     self.pending = url
                     return self._site(url)["needs"]
                 await self._goto(url)
             return None
-        if page.url != "about:blank" and not rules.on_site(page.url, self.sites):
+        if page.url != "about:blank" and not self._may(page.url):
             return self._site(page.url)["needs"]
-        if action in ("read", "find"):
+        if action == "look" and body.get("element") is not None:
+            await (await self._element(body["element"])).scroll_into_view_if_needed(timeout=3000)
+        if action in ("read", "find", "look"):
             return None
         if action == "back":
             await page.go_back(wait_until="commit")
             return None
         if action == "scroll":
             await page.mouse.move(self.size["width"] / 2, self.size["height"] / 2)
-            await page.mouse.wheel(0, self.size["height"] * (-3 if body.get("up") else 3))
+            steps = 12 if self._is_watched() else 1
+            for _ in range(steps):
+                await page.mouse.wheel(0, self.size["height"] * (-3 if body.get("up") else 3) / steps)
+                await asyncio.sleep(0.03 if steps > 1 else 0)
             return None
         if action in ("click", "fill", "select"):
             return await self._use(action, body)
         raise Stop("this action does not exist")
+
+    async def _search(self, body: dict) -> None:
+        """Show what Dewdrop's search engine found."""
+        query = " ".join(str(body.get("query") or "").split())[:300]
+        at = results.address(query)
+        self.searches.pop(at, None)
+        self.searches[at] = results.page(query, body.get("results") or [], body.get("pictures") or [])
+        while len(self.searches) > 20:
+            self.searches.pop(next(iter(self.searches)))
+        await self.page.goto(at, wait_until="commit", timeout=10_000)
 
     async def _goto(self, url: str) -> None:
         self._resting(url)
@@ -244,13 +331,16 @@ class Session:
     async def _use(self, action: str, body: dict) -> dict | None:
         el = await self._element(body.get("element"))
         info = await el.evaluate(INFO)
+        host = rules.host_of(self.page.url)
+        if action == "fill" and not rules.on_site(self.page.url, self.sites):       # reading a given site is free, telling it something is not
+            return {"kind": "site", "site": host, "again": True}
         text, enter = str(body.get("text") or "")[:4000], bool(body.get("enter"))
         if action == "fill":
             verdict = rules.fill(info, text, enter, self.seen <= {rules.host_of(self.page.url)})
         elif action == "select" and info["kind"] != "select":
             raise Stop("this is not a list to choose from")
         else:
-            verdict = rules.click(info)
+            verdict = rules.OK if host == results.HOST else rules.click(info)
         if verdict not in (rules.OK, rules.ASK):
             raise Stop(verdict)
         if verdict == rules.ASK:
@@ -261,8 +351,15 @@ class Session:
                 return {"kind": "action", "token": self.ask[0], "site": rules.host_of(self.page.url), "do": action, "enter": enter,
                         "name": info["name"][:120] or info["kind"], "text": text}
             self.ask, self.approved = None, True
+            self.own.add(host)                                                     # what the user said yes to, such as a full basket, is theirs
+        await self._point(el, action)
         if action == "fill":
-            await el.fill(text)
+            if self._is_watched() and len(text) <= 60 and "\n" not in text:
+                await el.fill("")
+                await el.press_sequentially(text, delay=22)
+            else:
+                await el.fill(text)
+            await el.evaluate("(e) => { e.__model = 'value' in e ? e.value : e.textContent; }")
             if enter:
                 await el.press("Enter", no_wait_after=True)
         elif action == "select":
@@ -270,6 +367,57 @@ class Session:
         else:
             await el.click(no_wait_after=True)
         return None
+
+    async def _point(self, el: Any, do: str) -> None:
+        """Show who looks where the model is going to click or type, and give them a moment to see it."""
+        try:
+            await el.scroll_into_view_if_needed(timeout=2000)
+            box = await el.bounding_box()
+        except PageError:
+            return
+        if box:
+            self.cursor = {"x": round(box["x"] + box["width"] / 2), "y": round(box["y"] + box["height"] / 2), "w": round(box["width"]), "h": round(box["height"]), "do": do,
+                           "n": self.cursor.get("n", 0) + 1}
+            self._changed()
+            if self._is_watched():
+                await asyncio.sleep(0.45)
+
+    async def _glance(self) -> str:
+        """The part of the page that is on the screen, as a JPEG for the model; Dewdrop makes it smaller. What the user typed in fields is dots in it."""
+        page, masked = self.page, []
+        try:
+            for frame in page.frames[:12]:
+                try:
+                    if not frame.is_detached() and await frame.evaluate(MASK, True):
+                        masked.append(frame)
+                except PageError:
+                    if frame is page.main_frame:
+                        return ""
+            data = await self._shoot(page, "jpeg", 80, 1.0)
+            return base64.b64encode(data).decode() if self.control == "model" and self._may(page.url) else ""
+        except (PageError, asyncio.TimeoutError):
+            return ""
+        finally:
+            for frame in masked:
+                try:
+                    await frame.evaluate(MASK, False)
+                except PageError:
+                    pass
+
+    async def _shoot(self, page: Page, kind: str, quality: int, scale: float) -> bytes:
+        cdp = await self.context.new_cdp_session(page)
+        self._echo_until = time.monotonic() + 6
+        try:
+            at = (await cdp.send("Page.getLayoutMetrics"))["cssVisualViewport"]
+            got = await asyncio.wait_for(cdp.send("Page.captureScreenshot", {"format": kind, "quality": quality, "clip": {
+                "x": at["pageX"], "y": at["pageY"], "width": self.size["width"], "height": self.size["height"], "scale": scale}}), 5)
+            return base64.b64decode(got["data"])
+        finally:
+            self._echo_until = time.monotonic() + 0.4
+            try:
+                await cdp.detach()
+            except PageError:
+                pass
 
     async def _settle(self) -> None:
         """Until the page is quiet, at most a few seconds: nothing on its way that could fill it, and the same content for a moment. Waiting for
@@ -303,7 +451,7 @@ class Session:
                 return "\n".join(lines[j] for j in keep)[:PART]
         return ""
 
-    async def _view(self, part: int, find: str = "") -> dict:
+    async def _view(self, part: int, find: str = "", bare: bool = False) -> dict:
         if self.control != "model":
             return {"needs": {"kind": "control"}}
         if self.pending:
@@ -313,12 +461,14 @@ class Session:
             raise Stop("no page is open yet; open one first")
         if page.url.startswith("chrome-error:"):
             raise Stop("this site can't be reached")
-        if not rules.on_site(page.url, self.sites):      # a redirect to another site: nothing of it goes to the model yet
+        if not self._may(page.url):                      # a redirect to another site: nothing of it goes to the model yet
             return self._site(page.url)
         self._resting(page.url)
+        if bare:                                         # only a picture: the numbers of the last text stay good
+            return {"view": {"url": page.url, "site": rules.host_of(page.url), "title": (await page.title())[:200], "part": 1, "parts": 1, "text": "", "note": ""}}
         texts, views, n = [], [], 1
         for frame in page.frames[:12]:
-            if frame.is_detached() or (frame is not page.main_frame and not rules.on_site(frame.url, self.sites)):
+            if frame.is_detached() or (frame is not page.main_frame and not self._may(frame.url)):
                 continue
             try:
                 handle = await frame.evaluate_handle(READ, n)
@@ -330,10 +480,11 @@ class Session:
             views.append((n, count, handle))
             texts.append(text)
             n += count
-        if self.control != "model" or not rules.on_site(page.url, self.sites):       # it changed while we were reading
+        if self.control != "model" or not self._may(page.url):                       # it changed while we were reading
             return {"needs": {"kind": "control"}} if self.control != "model" else self._site(page.url)
         self.views = views
-        self.seen.add(rules.host_of(page.url))
+        if rules.host_of(page.url) != results.HOST:
+            self.seen.add(rules.host_of(page.url))
         text = "\n".join(t for t in texts if t)
         if find:
             text = self._about(text, find) or f"Nothing on this page about \u201c{find}\u201d. Use browser_read to see the page."
@@ -351,8 +502,13 @@ class Session:
 
     # ------------------------------------------------------------------ the user's side
     async def take(self, who: str) -> None:
+        if who == "user" and self.control != "user":
+            self._before = await self._cookies()
+        elif who == "model" and self.control == "user":
+            await self._mark()
         self.control, self.used = who, time.monotonic()
-        self.pending, self.ask, self.approved = "", None, False
+        self.pending, self.ask, self.approved, self.cursor = "", None, False, {"n": self.cursor.get("n", 0)}
+        self._changed()
 
     async def input(self, events: list) -> None:
         """Mouse, keys and text of the user. Only while they have control."""
@@ -384,6 +540,8 @@ class Session:
                     if not url.startswith(("http://", "https://")) or not rules.host_of(url):
                         raise Stop("this is not a web address")
                     await page.goto(url, wait_until="commit", timeout=25_000)
+                elif t == "results":
+                    await self._search(e)
                 elif t == "back":
                     await page.go_back(wait_until="commit")
                 elif t == "reload":
@@ -396,7 +554,7 @@ class Session:
                     raise Stop("this site can't be reached") from err
 
     async def resize(self, width: int, height: int) -> None:
-        size = {"width": min(max(width, 320), 1440), "height": min(max(height, 320), 1000)}
+        size = {"width": min(max(width, 320), 1920), "height": min(max(height, 320), 1600)}
         if size == self.size:
             return                                                                 # the page would lay itself out again for nothing
         self.size = size
@@ -417,20 +575,64 @@ class Session:
         self._cdp, self._cdp_page, self._due = await self.context.new_cdp_session(page), page, 0
         cdp = self._cdp
         cdp.on("Page.screencastFrame", lambda p: asyncio.ensure_future(self._got(cdp, p)))
-        await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 60, "maxWidth": self.size["width"], "maxHeight": self.size["height"]})
+        part = 0.6 if self.light else 1
+        await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 40 if self.light else 55, "maxWidth": round(self.size["width"] * part), "maxHeight": round(self.size["height"] * part)})
 
     async def _got(self, cdp: Any, params: dict) -> None:
         if cdp is not self._cdp:
             return
-        async with self.new_frame:
-            self.frame, self.frame_no = base64.b64decode(params["data"]), self.frame_no + 1
-            self.new_frame.notify_all()
+        data = base64.b64decode(params["data"])
+        if time.monotonic() < self._echo_until:
+            # Making a sharp picture makes Chromium send the page once more, a hair different. That is no movement. The first time we look once more,
+            # because something real could have changed at that very moment; then the echo is the same as the one before.
+            if data not in self._echoes and self._again > 0:
+                self._again -= 1
+                self._sharpen()
+            self._echoes, self._moving = [*self._echoes[-3:], data], data
+        elif data != self._moving:
+            self._moving, self.sharp, self._again = data, False, 2
+            self._changed(data)
+            self._sharpen()
         async with self._pace:                                                     # one by one: they come a few at a time
             await asyncio.sleep(FRAME)
         if cdp is self._cdp:
             self._cast_id, self._due = params["sessionId"], self._due + 1
             if self.lookers:                                                       # someone waits already: the next one may come
                 await self._confirm()
+
+    def _is_watched(self) -> bool:
+        return self.lookers > 0 or time.monotonic() - self.watched < WATCHED
+
+    def _changed(self, picture: bytes = b"") -> None:
+        """Wake whoever looks: a new picture, or only another address, cursor or owner."""
+        self.frame_no += 1
+        if picture:
+            self.frame, self.picture_no = picture, self.picture_no + 1
+
+        async def tell() -> None:
+            async with self.new_frame:
+                self.new_frame.notify_all()
+        asyncio.ensure_future(tell())
+
+    def _sharpen(self) -> None:
+        """Movement goes out quick and rough. Once it stands still, one picture as sharp as the screen of who looks."""
+        if self._still:
+            self._still.cancel()
+        self._still = asyncio.ensure_future(self._make_sharp())
+
+    async def _make_sharp(self) -> None:
+        await asyncio.sleep(STILL)
+        page, before = self.page if self.pages else None, self.picture_no
+        if page is None or not self._is_watched() or page.is_closed():
+            return
+        try:
+            data = await self._shoot(page, "webp", 60 if self.light else 78, min(self.dots, 1.5 if self.light else 2.0))
+        except (PageError, asyncio.TimeoutError):
+            return
+        if self.picture_no == before and self.pages and page is self.page:
+            self.sharp = True
+            if data != self.frame:
+                self._changed(data)
 
     async def _confirm(self) -> None:
         while self._due:
@@ -440,24 +642,34 @@ class Session:
             except PageError:
                 pass
 
-    async def look(self, after: int, wait: float) -> tuple[int, bytes] | None:
+    async def look(self, after: int, wait: float, have: int = 0, light: bool = False, dots: float = 1.0) -> tuple[int, bytes, dict] | None:
         """The newest picture of the page, once it is newer than number `after`; None when nothing changed for `wait` seconds. The panel has a few
-        of these waiting at once, so the next picture never has to wait for a question to come from far."""
+        of these waiting at once, so the next picture never has to wait for a question to come from far. `have`: the picture it shows already, which is not sent again."""
         self.lookers += 1
+        self.watched = time.monotonic()
+        dots = min(max(dots, 1.0), 3.0)
+        if (light, dots) != (self.light, self.dots):
+            self.light, self.dots, self._cdp_page = light, dots, None
+        elif self.frame and not self.sharp and (self._still is None or self._still.done()):        # nobody looked when it stood still
+            self._sharpen()
         try:
             async with self._casting:
                 await self._cast()
             async with self.new_frame:
-                await asyncio.wait_for(self.new_frame.wait_for(lambda: self.frame_no > after), wait)
+                await asyncio.wait_for(self.new_frame.wait_for(lambda: self.frame and self.frame_no > after), wait)
         except (asyncio.TimeoutError, PageError):
-            if self.frame_no <= after:
+            if self.frame_no <= after or not self.frame:
                 return None
         finally:
             self.lookers -= 1
-        return self.frame_no, self.frame
+            self.watched = time.monotonic()
+        return self.frame_no, b"" if have >= self.picture_no else self.frame, {**await self.about(), "picture": self.picture_no}
 
     async def about(self) -> dict:
         url = self.pages[-1].url if self.pages else ""
-        return {"control": self.control, "url": "" if url == "about:blank" else url, "site": rules.host_of(url), "tabs": len(self.pages), **self.size}
+        site = rules.host_of(url)
+        query = parse_qs(urlsplit(url).query).get("q", [""])[0] if site == results.HOST else ""
+        return {"control": self.control, "url": "" if url == "about:blank" or url.startswith("chrome-error:") else url, "site": site, "query": query, "tabs": len(self.pages), "loading": self.loading,
+                "cursor": self.cursor if self.cursor.get("do") else None, **self.size}
 
 

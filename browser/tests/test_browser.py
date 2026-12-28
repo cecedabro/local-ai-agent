@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
+import json
 import os
 import socket
 import threading
@@ -12,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 import uvicorn
+from PIL import Image
 
 from browserd import rules
 from browserd.app import create_app
@@ -31,6 +35,8 @@ PAGES = {"/": SHOP, "/bike": "<title>Bike</title>Blue bike, 100 euro", "/find": 
          "/x": "<title>Other</title>Other shop text", "/in": "<title>In</title>Welcome back", "/login":
          '<title>Login</title><form method="post" action="/dologin"><input id="u" name="u" autofocus><input id="p" type="password" name="p"><button>Log in</button></form>',
          "/inside": "<title>t</title><script>fetch('http://127.0.0.1:%d/v1/x').then(()=>document.title='GOT IN',()=>document.title='kept out')</script>x",
+         "/form": "<title>Form</title><style>*{font:40px monospace;margin:0;outline:0;caret-color:transparent}</style><input id=a aria-label=mijn value='mine'><input type=search value='find'><textarea>note</textarea>",
+         "/box": "<title>Box</title><style>body{margin:0;background:#fff}div{width:200px;height:200px;background:red}</style><div></div><p style='height:3000px'>x</p>",
          "/spin": "<title>Spin</title><p id=a>0</p><script>setInterval(()=>a.textContent=performance.now(),16)</script>",
          "/late": "<title>Late</title><p id=a>empty</p><script>fetch('/slow').then(r=>r.text()).then(t=>a.textContent=t)</script>", "/slow": "arrived late",
          "/noisy": "<title>Noisy</title>x<script>setInterval(()=>new Image().src='/ad?'+Math.random(),100)</script>",
@@ -53,6 +59,8 @@ class Site(BaseHTTPRequestHandler):
             return
         body = PAGES.get(path, "nothing").encode()
         self.send_response(403 if path == "/no" else 200)
+        if path == "/tracked":
+            self.send_header("Set-Cookie", "track=1; Path=/")
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -384,3 +392,136 @@ def test_sites():
         assert not rules.on_site(url, ["shop.example"])
 
 
+
+
+# ---------------------------------------------------------------- searching, sites that were given, and what the model and the user see
+FOUND = [{"title": "Blue <b>bike</b>", "url": "http://shop.example/bike", "snippet": "<script>alert(1)</script> 100 euro"}, {"title": "Other", "url": "http://other.example/x", "snippet": ""},
+         {"title": "evil", "url": "javascript:alert(1)"}, "nonsense"]
+
+
+def look(b, after=0, **kw):
+    r = b.http.get(f"/v1/{SID}/frame", params={"after": after, "wait": 3, **kw})
+    return r, json.loads(base64.b64decode(r.headers["X-Page"])) if r.status_code == 200 else {}
+
+
+def until(b, good, **kw):
+    """The first answer to the panel that is `good`."""
+    n, seen, end = 0, [], time.monotonic() + 6
+    while time.monotonic() < end:
+        r, page = look(b, n, **kw)
+        if r.status_code == 200:
+            n = int(r.headers["X-Frame"])
+            if good(r, page):
+                return r, page
+            seen.append((r.headers["content-type"], page))
+    raise AssertionError(seen[-5:])
+
+
+def test_our_own_search_page(b):
+    b.sites = []
+    v = b.see("search", query="blue  bikes & co", results=FOUND, pictures=[{"title": "A bike", "url": "http://shop.example/bike", "small": "https://pics.example/1.jpg"}])
+    assert v["site"] == "search.dewdrop" and v["title"] == "blue bikes & co"
+    assert 'link "Blue <b>bike</b>"' in v["text"] and "<script>alert(1)</script> 100 euro" in v["text"] and "evil" not in v["text"], "what a website wrote is text"
+    assert not Site.asked, "the search went nowhere from here"
+    assert b.do("control", to="user").json()["query"] == "blue bikes & co"
+    b.do("input", events=[{"t": "results", "query": "tea", "results": [], "pictures": []}])                       # what Dewdrop makes of words in the address bar
+    assert b.do("control", to="model").json()["query"] == "tea" and "Nothing found" in b.see("read")["text"]
+
+
+def test_a_given_site_may_be_read_but_not_told_anything(b):
+    b.sites = []
+    v = b.see("search", query="bikes", results=FOUND, free=["shop.example"])
+    assert b.act("click", element=b.number(v, "Other"), free=["shop.example"])["needs"] == {"kind": "site", "site": "other.example"}
+    v = b.see("read", free=["shop.example"])
+    assert "100 euro" in b.see("click", element=b.number(v, "Blue <b>bike</b>"), free=["shop.example"])["text"], "no question for a page that a search gave"
+    v = b.see("open", url="http://shop.example/", free=["shop.example"])
+    n = b.number(v, "Zoek een fiets")
+    assert b.act("fill", element=n, text="blauw", free=["shop.example"])["needs"] == {"kind": "site", "site": "shop.example", "again": True}
+    b.sites = ["shop.example"]
+    b.see("fill", element=n, text="blauw")
+    b.sites = []
+    assert b.act("read")["needs"]["kind"] == "site", "not given in this answer: ask"
+
+
+def test_a_site_where_the_user_was_is_asked(b):
+    b.sites = []
+    b.see("open", url="http://shop.example/bike", free=["shop.example"])
+    b.do("control", to="user")
+    b.do("input", events=[{"t": "go", "url": "http://shop.example/login"}])
+    time.sleep(0.6)
+    b.do("input", events=[{"t": "text", "text": "cedric"}, {"t": "key", "key": "Enter"}])
+    time.sleep(0.6)
+    b.do("control", to="model")
+    assert b.act("read", free=["shop.example"])["needs"] == {"kind": "site", "site": "shop.example"}, "there is a login now"
+    state = b.http.get(f"/v1/{SID}/state").json()
+    assert [c["name"] for c in state["cookies"]] == ["login"]
+    b.http.delete(f"/v1/{SID}")
+    b.start(state)                                                                    # and it is still known in a new browser
+    assert b.act("open", url="http://shop.example/", free=["shop.example"])["needs"]["kind"] == "site"
+
+
+def test_what_a_read_site_leaves_behind_is_not_kept(b):
+    b.sites = []
+    b.see("open", url="http://shop.example/tracked", free=["shop.example"])
+    assert b.http.get(f"/v1/{SID}/state").json()["cookies"] == []
+    b.sites = ["shop.example"]
+    b.see("read")
+    assert [c["name"] for c in b.http.get(f"/v1/{SID}/state").json()["cookies"]] == ["track"]
+
+
+def test_the_model_gets_a_picture(b):
+    assert "picture" not in b.see("open", url="http://shop.example/box")
+    v = b.see("open", url="http://shop.example/box", eyes=True)
+    im = Image.open(io.BytesIO(base64.b64decode(v["picture"]))).convert("RGB")
+    assert im.size == (1100, 760) and im.getpixel((100, 100))[0] > 200 > im.getpixel((100, 100))[1] and im.getpixel((300, 100))[1] > 200
+    im = Image.open(io.BytesIO(base64.b64decode(b.see("scroll", eyes=True)["picture"]))).convert("RGB")
+    assert im.getpixel((100, 100))[1] > 200, "the part of the page that is on the screen"
+    assert "picture" not in b.see("read", eyes=True) and "picture" not in b.see("find", text="x", eyes=True)
+    v = b.see("look", eyes=True)
+    assert v["picture"] and v["text"] == ""
+    b.do("control", to="user")
+    assert b.act("look", eyes=True) == {"needs": {"kind": "control"}}
+
+
+def test_what_the_user_typed_is_dots_in_it(b):
+    def ink(v, y):
+        im = Image.open(io.BytesIO(base64.b64decode(v["picture"]))).convert("L").crop((4, y + 8, 480, y + 42))
+        return hash(im.point(lambda p: 255 if p > 128 else 0).tobytes())
+    v = b.see("open", url="http://shop.example/form", eyes=True)
+    first = ink(v, 0)
+    b.do("control", to="user")
+    b.do("input", events=[{"t": "down", "x": 300, "y": 20}, {"t": "up", "x": 300, "y": 20}, {"t": "key", "key": "End"}, {"t": "key", "key": "Backspace"}, {"t": "text", "text": "Q"}])
+    b.do("control", to="model")
+    v = b.see("look", eyes=True)
+    assert ink(v, 0) == first, "minQ looks the same as mine: four dots"
+    n = b.number(b.see("read"), "mijn")
+    ask = b.act("fill", element=n, text="seen")["needs"]
+    b.see("fill", element=n, text="seen", approval=ask["token"])
+    assert ink(b.see("look", eyes=True), 0) != first, "what the model typed itself it may see"
+
+
+def test_sharp_when_it_stands_still(b):
+    b.see("open", url="http://shop.example/box")
+    r, page = until(b, lambda r, p: r.headers["content-type"] == "image/webp", dots=2)
+    assert Image.open(io.BytesIO(r.content)).size == (2200, 1520) and page["url"] == "http://shop.example/box"
+    quiet, _ = look(b, int(r.headers["X-Frame"]), wait=1.5, dots=2)
+    assert quiet.status_code == 204, "and then it is quiet"
+    b.do("control", to="user")
+    r, page = look(b, int(r.headers["X-Frame"]), have=page["picture"], dots=2)
+    assert r.content == b"" and page["control"] == "user", "the same picture is not sent twice"
+
+
+def test_a_slow_line_gets_smaller_pictures(b):
+    b.see("open", url="http://shop.example/spin")
+    r, _ = until(b, lambda r, p: Image.open(io.BytesIO(r.content)).width < 700, light=1)
+    assert r.headers["content-type"] == "image/jpeg"
+
+
+def test_who_looks_sees_where_the_model_clicks(b):
+    v = b.see("open", url="http://shop.example/")
+    look(b)
+    with ThreadPoolExecutor(1) as pool:
+        click = pool.submit(b.act, "click", element=b.number(v, "Toon meer"))
+        _, page = until(b, lambda r, p: p["cursor"])
+        assert "view" in click.result()
+    assert page["cursor"]["do"] == "click" and 0 < page["cursor"]["x"] < 1100 and 0 < page["cursor"]["y"] < 760

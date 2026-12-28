@@ -2,6 +2,9 @@
 
 Newest first. Every change here reaches both Dewdrop and the homelab assistant.
 
+## 2026-12-28
+- New: `picture_search` (always with the strictest filter) and `fetch_picture`, for Dewdrop's pictures from the web. `web_search` works as before.
+
 ## 2026-12-25
 - New: `names.py` with `by_name`, the address check for the way through the VPN. It came from Dewdrop, whose browser now uses it too.
 - `check_boundaries.py` also keeps Dewdrop's browser apart.

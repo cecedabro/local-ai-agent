@@ -20,6 +20,7 @@ from .errors import ToolError
 USER_AGENT = "Dewdrop/1.0 (private research assistant)"
 MAX_BYTES = 2_000_000          # a page larger than this is cut
 MAX_PDF_BYTES = 8_000_000      # a larger PDF is refused: half a PDF cannot be read
+MAX_PICTURE_BYTES = 8_000_000
 MAX_REDIRECTS = 3
 PAGE_CHARS = 8_000             # "text": enough of a page for a model
 FULL_CHARS = 60_000            # "full": for a caller that picks the relevant part itself
@@ -176,4 +177,26 @@ async def fetch_page(client: httpx.AsyncClient, url: str, resolve: Callable = so
         if content_type in HTML_TYPES and len(text) < EMPTY_TEXT and len(body) > EMPTY_BODY:
             raise ToolError("this page shows its text only in a browser")
         return {"title": title or host, "url": url, "text": text[:PAGE_CHARS], "full": text[:FULL_CHARS]}
+    raise ToolError("too many redirects")
+
+
+async def fetch_picture(client: httpx.AsyncClient, url: str, resolve: Callable = socket.getaddrinfo, *, user_agent: str = USER_AGENT, timeout: float = 8) -> bytes:
+    """The bytes of a public picture, not looked at yet: whoever opens them has to check that it is one. Raises ToolError."""
+    for _ in range(MAX_REDIRECTS + 1):
+        _check_address(url, resolve, None, False)
+        try:
+            async with client.stream("GET", url, headers={"User-Agent": user_agent, "Accept": "image/webp,image/jpeg,image/png"}, follow_redirects=False, timeout=timeout) as response:
+                if response.status_code in REDIRECTS and response.headers.get("location"):
+                    url = urljoin(url, response.headers["location"])
+                    continue
+                if response.status_code != 200 or not response.headers.get("content-type", "").lower().startswith("image/"):
+                    raise ToolError(f"no picture (answer {response.status_code})")
+                raw = bytearray()
+                async for chunk in response.aiter_bytes():
+                    raw += chunk
+                    if len(raw) > MAX_PICTURE_BYTES:
+                        raise ToolError("this picture is too large")
+                return bytes(raw)
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
+            raise ToolError(f"could not load the picture ({type(e).__name__})") from e
     raise ToolError("too many redirects")
