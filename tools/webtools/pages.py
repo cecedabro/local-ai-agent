@@ -20,7 +20,7 @@ from .errors import ToolError
 USER_AGENT = "Dewdrop/1.0 (private research assistant)"
 MAX_BYTES = 2_000_000          # a page larger than this is cut
 MAX_PDF_BYTES = 8_000_000      # a larger PDF is refused: half a PDF cannot be read
-MAX_PICTURE_BYTES = 8_000_000
+MAX_PICTURE_BYTES = 5_000_000
 MAX_REDIRECTS = 3
 PAGE_CHARS = 8_000             # "text": enough of a page for a model
 FULL_CHARS = 60_000            # "full": for a caller that picks the relevant part itself

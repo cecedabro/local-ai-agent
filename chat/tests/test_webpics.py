@@ -1,13 +1,15 @@
 """Pictures from the web in a chat (chat/SPEC.md §27): who fetches them, what is kept, what the model and the page get. Made-up pictures only. Human-owned."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import time
 
 import pytest
 from PIL import Image, ImageDraw
 
-from coder import context, webpics
+from coder import context, files, webpics
 from test_accept_core import H, client, gw, invite_user, login, make_client, new_chat, send  # noqa: F401
 from webtools.errors import ToolError
 
@@ -118,3 +120,35 @@ def test_tiny_and_broken_pictures_are_left_out():
     for bad in (made(1, (140, 900)), b"<html>", b""):
         with pytest.raises(webpics.files.FileError):
             webpics._clean(bad)
+
+
+def test_large_pictures_do_not_fill_the_memory(monkeypatch):
+    """2026-12-28: twelve large photos, unpacked at the same time, took 2 GB of Dewdrop's 512 MB."""
+    def photo(kind, size):
+        out = io.BytesIO()
+        Image.new("RGB", size, "red").save(out, kind)
+        return out.getvalue()
+    big = photo("JPEG", (6000, 4000))
+    assert files.open_picture(big, near=1024).size == (3000, 2000), "read smaller at once, but never below what is asked"
+    assert files.open_picture(big).size == (6000, 4000), "a photo of the user stays as it is"
+    with pytest.raises(files.FileError):
+        webpics._clean(photo("PNG", (4000, 3200)))
+    now, most = [0], [0]
+
+    def clean(data):
+        now[0] += 1
+        most[0] = max(most[0], now[0])
+        time.sleep(0.01)
+        now[0] -= 1
+        return data, 0
+
+    async def fetch(c, url, **options):
+        return b"x"
+    monkeypatch.setattr(webpics, "_clean", clean)
+    monkeypatch.setattr(webpics, "fetch_picture", fetch)
+
+    async def two_answers():
+        found = [{"picture": "a", "small": "", "title": "", "url": ""}] * 12
+        await asyncio.gather(*(webpics.fetch(found, 6, None, {}) for _ in range(2)))
+    asyncio.run(two_answers())
+    assert most[0] == 1, "one at a time, also for two answers"

@@ -288,13 +288,21 @@ def fence(text: str) -> str:
     return "```"
 
 
-def open_picture(data: bytes) -> Image.Image:
-    """Only the pixels of a picture, upright: no place, camera or name that was hidden in the file."""
+def open_picture(data: bytes, near: int = 0, most: int = PICTURE_PIXELS) -> Image.Image:
+    """Only the pixels of a picture, upright: no place, camera or name that was hidden in the file. `near`: a JPEG may come out smaller, but not smaller
+    than this, which takes far less memory. `most`: the most pixels of one that has to be unpacked whole."""
     try:
         with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as im:
             if im.width * im.height > PICTURE_PIXELS:
                 raise FileError(413, "This photo is too big.")
-            im = ImageOps.exif_transpose(im).convert("RGBA")
+            if near and im.format == "JPEG":
+                im.draft("RGB", (near, near))
+            if im.width * im.height > most:
+                raise FileError(413, "This photo is too big.")
+            ImageOps.exif_transpose(im, in_place=True)
+            if not im.has_transparency_data:
+                return im.convert("RGB")
+            im = im.convert("RGBA")
     except (TypeError, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         raise FileError(415, "This file is not a photo that Dewdrop can open.") from None
     flat = Image.new("RGB", im.size, "white")
