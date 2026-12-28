@@ -1,6 +1,7 @@
 """Stands in for the browser service (browser/) in Dewdrop's tests: the same HTTP protocol, one made-up shop, no Chromium. Human-owned."""
 from __future__ import annotations
 
+import base64
 import io
 import json
 import threading
@@ -21,6 +22,7 @@ class FakeBrowser:
         self.open: dict[str, dict] = {}
         self.acts: list[dict] = []
         self.inputs: list = []
+        self.old = False                       # a service of before 2026-12-28
         self.starts: list[dict] = []
         fake = self
 
@@ -55,15 +57,18 @@ class FakeBrowser:
                 if what == "state":
                     return self._send(200, s["state"])
                 if what == "frame":
-                    if int(parse_qs(at.query)["after"][0]) >= s["n"]:
+                    q = {k: v[0] for k, v in parse_qs(at.query).items()}
+                    if int(q["after"]) >= s["n"]:
                         time.sleep(0.2)
                         return self._send(204)
-                    return self._send(200, raw=JPEG, headers={"X-Frame": str(s["n"])})
+                    page = base64.b64encode(json.dumps({**fake.about(s), "picture": 1}).encode()).decode()
+                    return self._send(200, raw=b"" if int(q.get("have") or 0) >= 1 else JPEG, headers={"X-Frame": str(s["n"]), **({} if fake.old else {"X-Page": page}), "Content-Type": "image/jpeg"})
                 if what == "act":
                     fake.acts.append(body)
                     return self._send(200, fake.act(s, body))
                 if what == "control":
                     s["control"] = body["to"]
+                    s["n"] += 1
                 if what == "input":
                     if s["control"] != "user":
                         return self._send(409, {"error": "take over first"})
@@ -71,10 +76,12 @@ class FakeBrowser:
                     s["n"] += 1
                     for e in body["events"]:
                         if e["t"] == "go":
-                            s["url"] = e["url"]
+                            s["url"], s["query"] = e["url"], ""
+                        if e["t"] == "results":
+                            s["url"], s["query"] = "https://search.dewdrop/", e["query"]
                         if e["t"] == "text":
                             s["state"] = {"cookies": [{"name": "login", "value": "SECRET-COOKIE"}], "origins": []}
-                self._send(200, {"control": s["control"], "url": s["url"], "site": "", "tabs": 1, "width": 800, "height": 600})
+                self._send(200, fake.about(s))
             do_GET = do_PUT = do_POST = do_DELETE = _go
 
             def log_message(self, *a):
@@ -83,17 +90,27 @@ class FakeBrowser:
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    @staticmethod
+    def about(s: dict) -> dict:
+        return {"control": s["control"], "url": s["url"], "query": s.get("query", ""), "site": "", "tabs": 1, "loading": False, "cursor": s.get("cursor"), "width": 800, "height": 600}
+
     def act(self, s: dict, body: dict) -> dict:
         if s["control"] == "user":
             return {"needs": {"kind": "control"}}
-        if "shop.example" not in body["sites"]:
+        if body["action"] == "search":
+            s.update(url="https://search.dewdrop/", query=body["query"], n=s["n"] + 1)
+            text = " ".join(f'[{i} link "{r["title"]}"]' for i, r in enumerate(body["results"], 1))
+            return {"view": {"url": s["url"], "site": "search.dewdrop", "title": body["query"], "part": 1, "parts": 1, "text": text, "note": ""}}
+        if body["action"] == "fill" and "shop.example" not in body["sites"]:
+            return {"needs": {"kind": "site", "site": "shop.example", "again": True}}
+        if "shop.example" not in body["sites"] + body["free"]:
             return {"needs": {"kind": "site", "site": "shop.example"}}
         if body["action"] == "click" and body.get("approval") != "token-1":
             return {"needs": {"kind": "action", "token": "token-1", "site": "shop.example", "do": "click", "name": "Plaats bod", "text": "", "enter": False}}
-        s["url"] = "https://shop.example/"
-        s["n"] += 1
+        s.update(url="https://shop.example/", query="", n=s["n"] + 1, cursor={"x": 400, "y": 300, "w": 80, "h": 30, "do": body["action"], "n": s["n"]})
         title = "Bid placed" if body["action"] == "click" else "Shop"
-        return {"view": {"url": s["url"], "site": "shop.example", "title": title, "part": 1, "parts": 1, "text": 'Bikes [1 button "Plaats bod"]', "note": ""}}
+        return {"view": {"url": s["url"], "site": "shop.example", "title": title, "part": 1, "parts": 1, "text": 'Bikes [1 button "Plaats bod"]', "note": "",
+                         **({"picture": base64.b64encode(JPEG).decode()} if body.get("eyes") else {})}}
 
     def close(self) -> None:
         self.server.shutdown()

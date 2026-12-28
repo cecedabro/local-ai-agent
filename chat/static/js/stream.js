@@ -526,8 +526,9 @@ export function trailHtml(steps, open = false) {
   if (!steps.some((s) => s.kind === "plan")) {
     const n = steps.filter((s) => s.kind === "search").length, m = steps.filter((s) => s.kind === "read" || s.kind === "open").length;
     const found = steps.filter((s) => s.kind === "search").reduce((a, s) => a + (Number(s.found) || 0), 0);
-    const sum = `Searched ${n} time${n === 1 ? "" : "s"}` + (found ? ` · ${found} result${found === 1 ? "" : "s"}` : "") +
-      (m ? ` · read ${m} page${m === 1 ? "" : "s"}` : "");
+    const read = m ? `read ${m} page${m === 1 ? "" : "s"}` : "";
+    const sum = n || !m ? `Searched ${n} time${n === 1 ? "" : "s"}` + (found ? ` · ${found} result${found === 1 ? "" : "s"}` : "") + (read && ` · ${read}`)
+      : read[0].toUpperCase() + read.slice(1);
     return `<details class="trail"${open ? " open" : ""}><summary>${sum}</summary><ol>${steps.map(trailStep).join("")}</ol></details>`;
   }
   const link = (url, text, cls) => (url ? `<a class="${cls}" href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`

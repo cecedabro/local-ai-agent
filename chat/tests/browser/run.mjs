@@ -550,12 +550,20 @@ async function main() {
       await waitFor(() => ev(`!!document.getElementById('web-open')`), 5000, "the browser button");
       await ev(`(document.getElementById('new-chat').click(),document.querySelector('#pmenu .opt[data-profile=general]').click())`);
       await ev(`document.getElementById('web-open').click()`);
-      await waitFor(() => ev(`document.getElementById('web-view').width===800 && /model has the browser/.test(document.getElementById('web-who').textContent)`), 8000, "a picture of the page");
+      await waitFor(() => ev(`document.getElementById('web-view').width===800 && /Click in the page/.test(document.getElementById('web-who').textContent)`), 8000, "a picture of the page");
+      await sleep(400);                                             // it slides in
       const box = await ev(`(()=>{const w=document.getElementById('web').getBoundingClientRect(),m=document.querySelector('.main').getBoundingClientRect();return w.left>=m.right-2&&w.right<=innerWidth+1&&w.bottom<=innerHeight+1&&m.width>=330})()`);
       if (!box) throw new Error("the panel is not beside the chat");
       await ev(`window.sent=[];(f=>{window.fetch=(u,o)=>{if(String(u).includes('/input'))sent.push(o.body);return f(u,o)}})(window.fetch)`);
+      await ev(`(document.getElementById('web-start').value='griep prik',document.getElementById('web-blank').requestSubmit())`);
+      await waitFor(() => ev(`document.getElementById('web').dataset.at==='search'&&document.getElementById('web-url').value==='griep prik'`), 5000, "a search from the address bar");
       await ev(`document.getElementById('web-take').click()`);
-      await waitFor(() => ev(`document.getElementById('web').classList.contains('mine')`), 5000, "having the browser");
+      await waitFor(() => ev(`!document.getElementById('web').classList.contains('mine')`), 5000, "giving it back again");
+      const spot = JSON.parse(await ev(`JSON.stringify(document.getElementById('web-view').getBoundingClientRect())`));
+      for (const type of ["mousePressed", "mouseReleased"]) await cmd("Input.dispatchMouseEvent", { type, x: spot.x + spot.width / 2, y: spot.y + 60, button: "left", clickCount: 1 });
+      await waitFor(() => ev(`document.getElementById('web').classList.contains('mine')`), 5000, "having the browser after a click in the page");
+      await waitFor(() => ev(`sent.length>1`), 5000, "the click itself");
+      await ev(`sent.length=0`);
       await ev(`document.getElementById('web-keys').focus()`);
       await cmd("Input.insertText", { text: "geheim" });
       await waitFor(() => ev(`sent.length>0`), 5000, "the typed text being sent");
@@ -563,13 +571,17 @@ async function main() {
       if ((await ev(`document.getElementById('web-note').textContent`)) !== "") throw new Error("a complaint after typing");
       await ev(`document.getElementById('web-take').click()`);
       await waitFor(() => ev(`!document.getElementById('web').classList.contains('mine')`), 5000, "giving it back");
+      await ev(`document.getElementById('web-close').click()`);
       const bid = () => ev(`(()=>{document.getElementById('input').value='place a bid';document.getElementById('composer').requestSubmit()})()`);
       const idle = () => waitFor(() => ev(`!document.getElementById('send').classList.contains('stop')`), 30000, "the answer being done");
       await bid();
       await waitFor(() => ev(`!document.getElementById('ask').hidden && /Use shop.example/.test(document.getElementById('ask').textContent)`), 20000, "the question about the site");
       const free = await ev(`(()=>{const r=(q)=>document.querySelector(q).getBoundingClientRect(),a=r('#ask');return a.bottom<=r('#composer').top&&a.right<=r('#web').left&&a.top>=r('#thread').bottom-1})()`);
       if (!free) throw new Error("the question covers the message box, the chat or the browser");
+      await waitFor(() => ev(`!document.getElementById('web').hidden&&document.getElementById('web').classList.contains('works')&&!document.getElementById('web-take').hidden`), 5000, "the panel opening by itself while the model works");
       await ev(`document.querySelector('#ask [data-yes=true]').click()`);
+      await waitFor(() => ev(`!document.getElementById('web-cursor').hasAttribute('hidden')&&/translate/.test(document.getElementById('web-cursor').style.transform)`), 8000, "the cursor of the model");
+      await shot("browser-panel.png");
       await idle();
       await bid();                                                  // the site is allowed now, the change is not
       await waitFor(() => ev(`!document.getElementById('ask').hidden && /Click “Plaats bod” on shop.example/.test(document.getElementById('ask').textContent)`), 10000, "the question about the change");
@@ -583,6 +595,14 @@ async function main() {
       if (!phone) throw new Error("on a phone the panel does not cover the screen");
       await ev(`document.getElementById('web-close').click()`);
       if (!(await ev(`document.getElementById('web').hidden`))) throw new Error("it does not close");
+      await bid();
+      await waitFor(() => ev(`document.getElementById('web').classList.contains('mini')&&!document.getElementById('ask').hidden`), 10000, "a card on a phone while the model works");
+      const card = await ev(`(()=>{const w=document.getElementById('web').getBoundingClientRect(),a=document.getElementById('ask').getBoundingClientRect();return w.right<=innerWidth&&w.width>250&&w.bottom<a.top})()`);
+      if (!card) throw new Error("the card on a phone covers the question or runs off the screen");
+      await shot("browser-card.png");
+      await ev(`document.querySelector('#ask [data-yes=false]').click()`);
+      await idle();
+      if (!(await ev(`document.getElementById('web').hidden`))) throw new Error("the card stays after the answer");
     } finally { await cmd("Emulation.clearDeviceMetricsOverride"); }
   });
 

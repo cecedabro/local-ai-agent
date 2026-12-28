@@ -10,6 +10,7 @@ import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
 import { setupImages } from "./images.js";
 import { comingBar, drawnHtml, makingBar, showDrawn } from "./drawn.js";
+import { foundHtml } from "./found.js";
 import { isPicture, smaller } from "./photo.js";
 import { enter, sure } from "./dialog.js";
 
@@ -399,9 +400,10 @@ function drawMessage(m) {
   // assistant
   const div = document.createElement("div");
   div.className = "ai";
-  div.innerHTML = ORB + `<div class="content"><div class="pre">${thoughtHtml(m.thinking, m.thought_s)}${trailHtml(m.trail)}</div><div class="bub">${md.render(m.content)}</div>${drawnHtml(m.pictures)}${filesOutHtml(m.files)}${sourcesHtml(m.sources, langOf(m.content))}<div class="meta2"></div></div>`;
+  div.innerHTML = ORB + `<div class="content"><div class="pre">${thoughtHtml(m.thinking, m.thought_s)}${trailHtml(m.trail)}</div>${foundHtml(m.found)}<div class="bub">${md.render(m.content)}</div>${drawnHtml(m.pictures)}${filesOutHtml(m.files)}${sourcesHtml(m.sources, langOf(m.content))}<div class="meta2"></div></div>`;
   $("#messages").appendChild(div);
   showDrawn(div);
+  showPictures(div);
   citeLinks(div.querySelector(".bub"), m.sources);
   markVerify(div.querySelector(".bub"), m.verify);
   const meta2 = div.querySelector(".meta2");
@@ -655,6 +657,10 @@ async function streamAnswer(chatId, open, retryText) {
       aiDiv.querySelector(".drawn")?.remove();
       bub.insertAdjacentHTML("afterend", drawnHtml(data.pictures));
       showDrawn(aiDiv);
+      state.follow.glide();
+    } else if (event === "found") {
+      bub.insertAdjacentHTML("beforebegin", foundHtml(data.pictures));
+      showPictures(aiDiv);
       state.follow.glide();
     } else if (event === "file") {
       addFileCard(bub, data);
@@ -1153,6 +1159,7 @@ function setupSidebar() {
 /** Wire everything once at start. */
 async function start() {
   state.follow = new Follow($("#thread"), (on) => { $("#jump").hidden = on; });
+  new ResizeObserver(() => state.follow.stick()).observe($("#thread"));          // the browser opens beside the chat: the end stays in sight
   $("#jump").addEventListener("click", () => state.follow.bottom(true));
   codeActions($("#messages"));
   sourceActions($("#messages"));

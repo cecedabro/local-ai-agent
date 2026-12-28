@@ -13,7 +13,7 @@ import math
 import time
 from typing import Any, AsyncIterator, Callable
 
-from . import browse, context, drawing, files, gateway, openable, profiles, research, tools, vault, webroute
+from . import browse, context, drawing, files, gateway, openable, profiles, research, tools, vault, webpics, webroute
 
 MAX_ROUNDS = 4
 
@@ -151,12 +151,19 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     may_open = openable.for_chat(db, chat, cfg)                    # only addresses the user or a search gave
     surf = browser(may_open, stop, next((context.text_of(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")) \
         if browser and cfg.get("web") else None                    # SPEC §21, only for who has the right
+    hints = ""
     if surf:
+        surf.web = web
         specs = specs + browse.SPECS
-        messages[0] = {**messages[0], "content": messages[0]["content"] + browse.HINT}
+        hints += browse.HINT
+    finder = webpics.Finder(db, chat, web.client, web.searxng, web.options.get("resolve")) if webpics.offered(cfg, chat["profile"]) and not web.problem else None     # SPEC §27
+    if finder:
+        specs = specs + [webpics.SPEC]
+        hints += webpics.HINT
     if drawer:
         specs = specs + [drawer.spec]
-        messages[0] = {**messages[0], "content": messages[0]["content"] + drawer.hint}
+        hints += drawer.hint
+    messages[0] = {**messages[0], "content": messages[0]["content"] + hints}
     views: list[int] = []                                          # which messages are pages of the browser
     text = ""
     count = 0
@@ -295,6 +302,15 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                             yield sse("file", made_file)
                         messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
                         continue
+                    if finder and name == webpics.NAME:
+                        asked = finder.query(arguments)
+                        yield sse("phase", {"phase": "searching", "label": f"Looking for pictures of \u201c{asked[0][:60]}\u201d…" if asked else "Looking for pictures…"})
+                        shown = "searching"
+                        result, cards = await finder.run(arguments)
+                        if cards:
+                            yield sse("found", {"pictures": cards})
+                        messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
+                        continue
                     if drawer and name == drawing.NAME:
                         result = ""
                         async for kind, x in drawer.run(arguments):
@@ -380,11 +396,11 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         yield sse("error", {"error": "The model could not answer.", "status": e.status})
         return
     finally:
-        drawn = drawer.made if drawer else []
-        if not msg_stored and (text or made or drawn):
+        drawn, kept = drawer.made if drawer else [], [f["id"] for f in made] + (finder.shown if finder else [])
+        if not msg_stored and (text or kept or drawn):
             mid = db.add_message(chat["id"], "assistant", text, tokens=count, tps=None, stopped=True, sources=sources, trail=trail, thinking=thinking_text, drawn=drawn)
-            if made:
-                db.add_message_files(mid, [f["id"] for f in made])
+            if kept:
+                db.add_message_files(mid, kept)
         try:
             await agen.aclose()
         except Exception:
@@ -399,12 +415,12 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     t_first = min((x for x in (th0, t0) if x is not None), default=None)
     tps = round(tokens / max(clock() - t_first, 0.001), 1) if t_first is not None else None
 
-    if text or made or drawn or not stopped:
+    if text or kept or drawn or not stopped:
         msg_id = db.add_message(chat["id"], "assistant", text, tokens=tokens, tps=tps, stopped=stopped, sources=sources, trail=trail, thinking=thinking_text,
                                 thought_s=round((t0 or clock()) - th0, 1) if th0 is not None else None, drawn=drawn)
         msg_stored = True
-        if made:
-            db.add_message_files(msg_id, [f["id"] for f in made])
+        if kept:
+            db.add_message_files(msg_id, kept)
     else:
         msg_id = None
     if msg_id is not None and usage:
@@ -412,7 +428,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         said_tokens = math.ceil(len(text) / 3.5)
         if not rounds:
             said_tokens = min(said_tokens, usage["completion_tokens"]) if thinking_text else usage["completion_tokens"]
-        db.update_chat_usage(chat["id"], history, said_tokens + context.PICTURE_TOKENS * len(drawn))
+        db.update_chat_usage(chat["id"], history, said_tokens + context.PICTURE_TOKENS * len(drawn) + context.WEB_TOKENS * (len(finder.shown) if finder else 0))
 
     # Step 6
     if chat["title"] == "New chat":
@@ -429,14 +445,14 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                         "sources": sources, "trail": trail, "files": made})
 
     if drawn and not stopped:                    # the chat model comes back while you look at the picture
-        gateway.later(bring_back(settings, db, chat, drawer, specs, model or "coder"))
+        gateway.later(bring_back(settings, db, chat, drawer, specs, model or "coder", hints))
 
 
-async def bring_back(settings: Any, db: Any, chat: dict, drawer: drawing.Drawer, specs: list[dict], model: str) -> None:
+async def bring_back(settings: Any, db: Any, chat: dict, drawer: drawing.Drawer, specs: list[dict], model: str, hints: str) -> None:
     """Load the chat model again and let it read the chat as the next question will send it, up to and with the new picture."""
     try:
         messages = context.build_messages(db, chat, drawer=drawer)
-        messages[0] = {**messages[0], "content": messages[0]["content"] + drawer.hint}
+        messages[0] = {**messages[0], "content": messages[0]["content"] + hints}
         first = len(context.pictures_of(db.get_messages(chat["id"], chat["username"]))) - len(drawer.made) + 1
         new = [x for n, i in enumerate(drawer.made, first) if (p := drawer.look(i)) for x in ({"type": "text", "text": f"Picture {n}:"}, context.picture_part(p))]
     except vault.Locked:                         # locked meanwhile: then the next question loads it

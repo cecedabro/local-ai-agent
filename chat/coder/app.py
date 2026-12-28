@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 import hashlib
 
-from . import answer, assets, browse, channel, context, drawing, files, gateway, images, inside, passkeys, profiles
+from . import answer, assets, browse, channel, context, drawing, files, gateway, images, inside, passkeys, profiles, webpics
 from . import gate as gatemod
 from . import lock
 from .config import Settings
@@ -489,6 +489,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
             return JSONResponse({"error": "not found"}, status_code=404)
         messages = app.state.db.get_messages(chat_id, username)
         drawing.show(app, username, r[1]["rights"], messages)
+        webpics.show(app.state.db, username, messages)
         chat["messages"] = messages
         chat["context"] = context.info(app.state.db, chat, app.state.settings)
         return JSONResponse(chat)

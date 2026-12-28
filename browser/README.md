@@ -16,6 +16,8 @@ you ── Dewdrop's page ── Dewdrop (chat/) ── this service ── Chro
 | `browserd/rules.py` | What the model may do by itself, what needs your yes, what it never may |
 | `browserd/proxy.py` | The only way out for Chromium: public addresses on ports 80 and 443, or everything through the VPN |
 | `browserd/page.js`, `info.js` | The page as text with a number for every button, link and field |
+| `browserd/results.py` | Its own search page, made of what Dewdrop's search engine found |
+| `browserd/mask.js` | Makes dots of what you typed before the model gets a picture |
 
 ## Settings
 
@@ -27,7 +29,7 @@ you ── Dewdrop's page ── Dewdrop (chat/) ── this service ── Chro
 | `CHROMIUM_SANDBOX` | `0` in the image, see below |
 
 A browser closes after 15 minutes without use. This service stores nothing: Dewdrop keeps the logins, encrypted, and sends them along when a
-browser opens. It logs no addresses and no names.
+browser opens. It logs no addresses and no names. The logins it hands back are only of sites where you were or that you allowed.
 
 ## Safety
 
@@ -35,7 +37,7 @@ browser opens. It logs no addresses and no names.
 - Chromium's own sandbox does not start in a pod without extra rights (tried 2026-12-25), so it is off. The pod has to be the wall: no rights, a read-only
   disk, no Kubernetes token, a user namespace of its own (`hostUsers: false`), no way into the home network or the cluster. Someone who breaks out of a page gets the logins of the browsers that are
   open in that pod, and nothing else.
-- It says honestly what it is and does not go around robot checks. A site that refuses it stays closed.
+- It says honestly what it is and does not go around robot checks. A site that refuses it stays closed. Searching goes through our own search engine, because the others refuse it.
 
 ## Tests
 

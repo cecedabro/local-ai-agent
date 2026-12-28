@@ -74,19 +74,24 @@
 {% if browser %}
 <section class="web" id="web" aria-label="Browser" data-profiles="{{ browser|join(' ') }}" hidden>
   <form class="web-bar" id="web-bar" autocomplete="off">
-    <button type="button" class="iconbtn" id="web-back" title="Back" aria-label="Back">←</button>
-    <button type="button" class="iconbtn" id="web-reload" title="Reload" aria-label="Reload">↻</button>
-    <input id="web-url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Go to a site" aria-label="Address">
-    <button type="button" class="iconbtn" id="web-close" title="Hide" aria-label="Hide the browser">✕</button>
+    <button type="button" class="iconbtn" id="web-back" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" class="iconbtn" id="web-reload" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/></svg></button>
+    <label class="web-address"><span class="web-glass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.7-4.7"/></svg></span><span class="web-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+      <input id="web-url" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Search or type an address" aria-label="Search or address"></label>
+    <button type="button" class="iconbtn" id="web-close" title="Hide" aria-label="Hide the browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </form>
-  <div class="web-screen" id="web-screen"><canvas id="web-view" aria-label="The page in the browser"></canvas>
+  <div class="web-screen" id="web-screen"><i class="web-load" id="web-load" hidden></i><canvas id="web-view" aria-label="The page in the browser"></canvas>
     <textarea class="web-keys" id="web-keys" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keys for the browser"></textarea>
-    <div id="web-blank">No page is open. Type an address above, or ask the model to open a site.</div></div>
+    <i class="web-spot" id="web-spot" hidden></i>
+    <svg class="web-cursor" id="web-cursor" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 3l14 9.2-6.4 1.3L9.3 20z" fill="#0b7fe0" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    <form id="web-blank"><b>Where to?</b><input id="web-start" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Search or type an address" aria-label="Search or address">
+      <span>Or ask in the chat: “look up … in the browser”.</span></form>
+    <button type="button" class="web-grow" id="web-grow" aria-label="Show the browser large"></button></div>
+  <div class="web-foot"><i class="web-dot"></i><span id="web-who" role="status"></span><button type="button" id="web-take">Take over</button></div>
   <div id="web-note" role="status"></div>
   <p id="web-tip" hidden>Google doesn't let anyone log in from a browser that a program can control. Go back and use the site's own login with e-mail and password. Without a password there: choose “forgot password” to set one.</p>
-  <div class="web-foot"><span id="web-who"></span><button type="button" id="web-take">Take over</button></div>
   <details class="web-more"><summary>Allowed sites and logins</summary>
-    <p id="web-none">The model may not use any site yet. It asks you first.</p><ul id="web-sites"></ul>
+    <p id="web-none">No sites yet. Dewdrop asks you before it uses a site where you can be logged in.</p><ul id="web-sites"></ul>
     <button type="button" id="web-forget">Forget all logins</button></details>
 </section>
 {% endif %}

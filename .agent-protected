@@ -89,6 +89,10 @@ chat/coder/browse.py
 chat/static/js/browser.js
 chat/tests/test_browse.py
 chat/tests/fake_browser.py
+# pictures from the web: what is fetched and shown
+chat/coder/webpics.py
+chat/static/js/found.js
+chat/tests/test_webpics.py
 # images: what may be made, the encrypted pictures, and the engine on the PC
 imagegen/
 chat/coder/images.py

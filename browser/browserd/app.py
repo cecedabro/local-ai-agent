@@ -5,8 +5,10 @@ Nothing about the pages is logged: no addresses, no text, no names of people. De
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hmac
+import json
 import os
 import re
 import time
@@ -114,13 +116,14 @@ def create_app(settings: dict | None = None) -> FastAPI:
         return await open_[sid].state() if sid in open_ else none()
 
     @app.get("/v1/{sid}/frame")
-    async def frame(sid: str, after: int = 0, wait: float = 20) -> Any:
+    async def frame(sid: str, after: int = 0, wait: float = 20, have: int = 0, light: int = 0, dots: float = 1) -> Any:
         if sid not in open_:
             return none()
-        got = await open_[sid].look(after, min(max(wait, 0), 25))
+        got = await open_[sid].look(after, min(max(wait, 0), 25), have, bool(light), dots)
         if got is None:
             return Response(status_code=204)
-        return Response(got[1], media_type="image/jpeg", headers={"X-Frame": str(got[0])})
+        return Response(got[1], media_type="image/webp" if got[1][:4] == b"RIFF" else "image/jpeg",
+                        headers={"X-Frame": str(got[0]), "X-Page": base64.b64encode(json.dumps(got[2]).encode()).decode()})
 
     @app.post("/v1/{sid}/{what}")
     async def post(sid: str, what: str, request: Request) -> Any:
