@@ -11,6 +11,7 @@
 //   passkey lock: /account and /unlock with a virtual passkey that can make a key (chat/ENCRYPTION.md)
 //   browser panel: watch, take over, type (encrypted), give back; the question before a change (§21), with a stand-in service
 //   images: below New chat, every step of a job on the page, look, use again, the rule, delete, back to the chat, phone width; the text leaves sealed (§22)
+//   a picture in a chat that the model made: the bar, the picture, large, after a reload, on a phone (§26)
 //   the wire: during all of the above nothing typed or answered was readable between the browser and the app (chat/ENCRYPTION.md)
 //   passkey: add a passkey on /account (Chromium's virtual authenticator), sign out, sign in with it
 import { execFileSync, spawn } from "node:child_process";
@@ -856,6 +857,36 @@ async function main() {
     await go("/");
   };
 
+  /** A picture made in a chat (SPEC §26), while the lock is on: the bar, the picture, large, after a reload, and what deleting the chat says. */
+  const drawn = async () => {
+    const want = async (expr, what) => { if (!(await ev(expr))) throw new Error(what); };
+    await go("/");
+    await ev(`document.getElementById('new-chat').click()`);
+    await ev(`(()=>{window.bars=[];new MutationObserver(()=>{const b=document.querySelector('.drawbar b')?.textContent;if(b&&bars.at(-1)!==b)bars.push(b)}).observe(document.getElementById('messages'),{childList:true,subtree:true,characterData:true})})()`);
+    await sendText("draw me a tree with grapes, slowly");
+    await waitFor(() => ev(`/Drawing: step \\d+ of 8/.test(document.querySelector('.drawbar b')?.textContent)&&/^\\d+\\.\\d%/.test(document.querySelector('.drawbar .im-nums span').textContent)`), 15000, "the bar of the picture in the chat");
+    await shot("chat-drawing.png");
+    await waitFor(() => ev(`document.querySelector('.drawn img')?.naturalWidth===640`), 20000, "the picture in the chat");
+    await idle();
+    await want(`!document.querySelector('.drawbar')&&document.querySelectorAll('.drawn figure').length===1`, "the bar stayed, or the picture is there twice");
+    const bars = (await ev(`bars`)).join(" | ");
+    if (!bars.includes("The chat model is coming back")) throw new Error("never said that the chat model comes back: " + bars);
+    await ev(`document.querySelector('.drawn summary').click()`);
+    await want(`/kweepeer/.test(document.querySelector('.drawn details p').innerText)&&/Z-Image Turbo · 1152 × 896/.test(document.querySelector('.drawn small').innerText)`, "what the image model was asked is not there");
+    await sleep(400);
+    await shot("chat-drawn.png");
+    await ev(`document.querySelector('.drawn .pic').click()`);
+    await waitFor(() => ev(`document.querySelector('dialog.pic-view[open] img')?.naturalWidth===640`), 3000, "the picture, large");
+    await ev(`document.querySelector('dialog.pic-view').click()`);
+    await go(await ev(`location.pathname+location.hash`));
+    await waitFor(() => ev(`document.querySelector('.drawn img')?.naturalWidth===640`), 8000, "the picture after a reload");
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    await want(`document.querySelector('.drawn figure').getBoundingClientRect().right<=innerWidth&&document.documentElement.scrollWidth<=innerWidth`, "the picture runs off a phone's screen");
+    await shot("chat-drawn-phone.png");
+    await cmd("Emulation.clearDeviceMetricsOverride");
+  };
+
   await check("passkey lock: on with a code typed back, locked without the passkey, open with it or the code, off again", async () => {
     const api = (path, o = "") => ev(`fetch('${path}',{headers:{'X-Coder':'1','Content-Type':'application/json'}${o}}).then(async r=>[r.status,await r.text()])`);
     const click = (i) => ev(`document.getElementById('${i}').click()`);
@@ -915,6 +946,7 @@ async function main() {
     await arrived(() => ev(`location.pathname==='/' && !!document.querySelector('#convs .conv')`), 10000, "the chats after the passkey");
     await sendText("html please"); await idle();                                 // writing works too
     await images(click, says, bodies);
+    await drawn();
     await go("/account");
     await waitFor(() => ev(`!document.getElementById('lock-is-on').hidden`), 5000, "the card says it is on");
     await click("lock-off");

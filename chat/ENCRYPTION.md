@@ -35,6 +35,8 @@ Each picture has its own random key, which encrypts its two files (`imagegen/stu
 - **Rows from before 2026-12-26** were in `coder.db`. They move when their owner opens Images, because the server alone can't read them. Backups from before that keep them, encrypted with both keys:
   the daily ones for 7 days, the off-site ones until somebody deletes them there.
 - A picture you send **in a chat** is a file of that chat (table `files`): encrypted with the account key like your messages, and in the backups with them. Delete the chat and it is gone.
+- A picture the model makes in a chat is one of these pictures; the chat keeps only its number, encrypted. What the image model was asked is not in the backups. What you asked
+  the chat is, like every message, encrypted.
 - `coder.db` put back from an old backup: pictures whose row key is not in it can't be opened any more, and are left out of the list. An older Dewdrop version doesn't see `images.db`.
 
 ## On the way: from the screen to the model and back

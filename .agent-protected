@@ -94,6 +94,10 @@ imagegen/
 chat/coder/images.py
 chat/static/js/images.js
 chat/tests/test_images.py
+chat/coder/drawing.py
+chat/static/js/drawn.js
+chat/tests/test_drawing.py
+chat/tests/js/drawn.test.mjs
 chat/tests/test_image_rows.py
 chat/tests/test_traces.py
 chat/tests/fake_images.py

@@ -58,6 +58,13 @@ export function pill(m) {
   if (m.state === "waiting") return ["busy", "Waiting for a chat answer…"];
   return ["bad", m.detail || "The PC can't be reached"];
 }
+/** The address of a picture for an <img>. It comes with fetch, so through the sealed channel (tunnel.js); an <img> by itself would ask outside it. */
+export async function picture(id, part) {
+  const r = await fetch(`/api/images/${id}/${part}`, { headers: { "X-Coder": "1" } });
+  if (r.status === 423) { location.replace("/unlock"); throw new Error("locked"); }
+  if (!r.ok) throw new Error("This image can't be opened.");
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: { image: "image/png", video: "video/mp4", thumb: "image/webp" }[part] }));
+}
 /** One line about an image. */
 export function facts(image, options) {
   const s = image.settings, name = (list, id) => list.find((x) => x.id === id)?.label || id;
@@ -175,13 +182,6 @@ function make() {
   };
 
   // ---------------------------------------------------------------- the pictures
-  /** A picture as an address for <img>. It comes with fetch, so through the sealed channel (tunnel.js); an <img> by itself would ask outside it. */
-  const picture = async (id, part) => {
-    const r = await fetch(`/api/images/${id}/${part}`, { headers: { "X-Coder": "1" } });
-    if (r.status === 423) { location.replace("/unlock"); throw new Error("locked"); }
-    if (!r.ok) throw new Error("This image can't be opened.");
-    return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: { image: "image/png", video: "video/mp4", thumb: "image/webp" }[part] }));
-  };
   const near = new IntersectionObserver((seen) => seen.filter((x) => x.isIntersecting).forEach(({ target: img }) => {
     near.unobserve(img);
     picture(img.dataset.id, "thumb").then((url) => { img.addEventListener("load", () => URL.revokeObjectURL(url), { once: true }); img.src = url; }).catch(() => {});
@@ -498,7 +498,7 @@ function make() {
     const side = $("im-side");
     if (side.dataset.is === "ready") { side.textContent = ""; side.dataset.is = ""; }
     grow();
-    if (!loaded) load().catch((e) => say(e.message, true));
+    load().catch((e) => say(e.message, true));                          // also the ones a chat made since the last time
     follow();
     if (matchMedia("(pointer:fine)").matches) $("im-prompt").focus();
   }

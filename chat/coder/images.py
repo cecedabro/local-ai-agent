@@ -47,6 +47,14 @@ def for_page(app: FastAPI, username: str, rights: list[str]) -> dict[str, Any] |
     return {"lock_on": app.state.db.lock_info(username)["on"], "options": engine.options(app.state.image_presets)}
 
 
+class No(Exception):
+    """This job can't start; the text is for the person, the status for the page. `rule`: rules.py said no."""
+
+    def __init__(self, why: str, status: int = 422, rule: bool = False) -> None:
+        super().__init__(why)
+        self.status, self.rule = status, rule
+
+
 class Drawing:
     """One job. It goes on when the page closes; the page asks how far it is."""
 
@@ -192,10 +200,10 @@ def install(app: FastAPI, require_session: Callable) -> None:
         u = who(request)
         if isinstance(u, Response):
             return u
-        if not app.state.db.lock_info(u)["on"]:
-            return JSONResponse({"error": "Images need the passkey lock. Switch it on in Settings first."}, status_code=409)
-        if is_drawing(app, u):
-            return JSONResponse({"error": "Something is already being made."}, status_code=409)
+        try:
+            ready(u)
+        except No as e:
+            return JSONResponse({"error": str(e)}, status_code=e.status)
         try:
             form = json.loads(app.state.courier.open_text((await request.json()).get("sealed"), u, LABEL, SEALED_MOST))
             if not isinstance(form, dict):
@@ -203,24 +211,43 @@ def install(app: FastAPI, require_session: Callable) -> None:
         except (vault.VaultError, ValueError, AttributeError):
             return JSONResponse({"error": "resend"}, status_code=400)              # the server restarted: its key is another one
         try:
+            return JSONResponse((await begin(u, form)).now(), status_code=202)
+        except No as e:
+            return JSONResponse({"error": str(e)}, status_code=e.status)
+
+    def ready(username: str) -> None:
+        if not app.state.db.lock_info(username)["on"]:
+            raise No("Images need the passkey lock. Switch it on in Settings first.", 409)
+        if is_drawing(app, username):
+            raise No("Something is already being made.", 409)
+
+    async def begin(u: str, form: dict[str, Any], chat: dict[str, Any] | None = None) -> Drawing:
+        """Start one job for an account that may (`allowed`): the page's form, or what the model asks for in a chat (drawing.py). `chat` is what the rules
+        need to know of that chat. No says why it doesn't start."""
+        ready(u)
+        try:
             photo = await asyncio.to_thread(open_photo, form["photo"]) if form.get("photo") is not None else None
             job, remember = engine.job(presets, form, photo.size if photo else None)
         except engine.Wrong as e:
-            return JSONResponse({"error": str(e)}, status_code=422)
-        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height")}, "count": job.get("count", 1), "made_today": app.state.db.images_today(u), "photo": photo is not None}, u)
+            raise No(str(e)) from None
+        why = rules.check({**{k: job[k] for k in ("prompt", "width", "height")}, "count": job.get("count", 1), "made_today": app.state.db.images_today(u),
+                           "photo": photo is not None, **(chat or {})}, u)
         if why:
-            return JSONResponse({"error": why}, status_code=422)
+            raise No(why, rule=True)
+        if chat and chat.get("from"):
+            remember["from"] = chat["from"]                                       # which picture of the chat it was made of
         if photo:
             job["photo"] = await asyncio.to_thread(for_engine, photo, job["width"], job["height"])
-        if is_drawing(app, u):                                                    # another one began while the photo was opened
-            return JSONResponse({"error": "Something is already being made."}, status_code=409)
+        ready(u)                                                                  # another one began while the photo was opened
         # one picture after another, and Wan 2.2 draws with two models, one after the other
         like = (remember["model"], job["width"], job["height"], job.get("frames"), job.get("count", 1), photo is not None)
         far = HowFar(app.state.image_times.get(like) or engine.takes(presets, remember, job), job["steps"], 2 if "high_steps" in job else job.get("count", 1))
         d = app.state.drawings[u] = Drawing(job.get("count", 1), "frames" in job, far)
         d.like = like
         d.task = asyncio.create_task(run(u, d, job, form["prompt"].strip(), remember))      # takes this request's unlocked key along
-        return JSONResponse(d.now(), status_code=202)
+        return d
+
+    app.state.begin_image, app.state.image_store = begin, store
 
     def keep(username: str, event: dict[str, Any], prompt: str, remember: dict[str, Any]) -> int:
         """Encrypt and store one picture or video: first the files, then the row with their key."""

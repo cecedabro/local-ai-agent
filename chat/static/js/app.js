@@ -9,6 +9,7 @@ import { pickModel, watchModel } from "./model.js";
 import { watchLock } from "./lock.js";
 import { browserEvent, browserProfile, setupBrowser } from "./browser.js";
 import { setupImages } from "./images.js";
+import { comingBar, drawnHtml, makingBar, showDrawn } from "./drawn.js";
 import { isPicture, smaller } from "./photo.js";
 import { enter, sure } from "./dialog.js";
 
@@ -398,8 +399,9 @@ function drawMessage(m) {
   // assistant
   const div = document.createElement("div");
   div.className = "ai";
-  div.innerHTML = ORB + `<div class="content"><div class="pre">${thoughtHtml(m.thinking, m.thought_s)}${trailHtml(m.trail)}</div><div class="bub">${md.render(m.content)}</div>${filesOutHtml(m.files)}${sourcesHtml(m.sources, langOf(m.content))}<div class="meta2"></div></div>`;
+  div.innerHTML = ORB + `<div class="content"><div class="pre">${thoughtHtml(m.thinking, m.thought_s)}${trailHtml(m.trail)}</div><div class="bub">${md.render(m.content)}</div>${drawnHtml(m.pictures)}${filesOutHtml(m.files)}${sourcesHtml(m.sources, langOf(m.content))}<div class="meta2"></div></div>`;
   $("#messages").appendChild(div);
+  showDrawn(div);
   citeLinks(div.querySelector(".bub"), m.sources);
   markVerify(div.querySelector(".bub"), m.verify);
   const meta2 = div.querySelector(".meta2");
@@ -614,11 +616,14 @@ async function streamAnswer(chatId, open, retryText) {
       : phaseName === "writing" && !full && steps.length && secs >= 15 ? " · this usually takes 2–4 minutes" : "";
     meta.innerHTML = `<span class="phase-label">${esc(phaseLabel)}${secs >= 5 ? ` · ${fmtSecs(secs)}` : ""}${slow}</span>`;
   };
+  let load = null;                                // the bar while a picture is made, or while the chat model comes back (SPEC §26)
+  const loading = (make) => { load?.end(); load = make ? make(aiDiv.querySelector(".content")) : null; if (load) state.follow.stick(); };
   const ticker = setInterval(() => { if (phaseLabel && meta.querySelector(".phase-label")) drawPhase(); }, 1000);
   try {
   await readEvents(res, (event, data) => {
     browserEvent(event, data);
     if (event === "phase") {
+      loading(data.loading ? comingBar : null);
       orb.dataset.phase = data.phase;
       drop.phase(data.phase);
       phaseLabel = data.label || data.phase;
@@ -642,6 +647,15 @@ async function streamAnswer(chatId, open, retryText) {
       replaced = data.text;                     // the answer made true to its sources (quotes fixed or taken out)
     } else if (event === "verify") {
       report = data.report;
+    } else if (event === "drawing") {
+      loading(data.error ? null : makingBar);
+      if (data.error) bub.insertAdjacentHTML("afterend", `<div class="note error">${esc(data.error)}</div>`);
+    } else if (event === "drawn") {
+      loading(null);
+      aiDiv.querySelector(".drawn")?.remove();
+      bub.insertAdjacentHTML("afterend", drawnHtml(data.pictures));
+      showDrawn(aiDiv);
+      state.follow.glide();
     } else if (event === "file") {
       addFileCard(bub, data);
     } else if (event === "delta") {
@@ -660,6 +674,7 @@ async function streamAnswer(chatId, open, retryText) {
     // the connection broke (phone locked, app switched, network changed); the server keeps writing
   }
   clearInterval(ticker);
+  loading(null);
   drop.done();
   if (current?.ctrl === ctrl) current = null;
 
@@ -1019,7 +1034,7 @@ async function menuAction(act, btn) {
     const id = await newFolder();
     if (id) await moveChat(chatId, id);
   } else if (act === "delete" && chatId) {
-    if (!await sure("Delete this chat?", "This cannot be undone.")) return;
+    if (!await sure("Delete this chat?", $("#open-images") ? "This cannot be undone. Pictures that were made in it stay in Images." : "This cannot be undone.")) return;
     const wasOpen = state.chatId === chatId;
     await api(`/api/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" });
     if (wasOpen) {

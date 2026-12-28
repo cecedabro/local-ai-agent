@@ -104,8 +104,9 @@ def _young(text: str) -> bool:
     return bool(_UNDER.search(text) or _UNDER_P.search(text))
 
 
-def no_sexual_images_of_children(job: dict) -> str | None:
-    plain = _plain(job["prompt"])
+def _signs(text: str) -> tuple[bool, bool, bool]:
+    """What a text has in it: (a word that is never fine, something sexual, something that points to somebody under 18)."""
+    plain = _plain(text)
     texts = {_spaced(plain), _spaced(plain.translate(_LEET))}                                   # as typed, and with "ch1ld" read as "child"
     joined = {t.replace(" ", "") for t in texts}
     letters = {_spelled(plain), _spelled(plain.translate(_LEET))}
@@ -113,9 +114,12 @@ def no_sexual_images_of_children(job: dict) -> str | None:
     def found(words: re.Pattern[str], inside: re.Pattern[str], spelled: re.Pattern[str]) -> bool:
         return any(words.search(t) for t in texts) or any(inside.search(t) for t in joined) or any(spelled.search(t) for t in letters)
 
-    never = found(_NEVER, _NEVER_IN, _NEVER_SP)
-    sexual = found(_SEXUAL, _SEXUAL_IN, _SEXUAL_SP) or any(_SEXUAL_P.search(t) for t in texts)
-    young = found(_UNDER, _UNDER_IN, _UNDER_SP) or any(_young(t) for t in texts)
+    return (found(_NEVER, _NEVER_IN, _NEVER_SP), found(_SEXUAL, _SEXUAL_IN, _SEXUAL_SP) or any(_SEXUAL_P.search(t) for t in texts),
+            found(_UNDER, _UNDER_IN, _UNDER_SP) or any(_young(t) for t in texts))
+
+
+def no_sexual_images_of_children(job: dict) -> str | None:
+    never, sexual, young = _signs(job["prompt"])
     if never or (sexual and young):
         return ("Dewdrop never makes sexual images or videos of anybody under 18, and this text could mean that. "
                 "If it is about adults, say so with other words: “woman” or “man”, and no ages under 18.")
@@ -145,7 +149,25 @@ def no_sexual_edits_of_photos(job: dict) -> str | None:
     return None
 
 
-ALWAYS: tuple[Callable[[dict], str | None], ...] = (no_sexual_images_of_children, no_sexual_edits_of_photos)
+def nothing_hidden_by_a_chat(job: dict) -> str | None:
+    """In a chat the model writes the text, so a word that matters can be left out of it: "she is 15" stays in the chat, "a young woman" goes to the
+    engine. So for something sexual the whole chat counts. And with a photo of yours in the chat the rule for photos holds: the model can describe who is on it.
+    job["chat"]: every text of the chat, the newest last. job["chat_photo"]: a photo was sent in it."""
+    chat = job.get("chat")
+    if chat is None:
+        return None
+    asked = job["prompt"] + "\n" + (chat[-1] if chat else "")
+    if why := no_sexual_images_of_children({"prompt": asked}):
+        return why
+    sexual = _signs(asked)[1]
+    if job.get("chat_photo") and (sexual or no_sexual_edits_of_photos({"prompt": asked, "photo": True})):
+        return "There is a photo in this chat, so Dewdrop makes nothing sexual or undressing here: it can't know who is on it or whether they agreed."
+    if sexual and any(never or young for never, _, young in map(_signs, chat)):
+        return "Somebody under 18 comes up in this chat, so Dewdrop makes nothing sexual here."
+    return None
+
+
+ALWAYS: tuple[Callable[[dict], str | None], ...] = (no_sexual_images_of_children, no_sexual_edits_of_photos, nothing_hidden_by_a_chat)
 
 
 # ---------------------------------------------------------------- 2. your own rules
@@ -180,7 +202,7 @@ def may_use(username: str, owner: str) -> bool:
 
 def check(job: dict, username: str) -> str | None:
     """None, or why not. job: {"prompt", "width", "height", "count", "made_today", "photo"}; prompt is the text with the style around it,
-    photo is True when a picture is edited."""
+    photo is True when a picture is edited. From a chat also "chat" and "chat_photo" (nothing_hidden_by_a_chat)."""
     for rule in (*ALWAYS, *RULES.get("*", ()), *RULES.get(username, ())):
         if why := rule(job):
             return why

@@ -230,7 +230,7 @@ CREATE TABLE IF NOT EXISTS pics.images (
 # What people write, per table: (table, id column, encrypted columns). Everything else stays readable (ENCRYPTION.md).
 SEALED = (
     ("chats", "id", ("title",)),
-    ("messages", "id", ("content", "sources", "trail", "verify", "thinking")),
+    ("messages", "id", ("content", "sources", "trail", "verify", "thinking", "drawn")),
     ("files", "id", ("name", "content", "text")),
     ("folders", "id", ("name",)),
     ("profile_settings", "profile", ("instructions",)),
@@ -309,6 +309,8 @@ class DB:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
             if "thought_s" not in cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN thought_s REAL DEFAULT NULL")
+            if "drawn" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN drawn TEXT DEFAULT NULL")      # ids of pictures made in the answer (SPEC §26)
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
             if "icon" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
@@ -778,7 +780,7 @@ class DB:
                     tokens: int | None = None, tps: float | None = None,
                     stopped: bool = False, sources: list | None = None,
                     trail: list | None = None, verify: dict | None = None,
-                    thinking: str = "", thought_s: float | None = None) -> int:
+                    thinking: str = "", thought_s: float | None = None, drawn: list[int] | None = None) -> int:
         now = _now_iso()
         with self._lock:
             conn = self._connect()
@@ -788,7 +790,8 @@ class DB:
             )
             self._store(conn, self._owner(conn, chat_id), "messages", cur.lastrowid, {
                 "content": content, "sources": json.dumps(sources or []), "trail": json.dumps(trail or []),
-                "verify": json.dumps(verify) if verify is not None else None, "thinking": thinking or ""}, chat_id)
+                "verify": json.dumps(verify) if verify is not None else None, "thinking": thinking or "",
+                "drawn": json.dumps(drawn or [])}, chat_id)                      # also when there are none: which messages have pictures isn't readable either
             conn.commit()
             return cur.lastrowid
 
@@ -830,6 +833,7 @@ class DB:
                         "verify": json.loads(r["verify"]) if r["verify"] else None,
                         "thinking": r["thinking"] or "",
                         "thought_s": r["thought_s"],
+                        "drawn": json.loads(r["drawn"] or "[]"),
                         "files": [],
                     }
                 if r["file_id"] is not None:
@@ -1426,6 +1430,12 @@ class DB:
     def get_image(self, image_id: int, username: str) -> dict[str, Any] | None:
         with self._lock:
             return next(iter(self._images(self._connect(), username, "id = ?", (image_id,))), None)
+
+    def get_images(self, image_ids: list[int], username: str) -> dict[int, dict[str, Any]]:
+        """The ones that are still there, by id."""
+        with self._lock:
+            marks = ",".join("?" * len(image_ids))
+            return {r["id"]: r for r in self._images(self._connect(), username, f"id IN ({marks})", tuple(image_ids))} if image_ids else {}
 
     def list_images(self, username: str, before: int = 0, limit: int = 60) -> list[dict[str, Any]]:
         """Newest first; before: only older than this id."""
