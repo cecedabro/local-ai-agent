@@ -92,9 +92,19 @@ def picture_part(data: bytes) -> dict:
     return {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(data).decode()}}
 
 
-def with_pictures(db: Any, msgs: list[dict], look: Callable[[int], bytes | None] | None = None) -> dict[int, list[dict]]:
+def pictures_of(msgs: list[dict]) -> list[tuple[str, int]]:
+    """Every picture of a chat in order, sent ("file") or made ("drawn"). Number 1 is the first; deleted ones keep their number, so a number never changes."""
+    return [x for m in msgs for x in ([("drawn", i) for i in m.get("drawn") or []] if m["role"] == "assistant"
+                                      else [("file", f["id"]) for f in m.get("files") or [] if f["kind"] == "image"] if m["role"] == "user" else [])]
+
+
+def with_pictures(db: Any, msgs: list[dict], look: Callable[[int], bytes | None] | None = None, numbers: dict[tuple[str, int], int] | None = None) -> dict[int, list[dict]]:
     """The newest PICTURES_MOST pictures of these messages (SPEC §16.7), as parts for the model: message id -> parts.
-    `look` opens a picture the model made itself (SPEC §26). It goes with the message after it: the model's own messages hold only text."""
+    `look` opens a picture the model made itself (SPEC §26). It goes with the message after it: the model's own messages hold only text.
+    With `numbers` each picture has its number in front, so the model can say which one to change."""
+    def named(kind: str, i: int, data: bytes) -> list[dict]:
+        return [*([{"type": "text", "text": f"Picture {numbers[kind, i]}:"}] if numbers else []), picture_part(data)]
+
     out: dict[int, list[dict]] = {}
     left = files.PICTURES_MOST
     after = None                                                     # the next message of the user
@@ -103,14 +113,14 @@ def with_pictures(db: Any, msgs: list[dict], look: Callable[[int], bytes | None]
             for i in reversed(m.get("drawn") or []):
                 data = look(i) if left else None
                 if data:
-                    out[after] = [picture_part(data), *out.get(after, [])]
+                    out[after] = [*named("drawn", i, data), *out.get(after, [])]
                     left -= 1
         after = m.get("id") if m["role"] == "user" else after
         ids = [f["id"] for f in m.get("files") or [] if f["kind"] == "image"] if m["role"] == "user" and left else []
         for fid in ids[-left:] if ids else []:
             data = db.get_file_content(fid)
             if data:
-                out.setdefault(m["id"], []).append(picture_part(bytes(data)))
+                out.setdefault(m["id"], []).extend(named("file", fid, bytes(data)))
                 left -= 1
     return out
 
@@ -134,7 +144,8 @@ def context_messages(db: Any, chat: dict, pictures: bool = True, drawer: Any = N
     if last_summary_idx >= 0:
         out.append({"role": "system", "content": SUMMARY_PREFIX + msgs[last_summary_idx]["content"]})
     rest = [m for m in msgs[last_summary_idx + 1:] if m["role"] in ("user", "assistant")]
-    parts = with_pictures(db, rest, drawer.look if drawer else None) if pictures else {}
+    numbers = {x: n for n, x in enumerate(pictures_of(msgs), 1)} if drawer else None
+    parts = with_pictures(db, rest, drawer.look if drawer else None, numbers) if pictures else {}
     for m in rest:
         seen = parts.get(m.get("id"))
         if m["role"] == "assistant" and m.get("drawn"):

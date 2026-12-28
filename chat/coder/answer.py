@@ -299,7 +299,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                         result = ""
                         async for kind, x in drawer.run(arguments):
                             if kind == "start":
-                                yield sse("phase", {"phase": "writing", "label": "Making your picture" if x["count"] == 1 else f"Making {x['count']} pictures"})
+                                yield sse("phase", {"phase": "writing", "label": "Changing the picture" if x.get("edit") else "Making your picture" if x["count"] == 1 else f"Making {x['count']} pictures"})
                                 yield sse("drawing", x)
                             elif kind == "refused":
                                 yield sse("drawing", {"error": x})
@@ -437,7 +437,8 @@ async def bring_back(settings: Any, db: Any, chat: dict, drawer: drawing.Drawer,
     try:
         messages = context.build_messages(db, chat, drawer=drawer)
         messages[0] = {**messages[0], "content": messages[0]["content"] + drawer.hint}
-        new = [context.picture_part(p) for i in drawer.made if (p := drawer.look(i))]
+        first = len(context.pictures_of(db.get_messages(chat["id"], chat["username"]))) - len(drawer.made) + 1
+        new = [x for n, i in enumerate(drawer.made, first) if (p := drawer.look(i)) for x in ({"type": "text", "text": f"Picture {n}:"}, context.picture_part(p))]
     except vault.Locked:                         # locked meanwhile: then the next question loads it
         return
     await gateway.warm(settings, [*messages, {"role": "user", "content": [*new, {"type": "text", "text": "."}]}], specs, model)

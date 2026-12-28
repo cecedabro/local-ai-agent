@@ -5,9 +5,10 @@ Newest first. This file starts on 2026-12-25; for earlier changes see `git log -
 ## 2026-12-28
 - **Chats can make pictures.** Ask for one in General or Uncensored: the model writes the text for the image model, the PC changes models, and the picture appears in
   the answer with the same progress bar as in Images. The model can see it, so "does it fit?" and "try again" work.
+  - It can change a picture too: "give me a red hat" with a photo, or a picture it just made.
   - The picture is in Images too. It stays there when you delete the chat; delete it in Images and it is gone from the chat.
   - Stricter rules than in Images, because the model writes the text: nothing sexual when somebody under 18 comes up in the chat, or when you sent a photo in it.
-  - Only for who may use Images, with the passkey lock on. No videos or photo editing from a chat yet.
+  - Only for who may use Images, with the passkey lock on. No videos from a chat yet.
 ## 2026-12-27
 - **Clear Source: the improvements of 21 November are in at last.** Pull requests #56, #57 and #58 were merged into each other instead of into `main`, so they never went live.
   - Quotes that are almost right become the source's exact words; quotes that are in no source are taken out, and a note says how many.

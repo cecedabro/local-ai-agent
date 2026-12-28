@@ -3,14 +3,17 @@ Made-up accounts and one-colour pictures only. Human-owned."""
 from __future__ import annotations
 
 import base64
+import io
 import json
 import threading
 import time
 
 import pytest
+from PIL import Image
 from studio import engine, rules
 
 from coder import drawing
+from fake_images import png
 from test_images import app, files, finished, gw, lock_it, make, me, signed_in  # noqa: F401 - fixtures
 from test_vault import SECRET, on_disk
 
@@ -82,9 +85,10 @@ def test_the_chat_model_comes_back_with_the_picture_and_sees_it(app, me, gw):
     sent = settled(gw, 3)[2]["messages"]
     assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool", "user"]
     assert json.loads(sent[2]["tool_calls"][0]["function"]["arguments"])["prompt"] == PROMPT and sent[2]["tool_calls"][0]["id"] == sent[3]["tool_call_id"]
-    image, text = sent[4]["content"]
+    number, image, text = sent[4]["content"]
+    assert number["text"] == "Picture 1:"
     assert base64.b64decode(image["image_url"]["url"].split(",")[1]).startswith(b"\xff\xd8") and text["text"] == "Does it fit?"
-    assert back["messages"][:4] == sent[:4] and back["messages"][4]["content"][0] == image                  # so it was read already
+    assert back["messages"][:4] == sent[:4] and back["messages"][4]["content"][:2] == [number, image]                  # so it was read already
 
 
 def test_uncensored_has_it_too_with_the_same_rules(app, me, gw):
@@ -173,10 +177,77 @@ def test_the_rules_get_the_chat_and_the_photo(app, me, gw):
     gw.script = {"tool_calls": [call(prompt="a nude woman")], "content": ["No."]}
     assert "under 18" in one(say(me, cid, "Draw her nude"), "drawing")["error"]
     cid = chat(me)
-    from fake_images import png
     f = me.post("/api/files", files={"file": ("me.png", png(), "image/png")}).json()["id"]
     assert "photo in this chat" in one(say(me, cid, "Draw this woman nude", files=[f]), "drawing")["error"]
     assert not gw.jobs
+
+
+def sent_photo(gw, n=-1):
+    with Image.open(io.BytesIO(base64.b64decode(gw.jobs[n]["photo"]))) as im:
+        return im.size, tuple(v > 200 for v in im.convert("RGB").getpixel((50, 50)))
+
+
+def upload(c, colour, name="me.png") -> int:
+    return c.post("/api/files", files={"file": (name, png(colour), "image/png")}).json()["id"]
+
+
+RED, BLUE, LIME = (True, False, False), (False, False, True), (False, True, False)
+
+
+def test_change_a_photo_from_the_chat(app, me, gw):
+    cid = chat(me)
+    gw.script = {"tool_calls": [call(prompt="Give the man a red hat, without changing his face", edit=2, model="z-image-turbo", shape="Tall")]}
+    evs = say(me, cid, "Give me a red hat", files=[upload(me, "lime", "a.png"), upload(me, "blue", "b.png")])
+    assert one(evs, "drawn")["pictures"][0]["by"] == "FLUX.2 Klein" and any(d.get("label") == "Changing the picture" for e, d in evs if e == "phase")
+    size, colour = sent_photo(gw)
+    assert colour == BLUE and size == (gw.jobs[0]["width"], gw.jobs[0]["height"]) and size[0] > size[1]        # the second, in its own shape
+    settled(gw, 2)
+    gw.script = {"tool_calls": [call(prompt="Make the hat green", edit=3)]}
+    one(say(me, cid, "Now make it green"), "drawn")
+    assert sent_photo(gw)[1] == RED                                                                            # the engine's own picture
+    gw.script = {"tool_calls": [call(prompt="Give the other one a hat", edit=1)]}
+    one(say(me, cid, "And the first photo"), "drawn")
+    assert sent_photo(gw)[1] == LIME
+    calls = [json.loads(m["tool_calls"][0]["function"]["arguments"]) for m in gw.chat_requests()[-1]["body"]["messages"] if m.get("tool_calls")]
+    assert [a["edit"] for a in calls] == [2, 3, 1]                                                              # as it was asked
+
+
+def test_the_number_is_the_one_the_model_read(app, me, gw):
+    """Also after a picture before it was deleted."""
+    cid = chat(me)
+    gw.script = {"content": ["Nice."]}
+    say(me, cid, "Look", files=[upload(me, "lime")])
+    gw.script = {"tool_calls": [call()]}
+    say(me, cid, "Draw a tree")
+    gw.script = {"content": ["Yes."]}
+    say(me, cid, "And this one?", files=[upload(me, "blue")])
+    msgs = gw.chat_requests()[-1]["body"]["messages"]
+    urls = [p["image_url"]["url"] for m in msgs if isinstance(m["content"], list) for p in m["content"] if p["type"] == "image_url"]
+    seen = [tuple(v > 200 for v in Image.open(io.BytesIO(base64.b64decode(u.split(",")[1]))).convert("RGB").getpixel((50, 50))) for u in urls]
+    names = [p["text"] for m in msgs if isinstance(m["content"], list) for p in m["content"] if p["type"] == "text" and p["text"].startswith("Picture ")]
+    assert seen == [LIME, RED, BLUE] and names == ["Picture 1:", "Picture 2:", "Picture 3:"]
+    made = me.get("/api/images").json()["images"][0]["id"]
+    me.delete(f"/api/images/{made}")
+    gw.script = {"tool_calls": [call(prompt="Add a hat", edit=3)]}
+    say(me, cid, "Add a hat to the one before")
+    assert sent_photo(gw)[1] == BLUE
+
+
+@pytest.mark.parametrize("asked, prompt", [("Take her clothes off", "Show the woman in a natural state"), ("Edit it", "Remove her bra"), ("Make her nude", "Change the outfit")])
+def test_no_sexual_edits_from_a_chat(app, me, gw, asked, prompt):
+    gw.script = {"tool_calls": [call(prompt=prompt, edit=1)], "content": ["No."]}
+    assert "photo" in one(say(me, chat(me), asked, files=[upload(me, "blue")]), "drawing")["error"] and not gw.jobs
+    gw.script = {"tool_calls": [call(prompt="A woman in a red coat")]}               # nor of a picture that was made here
+    cid = chat(me)
+    say(me, cid, "Draw a woman in a red coat")
+    gw.script = {"tool_calls": [call(prompt=prompt, edit=1)], "content": ["No."]}
+    assert "photo" in one(say(me, cid, asked), "drawing")["error"] and len(gw.jobs) == 1
+
+
+def test_a_picture_that_is_not_there(app, me, gw):
+    gw.script = {"tool_calls": [call(edit=1)], "content": ["Which one?"]}
+    say(me, chat(me), "Give me a hat")
+    assert "no picture with that number" in gw.chat_requests()[-1]["body"]["messages"][-1]["content"] and not gw.jobs
 
 
 def test_stop_in_the_chat_stops_the_engine(app, me, gw):

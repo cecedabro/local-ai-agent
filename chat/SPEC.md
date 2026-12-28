@@ -1029,8 +1029,10 @@ You ask for a picture in a chat; the chat model writes the text for the image mo
 `chat/coder/drawing.py`, `static/js/drawn.js`.
 
 - **Who**: whoever may use Images (§22) with the passkey lock on, in General and Uncensored. Clear Source never gets the tool.
-- **Tool** `make_image` `{prompt, shape?, count?, model?}`: the sizes and image models of `presets.toml`, at most 4 pictures in one answer. Its explanation, with
-  how to write for these models, comes behind the system prompt. No videos and no editing of photos from a chat.
+- **Tool** `make_image` `{prompt, shape?, count?, model?, edit?}`: the sizes and image models of `presets.toml`, at most 4 pictures in one answer. Its explanation, with
+  how to write for these models, comes behind the system prompt. No videos from a chat.
+- **Changing a picture**: `edit` is the number of a picture of the chat, a photo you sent or one made here. The model reads "Picture 2:" before each picture. The first is 1, and a
+  number never changes, also when a picture is deleted. It keeps its shape; a model that can't edit is replaced by the first one that can. The result is a new picture.
 - A text with "no", "without" or "instead of" goes back to the chat model once per answer, because the image model draws what is named.
 - It starts **the same job** as the Images page (`images.py` `begin`): one at a time per account, the same limits, encryption and place. So the picture is on the
   Images page too. `Stop` in the chat stops the engine.
@@ -1043,6 +1045,7 @@ You ask for a picture in a chat; the chat model writes the text for the image mo
 - **What the model sees later**: its own call as it was made, and the picture in front of the next message of the user. They count as pictures of the chat (§16.7): the newest 6.
 - **Rules**: `rules.check` as on the Images page, plus `nothing_hidden_by_a_chat`, because here a model writes the text and can leave out what matters. The text and
   the user's last message are judged together. Something sexual is refused when anybody under 18 comes up anywhere in the chat, and when a photo was sent in it.
+  Changing a picture falls under the rule for photos, with the user's own words too, also when the picture was made here.
   After a refusal by a rule the tool does nothing more in that answer. This can refuse something harmless; a new chat then helps.
 
 Judges: `test_drawing.py`, `js/drawn.test.mjs`, and `drawn` in `browser/run.mjs`.

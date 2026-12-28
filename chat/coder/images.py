@@ -234,6 +234,8 @@ def install(app: FastAPI, require_session: Callable) -> None:
                            "photo": photo is not None, **(chat or {})}, u)
         if why:
             raise No(why, rule=True)
+        if chat and chat.get("from"):
+            remember["from"] = chat["from"]                                       # which picture of the chat it was made of
         if photo:
             job["photo"] = await asyncio.to_thread(for_engine, photo, job["width"], job["height"])
         ready(u)                                                                  # another one began while the photo was opened
