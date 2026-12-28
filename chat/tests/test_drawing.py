@@ -216,6 +216,15 @@ def test_wrong_arguments_draw_nothing(app, me, gw, args):
     assert not gw.jobs and gw.chat_requests()[-1]["body"]["messages"][-1]["content"].startswith(("Error", "Not made"))
 
 
+def test_a_text_that_says_what_must_not_be_there_goes_back_once(app, me, gw):
+    gw.script = {"tool_calls": [call(prompt="A tree without leaves, full of grapes"), call(prompt="A tree without leaves, full of grapes")]}
+    one(say(me, chat(me)), "drawn")
+    assert len(gw.jobs) == 1                                                          # the second time it is drawn as it is
+    gw.script = {"tool_calls": [call(prompt='A shop with a sign that says "no dogs"')]}
+    one(say(me, chat(me)), "drawn")
+    assert len(gw.jobs) == 2                                                          # words on a sign don't count
+
+
 def test_loading_the_chat_model_shows(app, me, gw):
     gw.model = {**gw.model, "model": "coder", "state": "switching", "stage": "loading", "progress": 0.4}
     phases = [d for e, d in say(me, chat(me), "Hello") if e == "phase"]

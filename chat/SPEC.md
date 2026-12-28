@@ -1031,6 +1031,7 @@ You ask for a picture in a chat; the chat model writes the text for the image mo
 - **Who**: whoever may use Images (§22) with the passkey lock on, in General and Uncensored. Clear Source never gets the tool.
 - **Tool** `make_image` `{prompt, shape?, count?, model?}`: the sizes and image models of `presets.toml`, at most 4 pictures in one answer. Its explanation, with
   how to write for these models, comes behind the system prompt. No videos and no editing of photos from a chat.
+- A text with "no", "without" or "instead of" goes back to the chat model once per answer, because the image model draws what is named.
 - It starts **the same job** as the Images page (`images.py` `begin`): one at a time per account, the same limits, encryption and place. So the picture is on the
   Images page too. `Stop` in the chat stops the engine.
 - Events: `drawing` `{count}` or `{error}`; `drawn` `{pictures: [{id, prompt, width, height, by}]}`. While it works the page asks `GET /api/images/now`, as the Images page does.

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI
@@ -19,6 +20,10 @@ PROFILES = ("general", "uncensored")           # Clear Source only answers from 
 MOST = 4                                       # pictures in one answer
 DONE = "Made. The user sees the picture in the chat, below your text."
 GONE = "This picture was deleted."
+_NOT = re.compile(r"\b(?:no|not|without|never|instead of|rather than|free of|devoid of|lacks?|lacking)\b(?:\s+[\w-]+){0,3}", re.I)
+AGAIN = ("Not sent yet. The image model draws every thing you name, so it would draw what \"{found}\" names. Call make_image again now with another text: don't name the "
+         "unwanted thing, and describe what the eye sees in its place: the colour and shape of the whole, what is bare, and how the new parts are attached. "
+         "Write no other text, only the call.")
 REFUSED = "Not made: {why} This is a fixed rule. Tell the user so in one sentence. Don't try it with other words, and don't suggest how to get around it."
 
 
@@ -50,9 +55,10 @@ def hint(presets: dict[str, Any]) -> str:
         "going to make, then call the tool. The image model knows nothing of this chat, so put everything that must be seen in the prompt:\n"
         "- Plain English sentences, about 40 to 120 words: the subject first and exactly, then what is around it, the light, the colours, the angle, and the kind of picture. "
         "That is a photo, unless the user asks for a painting, a drawing or something else.\n"
-        "- It draws everything you name, also after \"no\", \"without\" or \"instead of\". So never write the name of what must not be there; say what is in its place, "
-        "and in more than one way. For a snail with a teapot instead of a shell the word \"shell\" stays out: \"A garden snail that carries a round white porcelain teapot "
-        "on its back. Its soft body comes out from under the teapot.\"\n"
+        "- It draws everything you name, also after \"no\", \"without\" or \"instead of\", and it falls back on how things usually look. So for something unusual never name "
+        "what must not be there, and describe what the eye sees: the colour and shape of the whole, and how the parts are attached. For a bird with flowers instead of feathers: "
+        "\"A bird whose whole body is a dense bouquet. Hundreds of small pink blossoms are packed tightly from its head to its tail, so the bird is entirely pink; between them its "
+        "bare skin shows.\"\n"
         "- Never name a camera or a lens: it gets drawn. Text that must be in the picture goes between quotes, a few words at most.\n"
         "- Keep to what the user asked. Fill in only what they left open.\n"
         "Your turn ends when the picture is there, and from the next message on you can see it. Asked whether it fits, look closely and be honest: name what is right and "
@@ -86,6 +92,7 @@ class Drawer:
         self.presets = app.state.image_presets
         self.spec, self.hint = spec(self.presets), hint(self.presets)
         self.made: list[int] = []
+        self.asked_again = False
         self.refused = False                   # by a rule: then no other words in this answer either
 
     # ---------------------------------------------------------------- what the model sees of earlier ones
@@ -122,13 +129,17 @@ class Drawer:
         try:
             args = json.loads(arguments or "{}")
             form = {"prompt": args["prompt"], "size": args.get("shape"), "model": args.get("model"), "count": int(args.get("count") or 1)}
-            if form["model"] is not None and form["model"] not in _models(self.presets):
+            if not isinstance(form["prompt"], str) or form["model"] is not None and form["model"] not in _models(self.presets):
                 raise ValueError
         except (ValueError, TypeError, KeyError, AttributeError):
             yield "result", "Error: the arguments were not right. Give a prompt, and only the shapes and models of the tool."
             return
         if self.refused or len(self.made) + form["count"] > MOST:
             yield "result", REFUSED.format(why="a rule refused it already.") if self.refused else f"Error: at most {MOST} pictures in one answer."
+            return
+        if not self.asked_again and (found := _NOT.search(re.sub(r'"[^"]*"', "", form["prompt"]))):          # once: the chat model is still loaded, so this costs seconds
+            self.asked_again = True
+            yield "result", AGAIN.format(found=found.group())
             return
         try:
             job = await self.app.state.begin_image(self.username, form, self._said())
