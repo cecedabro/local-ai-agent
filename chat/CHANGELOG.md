@@ -5,6 +5,7 @@ Newest first. This file starts on 2026-12-25; for earlier changes see `git log -
 ## 2026-12-28
 - **Pictures from the web.** "Show me some red cars" puts up to six pictures in the chat, each with a link to its website. Dewdrop fetches and keeps them itself, so the websites
   don't see you. The model sees them too: ask which one is the oldest, or (with Images) have one changed. General and Uncensored.
+  - Fixed the same day: many large pictures at once could take all of Dewdrop's memory and restart it. They are now unpacked one at a time.
 - **The browser is new to look at.** It opens by itself when Dewdrop uses it: beside the chat, or as a card on a phone. You see its cursor go to what it clicks, and what it is doing.
   - **Searching works.** Google and others refuse a browser that a program controls, so searches go through our own search engine, also when you type words in the address bar.
   - **Sharp.** The page is shown as sharp as your screen as soon as it stands still, and a slow line gets smaller pictures while it moves.

@@ -1071,7 +1071,8 @@ Judges: `test_drawing.py`, `js/drawn.test.mjs`, and `drawn` in `browser/run.mjs`
 - **Tool** `show_pictures` `{query, count?}`: at most 6 at once and 12 in one answer, through our own search engine with its strictest filter. A query that could mean sexual pictures
   of somebody under 18 is not searched.
 - **Dewdrop fetches the pictures itself**, by the way out of the profile (Uncensored: the VPN), so a website never sees who looks. The same address checks as for pages (§12.3): only public
-  addresses, also after a redirect; at most 8 MB each and 12 seconds for all. When a website refuses, the search engine's small copy is used. The same picture is shown once.
+  addresses, also after a redirect; at most 5 MB each and 12 seconds for all. When a website refuses, or the picture is larger than 12 million pixels (a JPEG can be read smaller), the search engine's small copy is used.
+  They are unpacked one at a time: twelve large photos together took 2 GB, and Dewdrop has 512 MB. The same picture is shown once.
 - **Stored** as files of the answer, encrypted like every file: a clean JPEG of at most 1024 pixels with nothing hidden in it, and in the file's text the title, page and query. Deleting the
   chat deletes them.
 - **The page**: event `found` `{pictures: [{id, title, url, site}]}`; `GET /api/chats/ID` gives them as `found`, not in `files`. The page gets each with `GET /api/files/ID`.

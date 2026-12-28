@@ -9,6 +9,7 @@ import asyncio
 import io
 import json
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
@@ -25,7 +26,9 @@ PROFILES = ("general", "uncensored")           # Clear Source only answers from 
 MOST, FEWEST_PIXELS = 6, 150
 SIDE = 1024                                    # of what is kept
 TOGETHER = 12                                  # how many are fetched at once, so that enough are left when some fail
+WHOLE = 12_000_000                             # pixels of a picture that has to be unpacked whole; for a larger one the small copy is used
 WAIT = 12.0                                    # seconds for all of them
+_one_by_one = ThreadPoolExecutor(1, "webpics")  # unpacked, a photo can take 100 MB, and Dewdrop has 512: never two at once, whoever asks
 SHOWN = "Shown. The user sees them above your text, each with its website."
 SPEC = {"type": "function", "function": {
     "name": NAME,
@@ -50,7 +53,7 @@ def site(url: str) -> str:
 
 def _clean(data: bytes) -> tuple[bytes, int]:
     """(a clean JPEG, what it looks like in 64 bits), or FileError when it is no picture or a tiny one."""
-    im = files.open_picture(data)
+    im = files.open_picture(data, near=SIDE, most=WHOLE)
     if min(im.size) < FEWEST_PIXELS:
         raise files.FileError(415, "too small")
     im.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
@@ -66,7 +69,7 @@ async def _one(found: dict[str, Any], client: Any, options: dict[str, Any]) -> t
     for url in (found["picture"], found["small"]):
         if url:
             try:
-                return await asyncio.to_thread(_clean, await fetch_picture(client, url, **options))
+                return await asyncio.get_running_loop().run_in_executor(_one_by_one, _clean, await fetch_picture(client, url, **options))
             except (ToolError, files.FileError):
                 pass
     return None
