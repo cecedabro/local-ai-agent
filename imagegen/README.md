@@ -52,6 +52,7 @@ your browser ─► Dewdrop ─► gateway (status service) ═► PC: image eng
 - **Engine:** stable-diffusion.cpp. It is to pictures what llama.cpp is to text: one program, built from source, no Python.
 - **Models:** Z-Image Turbo, FLUX.2 Klein 4B, FLUX 3 Klein, Krea 2 Turbo and the full Z-Image.
 - **Switch:** `image` becomes a third choice next to `coder` and `uncensored`.
+- **From a chat:** ask for a picture in General or Uncensored. The chat model writes the text and sees the result (chat/SPEC.md §26).
 - **Editing:** upload a photo or take one you made, and say what should change. The photo is not kept.
 - **Rules:** one small file, `rules.py`. No sexual images of children and no sexual edits of photos, for anybody, always. Only Cédric can use it for now. See PLAN.md §5.
 - **No backups** of the images.

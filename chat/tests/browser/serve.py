@@ -47,6 +47,8 @@ class Script(dict):
         if key == "tool_calls":                   # "search ..." -> one web search first (SPEC §12.3)
             if "word file" in str(msgs[-1]["content"]):                       # SPEC §16.3: the model makes a file
                 return [{"name": "make_file", "arguments": '{"name": "Weekplan", "format": "docx", "content": "# Week\\n\\n- rust"}'}]
+            if "draw me" in str(msgs[-1]["content"]):                         # SPEC §26: a picture in the chat
+                return [{"name": "make_image", "arguments": '{"prompt": "An old tree whose crown is made of ripe grapes, kweepeer", "shape": "Landscape"}'}]
             if "bid" in str(msgs[-1]["content"]):                             # SPEC §21: the browser
                 return [{"name": "browser_click", "arguments": '{"element": 1}'}]
             return [{"name": "web_search", "arguments": '{"query": "flu shot"}'}] if "search" in msgs[-1]["content"] else None

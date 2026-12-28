@@ -13,7 +13,7 @@ import math
 import time
 from typing import Any, AsyncIterator, Callable
 
-from . import browse, context, files, gateway, openable, profiles, research, tools, webroute
+from . import browse, context, drawing, files, gateway, openable, profiles, research, tools, vault, webroute
 
 MAX_ROUNDS = 4
 
@@ -100,7 +100,8 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                      stop: asyncio.Event | None = None,
                      run_tool: Callable = tools.run_tool,
                      model_state: Callable = gateway.model_state,
-                     browser: Callable | None = None) -> AsyncIterator[str]:
+                     browser: Callable | None = None,
+                     drawer: drawing.Drawer | None = None) -> AsyncIterator[str]:
     """Yield the SSE text of one answer. The user's message is already stored.
 
     Implements tool rounds (up to MAX_ROUNDS=4) per SPEC §12.3, with:
@@ -113,6 +114,11 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         st = await model_state(settings)
         if (st["model"], st["state"]) != (model, "ready"):
             yield sse("phase", {"phase": "waiting", "label": "Waiting for the uncensored model"})
+    elif drawer:                                 # SPEC §26: after a picture the chat model has to come back first; the page shows how far it is
+        st = await model_state(settings, model="image")
+        if st["model"] in ("image", "uncensored") or st["state"] == "switching":
+            model = "coder"
+            yield sse("phase", {"phase": "waiting", "label": "The chat model is coming back", "loading": True})
 
     # Step 1
     if context.used(db, chat) >= context.window(settings)["compress_at"]:
@@ -129,7 +135,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         return
 
     # Step 2
-    messages = context.build_messages(db, chat)
+    messages = context.build_messages(db, chat, drawer=drawer)
     cfg = profiles.config(db, chat["username"], chat["profile"])
     specs = tools.tool_specs(cfg) + [files.TOOL]
     if not model or (st["model"], st["state"]) == (model, "ready"):
@@ -148,6 +154,9 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     if surf:
         specs = specs + browse.SPECS
         messages[0] = {**messages[0], "content": messages[0]["content"] + browse.HINT}
+    if drawer:
+        specs = specs + [drawer.spec]
+        messages[0] = {**messages[0], "content": messages[0]["content"] + drawer.hint}
     views: list[int] = []                                          # which messages are pages of the browser
     text = ""
     count = 0
@@ -286,6 +295,21 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                             yield sse("file", made_file)
                         messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
                         continue
+                    if drawer and name == drawing.NAME:
+                        result = ""
+                        async for kind, x in drawer.run(arguments):
+                            if kind == "start":
+                                yield sse("phase", {"phase": "writing", "label": "Making your picture" if x["count"] == 1 else f"Making {x['count']} pictures"})
+                                yield sse("drawing", x)
+                            elif kind == "refused":
+                                yield sse("drawing", {"error": x})
+                            else:
+                                result = x
+                        if drawer.made:
+                            yield sse("drawn", {"pictures": drawing.cards(drawer.app, drawer.username, drawer.made)})
+                        shown = "writing"
+                        messages.append({"role": "tool", "tool_call_id": ids[i], "content": result})
+                        continue
                     if surf and name in browse.NAMES:
                         result = ""
                         async for x in surf.run(name, arguments):
@@ -339,6 +363,9 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                     stopped = True
                     break
 
+                if drawer and drawer.made:     # the picture is the answer: loading the chat model for a few more words would take half a minute
+                    break
+
                 # Continue the loop if the model has already written text
                 if said:
                     yield phase("writing")
@@ -353,8 +380,9 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         yield sse("error", {"error": "The model could not answer.", "status": e.status})
         return
     finally:
-        if not msg_stored and (text or made):
-            mid = db.add_message(chat["id"], "assistant", text, tokens=count, tps=None, stopped=True, sources=sources, trail=trail, thinking=thinking_text)
+        drawn = drawer.made if drawer else []
+        if not msg_stored and (text or made or drawn):
+            mid = db.add_message(chat["id"], "assistant", text, tokens=count, tps=None, stopped=True, sources=sources, trail=trail, thinking=thinking_text, drawn=drawn)
             if made:
                 db.add_message_files(mid, [f["id"] for f in made])
         try:
@@ -371,9 +399,9 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     t_first = min((x for x in (th0, t0) if x is not None), default=None)
     tps = round(tokens / max(clock() - t_first, 0.001), 1) if t_first is not None else None
 
-    if text or made or not stopped:
+    if text or made or drawn or not stopped:
         msg_id = db.add_message(chat["id"], "assistant", text, tokens=tokens, tps=tps, stopped=stopped, sources=sources, trail=trail, thinking=thinking_text,
-                                thought_s=round((t0 or clock()) - th0, 1) if th0 is not None else None)
+                                thought_s=round((t0 or clock()) - th0, 1) if th0 is not None else None, drawn=drawn)
         msg_stored = True
         if made:
             db.add_message_files(msg_id, [f["id"] for f in made])
@@ -384,7 +412,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
         said_tokens = math.ceil(len(text) / 3.5)
         if not rounds:
             said_tokens = min(said_tokens, usage["completion_tokens"]) if thinking_text else usage["completion_tokens"]
-        db.update_chat_usage(chat["id"], history, said_tokens)
+        db.update_chat_usage(chat["id"], history, said_tokens + context.PICTURE_TOKENS * len(drawn))
 
     # Step 6
     if chat["title"] == "New chat":
@@ -399,6 +427,20 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
                         "context": context.info(db, chat, settings),
                         "title": chat["title"], "stopped": stopped,
                         "sources": sources, "trail": trail, "files": made})
+
+    if drawn and not stopped:                    # the chat model comes back while you look at the picture
+        gateway.later(bring_back(settings, db, chat, drawer, specs, model or "coder"))
+
+
+async def bring_back(settings: Any, db: Any, chat: dict, drawer: drawing.Drawer, specs: list[dict], model: str) -> None:
+    """Load the chat model again and let it read the chat as the next question will send it, up to and with the new picture."""
+    try:
+        messages = context.build_messages(db, chat, drawer=drawer)
+        messages[0] = {**messages[0], "content": messages[0]["content"] + drawer.hint}
+        new = [context.picture_part(p) for i in drawer.made if (p := drawer.look(i))]
+    except vault.Locked:                         # locked meanwhile: then the next question loads it
+        return
+    await gateway.warm(settings, [*messages, {"role": "user", "content": [*new, {"type": "text", "text": "."}]}], specs, model)
 
 
 def _unused() -> None:

@@ -1022,3 +1022,26 @@ reachable at home and over Tailscale, never through Cloudflare.
 - `mac/dewdrop-pictures`: the command for a whole list. It skips what is there, tries again after 20 and 60 seconds, and stops after two pictures in a row that failed.
 
 Judge: `chat/tests/test_picture_service.py`, and "the picture service" in `status/tests/test_unit_images.py`.
+
+## 26. A chat that makes pictures
+
+You ask for a picture in a chat; the chat model writes the text for the image model, the PC changes models, and the picture appears in the answer.
+`chat/coder/drawing.py`, `static/js/drawn.js`.
+
+- **Who**: whoever may use Images (§22) with the passkey lock on, in General and Uncensored. Clear Source never gets the tool.
+- **Tool** `make_image` `{prompt, shape?, count?, model?}`: the sizes and image models of `presets.toml`, at most 4 pictures in one answer. Its explanation, with
+  how to write for these models, comes behind the system prompt. No videos and no editing of photos from a chat.
+- It starts **the same job** as the Images page (`images.py` `begin`): one at a time per account, the same limits, encryption and place. So the picture is on the
+  Images page too. `Stop` in the chat stops the engine.
+- Events: `drawing` `{count}` or `{error}`; `drawn` `{pictures: [{id, prompt, width, height, by}]}`. While it works the page asks `GET /api/images/now`, as the Images page does.
+- **The answer ends with the picture.** Another round would first load the chat model for a few more words. That model comes back in the background with the
+  chat and the new picture already read (one token, thrown away). When it isn't back yet, a `phase` event has `loading: true` and the page shows how far it is.
+- When no picture was made, the model gets the reason and says so.
+- **Stored**: only the picture's number, in `messages.drawn`. The text for the image model stays with the picture, outside the backups. `GET /api/chats/ID` gives
+  `pictures`; one that was deleted is `{id, gone: true}`. Deleting the chat leaves the pictures in Images; the question says so.
+- **What the model sees later**: its own call as it was made, and the picture in front of the next message of the user. They count as pictures of the chat (§16.7): the newest 6.
+- **Rules**: `rules.check` as on the Images page, plus `nothing_hidden_by_a_chat`, because here a model writes the text and can leave out what matters. The text and
+  the user's last message are judged together. Something sexual is refused when anybody under 18 comes up anywhere in the chat, and when a photo was sent in it.
+  After a refusal by a rule the tool does nothing more in that answer. This can refuse something harmless; a new chat then helps.
+
+Judges: `test_drawing.py`, `js/drawn.test.mjs`, and `drawn` in `browser/run.mjs`.

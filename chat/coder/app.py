@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 import hashlib
 
-from . import answer, assets, browse, channel, context, files, gateway, images, inside, passkeys, profiles
+from . import answer, assets, browse, channel, context, drawing, files, gateway, images, inside, passkeys, profiles
 from . import gate as gatemod
 from . import lock
 from .config import Settings
@@ -488,6 +488,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if chat is None:
             return JSONResponse({"error": "not found"}, status_code=404)
         messages = app.state.db.get_messages(chat_id, username)
+        drawing.show(app, username, r[1]["rights"], messages)
         chat["messages"] = messages
         chat["context"] = context.info(app.state.db, chat, app.state.settings)
         return JSONResponse(chat)
@@ -987,9 +988,11 @@ def create_app(settings: dict | None = None) -> FastAPI:
         if browse.allowed(settings, r[1]["rights"], chat["profile"]):
             browser = functools.partial(browse.Run, app.state.browser, app.state.asks, db, username, chat["profile"])
 
+        drawer = drawing.Drawer(app, username, chat, stop) if drawing.allowed(app, username, r[1]["rights"], chat["profile"]) else None      # SPEC §26
+
         async def pump():
             try:
-                async for chunk in answer.run_answer(db, settings, chat, body.get("mode") == "think", stop=stop, browser=browser):
+                async for chunk in answer.run_answer(db, settings, chat, body.get("mode") == "think", stop=stop, browser=browser, drawer=drawer):
                     live.add(chunk)
             except Exception as e:  # noqa: BLE001 - the page must hear that it ended
                 at = traceback.extract_tb(e.__traceback__)[-1]                    # never the error's own text: it can hold a piece of the chat

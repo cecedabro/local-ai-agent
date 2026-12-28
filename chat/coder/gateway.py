@@ -5,9 +5,10 @@ Tests: chat/tests/test_step_gateway.py
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Coroutine
 
 import httpx
 
@@ -195,6 +196,26 @@ async def complete(settings: Any, messages: list[dict], model: str = "coder") ->
                 return body["choices"][0]["message"]["content"]
     except (httpx.ConnectError, httpx.TimeoutException):
         raise GatewayError(502)
+
+
+_later: set[asyncio.Task] = set()             # a task nobody holds on to can vanish
+
+
+def later(work: Coroutine) -> None:
+    task = asyncio.create_task(work)
+    _later.add(task)
+    task.add_done_callback(_later.discard)
+
+
+async def warm(settings: Any, messages: list[dict], tools: list[dict] | None = None, model: str = "coder") -> None:
+    """Bring the chat model back after a picture took its place (SPEC §26), and let it read the chat already, so the next question waits less.
+    Its answer is one token that nobody sees. Never raises: when it fails, the next question simply takes longer."""
+    try:
+        async with httpx.AsyncClient(timeout=600, verify=inside.verify(settings)) as client:
+            await client.post(settings.GATEWAY_URL.rstrip("/") + "/chat/completions", headers={"Authorization": f"Bearer {settings.GATEWAY_KEY}"} if settings.GATEWAY_KEY else {},
+                              json={**request_body(messages, think=False, stream=False, tools=tools, model=model), "max_tokens": 1})
+    except (httpx.HTTPError, OSError, ValueError):
+        pass
 
 
 MODEL_STATES = ("ready", "switching", "waiting", "blocked", "unavailable", "failed")

@@ -118,6 +118,21 @@ body[data-view=images] #im-pill{display:inline-flex;align-items:center;gap:8px;m
 .im-does .btn{border-radius:999px;font-weight:600;text-decoration:none;color:var(--ink);background:var(--btn);border:1px solid var(--stroke);box-shadow:0 2px 8px rgba(30,90,140,.12)}
 .im-sure{animation:im-in .18s ease-out}
 .im-sure p{grid-column:1/-1;font-weight:600}
+/* ---------------------------------------------------------------- in a chat (§26) */
+.drawn{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 4px}
+.drawn figure{margin:0;flex:0 1 440px;min-width:0;animation:im-in .3s ease-out}
+.drawn figure:nth-last-child(n+2),.drawn figure:nth-last-child(n+2)~figure{flex-basis:calc(50% - 6px)}
+.drawn .pic{display:block;width:100%}
+.drawn .pic img{width:100%;height:auto;max-width:none;max-height:none}
+.drawn figcaption{display:flex;align-items:start;gap:14px;padding:6px 4px 0;font-size:13px;color:var(--muted)}
+.drawn-save{font-weight:600;order:1;margin-left:auto}
+.drawn summary{cursor:pointer}
+.drawn details{min-width:0}
+.drawn details p{margin:6px 0 4px;color:var(--ink);overflow-wrap:anywhere;white-space:pre-wrap}
+.drawbar{display:grid;gap:8px;max-width:440px;margin:10px 0 4px;padding:12px 15px;border-radius:16px;background:var(--panel);border:1px solid var(--stroke);animation:im-in .3s ease-out}
+.drawbar b{font-size:14px}
+.drawbar .im-nums{margin:0}
+@media (prefers-reduced-motion:reduce){.drawn figure,.drawbar,.drawbar i{animation:none!important}}
 @keyframes im-in{from{opacity:0;transform:translateY(8px)}}
 @keyframes im-breathe{50%{opacity:.4}}
 @keyframes im-sweep{to{background-position:-220% 0}}
