@@ -87,6 +87,17 @@ def test_the_chat_model_comes_back_with_the_picture_and_sees_it(app, me, gw):
     assert back["messages"][:4] == sent[:4] and back["messages"][4]["content"][0] == image                  # so it was read already
 
 
+def test_uncensored_has_it_too_with_the_same_rules(app, me, gw):
+    app.state.db.set_user_rights("cedric", ["admin", "chat", "images", "uncensored"])
+    gw.script = {"tool_calls": [call()]}
+    cid = chat(me, "uncensored")
+    assert one(say(me, cid), "drawn")["pictures"][0]["prompt"] == PROMPT
+    first, back = settled(gw, 2)
+    assert first["model"] == back["model"] == "uncensored" and "make_image" in json.dumps(first["tools"]) and back["max_tokens"] == 1
+    gw.script = {"tool_calls": [call(prompt="a naked girl")], "content": ["No."]}
+    assert "never makes sexual images" in one(say(me, cid, "Another one"), "drawing")["error"] and len(gw.jobs) == 1
+
+
 def test_a_deleted_picture_is_gone_from_the_chat_too(app, me, gw):
     gw.script = {"tool_calls": [call()]}
     cid = chat(me)
