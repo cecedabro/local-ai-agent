@@ -130,6 +130,35 @@ def test_no_made_up_addresses(world):
     assert "Bikes" in text
 
 
+def test_any_address_after_a_question(world):
+    """The user's choice (off at first): an address that nobody gave is not refused but shown to them, whole."""
+    url, now = "https://shop.example/bikes?color=blue", "/api/browser/now?profile=general"
+    assert world.c.get(now).json()["any"] is False
+    text, asked = world.ask("browser_open", {"url": url}, [])
+    assert text.startswith("Error") and not asked
+    assert browse.ANY not in world.gw.chat_requests()[-1]["body"]["messages"][0]["content"]
+    assert world.c.post("/api/browser/any?profile=general", json={"on": "yes"}).status_code == 400
+    assert world.c.post("/api/browser/any?profile=general", json={"on": True}).status_code == 200
+    assert world.c.get(now).json()["any"] is True and world.c.get("/api/browser/now?profile=uncensored").json()["any"] is False, "each browser has its own"
+
+    text, asked = world.ask("browser_open", {"url": url}, [False])
+    assert "said no" in text and not world.fb.acts and [(q["kind"], q["site"], q["text"]) for q in asked] == [("address", "shop.example", url)]
+    assert browse.ANY in world.gw.chat_requests()[-1]["body"]["messages"][0]["content"]
+    text, asked = world.ask("browser_open", {"url": url}, [True])
+    assert "Bikes" in text and len(asked) == 1, "one question, not another one about the site"
+    assert world.fb.acts[-1]["url"] == url and world.db.browser_sites("cedric", "home") == [], "the yes was for this address, not for the site"
+    text, asked = world.ask("browser_open", {"url": url}, [True])
+    assert len(asked) == 1, "a yes counts in one answer only"
+    before = len(world.fb.acts)
+    for bad in ("https://user:chat@shop.example/x", "file:///etc/passwd", "https://shop.example:8443/x", "http://localhost/x", "https://shop.example/" + "a" * 300, "https://shop.example/a\u202eb"):
+        text, asked = world.ask("browser_open", {"url": bad}, [])
+        assert text.startswith("Error") and not asked and len(world.fb.acts) == before, bad
+
+    assert world.c.post("/api/browser/any?profile=general", json={"on": False}).status_code == 200
+    text, asked = world.ask("browser_open", {"url": url}, [])
+    assert text.startswith("Error") and not asked
+
+
 def test_the_user_logs_in(world):
     world.db.add_browser_site("cedric", "home", "shop.example")
 

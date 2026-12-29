@@ -51,6 +51,8 @@ class Script(dict):
                 return [{"name": "make_image", "arguments": '{"prompt": "An old tree whose crown is made of ripe grapes, kweepeer", "shape": "Landscape"}'}]
             if "bid" in str(msgs[-1]["content"]):                             # SPEC §21: the browser
                 return [{"name": "browser_click", "arguments": '{"element": 1}'}]
+            if "timetable" in str(msgs[-1]["content"]):                       # an address that the model came up with
+                return [{"name": "browser_open", "arguments": '{"url": "https://trains.example/planner?from=Utrecht&to=Groningen&date=2026-12-30"}'}]
             return [{"name": "web_search", "arguments": '{"query": "flu shot"}'}] if "search" in msgs[-1]["content"] else None
         if key == "content" and str(msgs[-1]["content"]).startswith("Sources:"):     # Clear Source's answer (SPEC §13)
             return [w + " " for w in EH_ANSWER.split(" ")]

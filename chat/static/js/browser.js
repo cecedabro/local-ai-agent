@@ -89,6 +89,7 @@ async function refresh() {
     return li;
   }));
   $("#web-none").hidden = d.sites.length > 0;
+  $("#web-any").checked = d.any === true;
 }
 
 /** Is the line too slow for full pictures? From how fast the last ones came in, in bytes a second; it changes back only when there is plenty. */
@@ -298,6 +299,7 @@ function ask(q) {
   const p = (cls, text) => { const x = document.createElement("p"); x.className = cls; x.textContent = text; return x; };
   const body = [];
   if (q.kind === "site") body.push(p("ask-what", `Use ${q.site} in the browser?`), p("ask-more", "Dewdrop can then read and use this site, also when you are logged in there. You can remove it again in the browser's menu."));
+  else if (q.kind === "address") body.push(p("ask-what", `Open this page on ${q.site}?`), p("ask-text", q.text), p("ask-more", "Dewdrop came up with this address itself. Say no when there is something in it about you or this chat."));
   else if (q.kind === "back") body.push(p("ask-what", "Dewdrop needs the browser"), p("ask-more", "You have it now. Give it back so Dewdrop can go on? It then sees the page that is open."));
   else if (q.kind === "login") body.push(p("ask-what", "The model asks you to take over the browser"), p("ask-more", q.text || "To log in."));
   else {
@@ -368,6 +370,11 @@ export function setupBrowser() {
   $("#web-url").addEventListener("focus", () => { if (now?.url && !now.query) $("#web-url").value = now.url; $("#web-url").select(); });
   $("#web-url").addEventListener("blur", () => { $("#web-url").value = shownAddress(now); });
   $(".web-more").addEventListener("toggle", () => { if ($(".web-more").open) refresh(); });
+  $("#web-any").addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    try { await post("any", { on }); e.target.checked = on; }                // a refresh that was under way can have put it back
+    catch { e.target.checked = !on; say("That was not saved. Try again."); }
+  });
   $("#web-forget").addEventListener("click", async () => {
     if (!await sure("Forget every login in this browser?", "You are then logged out here on all sites.", "Forget all")) return;
     await post("forget", { logins: true });

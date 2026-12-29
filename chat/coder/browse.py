@@ -44,6 +44,7 @@ HINT = ("\n\nYou have a real browser in this chat: the browser_ tools. The user 
         "With a page you get its text and a picture of what is on the screen: use both. The picture shows what the text misses, such as photos, maps, charts, colours and what is in front of what. "
         "While you browse, write nothing between the steps: the user sees what you do. The numbers of elements are for you: never put them in your answer. "
         "Never say that you can't browse and never ask whether you may: the app asks the user when that is needed.")
+ANY = " You may also open any other address that you know with browser_open. The app then shows it to the user and asks them first. Put nothing about the user or this chat in it."
 _ADDRESS = re.compile(r"(?:https?://\S+|localhost\S*|(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:[/?#]\S*)?)", re.I)
 NUMBERED = re.compile(r'\[(\d+) [^"\]]*"([^"]{1,200})"')
 ASK_WAIT, LOGIN_WAIT = 5 * 60, 15 * 60
@@ -271,6 +272,20 @@ class Run:
             await asyncio.sleep(1)
         return False
 
+    @property
+    def any(self) -> bool:
+        """The user's choice: ask them about an address that nobody gave, instead of refusing it."""
+        return self.db.browser_any(self.username, self.way)
+
+    def _to_ask(self, args: dict) -> str:
+        """The address the user has to be asked about before it opens, or "". A bare site has its own question, by name."""
+        url = str(args.get("url") or "").strip()
+        full = url if "://" in url else "https://" + url
+        if not self.any or self.may_open.allows(full) or not self.may_open.can_be_asked(full):
+            return ""
+        p = urlsplit(full)
+        return full if "." in (p.hostname or "") and (p.path not in ("", "/") or p.query or p.fragment) else ""
+
     def _body(self, name: str, args: dict) -> dict | str:
         """The call for the service, or an error for the model."""
         if name == "browser_open":
@@ -357,6 +372,17 @@ class Run:
             self.free |= {_host(r["url"]) for r in found["results"] + found["pictures"]}
             body = {"action": "search", **found}
         else:
+            if name == "browser_open" and (own := self._to_ask(args)):
+                yes = False
+                async for x in self._ask({"kind": "address", "site": _host(own), "text": own}):
+                    if isinstance(x, bool):
+                        yes = x
+                    else:
+                        yield x
+                if not yes:
+                    yield ("result", "The user said no to this address. Don't try it again or another way; go on without it or ask them what they want.")
+                    return
+                self.may_open.add([own])
             body = self._body(name, args)
             if isinstance(body, str):
                 yield ("result", body)
@@ -509,7 +535,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
             return w
         r = await client.call("GET", *w)
         return JSONResponse({"browser": r.json() if r.status_code == 200 else None, "sites": app.state.db.browser_sites(*w),
-                             "logins": app.state.db.browser_state(*w) is not None})
+                             "logins": app.state.db.browser_state(*w) is not None, "any": app.state.db.browser_any(*w)})
 
     @app.get("/api/browser/frame")
     async def frame(request: Request, after: int = 0, have: int = 0, light: int = 0, dots: float = 1) -> Response:
@@ -525,7 +551,7 @@ def install(app: FastAPI, require_session: Callable) -> None:
 
     @app.post("/api/browser/{what}")
     async def post(what: str, request: Request) -> Response:
-        """open, save, close, control {to}, size {width, height}, input {sealed}, answer {id, yes}, forget {site} or {logins: true}."""
+        """open, save, close, control {to}, size {width, height}, input {sealed}, answer {id, yes}, forget {site} or {logins: true}, any {on}."""
         w = await who(request)
         if isinstance(w, Response):
             return w
@@ -541,6 +567,11 @@ def install(app: FastAPI, require_session: Callable) -> None:
                 db.set_browser_state(*w, None)
             else:
                 db.remove_browser_site(*w, str(body.get("site") or ""))
+            return JSONResponse({"ok": True})
+        if what == "any":
+            if not isinstance(body.get("on"), bool):
+                return JSONResponse({"error": "bad request"}, status_code=400)
+            db.set_browser_any(*w, body["on"])
             return JSONResponse({"ok": True})
         if what in ("save", "close"):
             await client.save(db, *w)

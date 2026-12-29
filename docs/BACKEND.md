@@ -48,6 +48,7 @@ factory; one process, async throughout.
 | `sources` | per user and profile: PubMed (with filters), websites (domain, note), documents (extracted text), enabled |
 | `account_keys`, `locks` | the account's key, encrypted with the master key; with the lock on also the boxes that a passkey or recovery code opens |
 | `browser_sites`, `browser_logins` | per user and way out (home, VPN): sites the model may use, and the browser's logins; encrypted |
+| `browser_any` | per user and way out: may the model ask to open an address that nobody gave; no row is no |
 | `devices`, `device_links` | browsers that may see the site, and one-time links for a new one |
 
 Text that people write is stored encrypted (`db.SEALED` lists the columns). Names, dates, sizes and token counts are not.

@@ -2,6 +2,10 @@
 
 Newest first. This file starts on 2026-12-25; for earlier changes see `git log -- chat` and [docs/STATUS.md](../docs/STATUS.md).
 
+## 2026-12-29
+- **The browser may open any address, if you want that.** A new switch in the browser, under "Settings, allowed sites and logins": "Let Dewdrop open any address, but ask me first".
+  Dewdrop then shows you the whole address and opens it only after your yes. Off at first, and set apart for General and Uncensored.
+
 ## 2026-12-28
 - **Pictures from the web.** "Show me some red cars" puts up to six pictures in the chat, each with a link to its website. Dewdrop fetches and keeps them itself, so the websites
   don't see you. The model sees them too: ask which one is the oldest, or (with Images) have one changed. General and Uncensored.
