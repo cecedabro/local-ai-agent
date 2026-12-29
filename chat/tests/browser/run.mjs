@@ -589,6 +589,13 @@ async function main() {
       await waitFor(() => ev(`document.getElementById('ask').hidden`), 5000, "the question closing");
       await idle();
       await waitFor(() => ev(`/shop.example/.test(document.getElementById('web-sites').textContent)`), 8000, "the site in the list");
+      await ev(`document.querySelector('.web-more').open=true`);                 // the choice to be asked about any address is kept
+      await ev(`document.getElementById('web-any').click()`);
+      const kept = () => ev(`fetch('/api/browser/now?profile=general',{headers:{'X-Coder':'1'}}).then(r=>r.json()).then(d=>d.any)`);
+      for (let i = 0; i < 20 && !(await kept()); i++) await sleep(150);
+      if (!(await kept()) || !(await ev(`document.getElementById('web-any').checked`))) throw new Error("the choice about addresses is not kept");
+      await shot("browser-settings.png");
+      await ev(`document.querySelector('.web-more').open=false`);
       await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 2, mobile: true });
       await sleep(600);
       const phone = await ev(`(()=>{const w=document.getElementById('web').getBoundingClientRect();return w.left===0&&w.width===innerWidth&&document.documentElement.scrollWidth<=innerWidth})()`);
@@ -603,6 +610,11 @@ async function main() {
       await ev(`document.querySelector('#ask [data-yes=false]').click()`);
       await idle();
       if (!(await ev(`document.getElementById('web').hidden`))) throw new Error("the card stays after the answer");
+      await ev(`(()=>{document.getElementById('input').value='the timetable';document.getElementById('composer').requestSubmit()})()`);
+      await waitFor(() => ev(`!document.getElementById('ask').hidden&&/Open this page on trains.example/.test(document.getElementById('ask').textContent)&&document.getElementById('ask').textContent.includes('https://trains.example/planner?from=Utrecht&to=Groningen&date=2026-12-30')`), 10000, "the question with the whole address");
+      await shot("browser-address.png");
+      await ev(`document.querySelector('#ask [data-yes=false]').click()`);
+      await idle();
     } finally { await cmd("Emulation.clearDeviceMetricsOverride"); }
   });
 

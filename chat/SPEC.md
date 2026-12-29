@@ -927,7 +927,10 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
 - **Where the user was** (`Session.own`): every site they opened or that set or changed a cookie while they had the browser, a yes to a button there, and all that was saved
   before. There can be a login, so the model may only read it after a yes. What sites leave behind that the model only read is not saved.
 - **Addresses:** a bare site (`marktplaats.nl`), or an address the user or a search gave (§12.3). Otherwise the model has to click its way there.
-- **Questions:** the answer stream gets `ask` `{id, kind: site|action|login, …}` and `asked` `{id, yes}`; `POST /api/browser/answer {id, yes}`. No answer in 5 minutes, or
+  With "Let Dewdrop open any address, but ask me first" (`POST /api/browser/any {on}`, per account and profile, off at first, `browser_any`) such an address is not refused but
+  asked: `ask` with kind `address`, `site` and in `text` the whole address, because a page can make the model put something from the chat in it. The yes counts for that address in that
+  answer, and for reading only, like an address the user gave. Never asked, so refused: longer than 300 characters, invisible or turning characters, a user name in it, another port.
+- **Questions:** the answer stream gets `ask` `{id, kind: site|address|action|login, …}` and `asked` `{id, yes}`; `POST /api/browser/answer {id, yes}`. No answer in 5 minutes, or
   Stop, is no. `browser` `{open, way}` tells the page that the browser is in use. **The panel then opens
   by itself**: beside the chat, or on a phone as a card at the top that a tap makes large and that goes away with the answer. Not again in an answer in which the user hid it.
   Under the page stands what the model does ("Dewdrop is clicking “Zoeken”", from the `phase` label).
@@ -938,7 +941,7 @@ A real browser (`browser/`, a pod of its own) that the model uses and the user c
   "Forget all logins" deletes them. Passwords are never stored. Signing out closes the browsers; 15 minutes without use does too.
 - **Routes**, all with `?profile=`: `GET /api/browser/now`, `GET /api/browser/frame?after=N&have=P&light=0|1&dots=D` (JPEG or WebP, empty when picture P is still the newest; 204 after
   20 s without change; `X-Frame` the number, `X-Page` the state in base64: address, owner, cursor, loading),
-  `POST /api/browser/open|save|close|size|control|input|answer|forget`. `now` and `frame` do not count as use for the passkey lock.
+  `POST /api/browser/open|save|close|size|control|input|answer|forget|any`. `now` and `frame` do not count as use for the passkey lock.
 - Calm on sites: the model opens at most one page every 2 seconds. A site that answers 403 or 429 is left alone by the model for 10 minutes, or until the user
   gets in.
 - The model is told that it has a browser and uses it without being asked to (`browse.HINT`).

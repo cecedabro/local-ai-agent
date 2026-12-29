@@ -52,6 +52,7 @@
 #web-note{font-size:13px;color:var(--warn);min-height:0}
 #web-note:empty{display:none}
 .web-more{font-size:13px}
+.web-any{margin:4px 0 10px}
 .web-more summary{cursor:pointer;color:var(--muted);padding:4px 0}
 .web-more ul{list-style:none;margin:4px 0 8px;padding:0;max-height:22vh;overflow:auto}
 .web-more li{display:flex;align-items:center;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--line)}

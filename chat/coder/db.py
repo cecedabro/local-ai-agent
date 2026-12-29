@@ -185,6 +185,12 @@ CREATE TABLE IF NOT EXISTS browser_sites (
     created  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS browser_any (
+    username TEXT NOT NULL REFERENCES users(username),
+    way      TEXT NOT NULL,
+    PRIMARY KEY (username, way)
+);
+
 CREATE TABLE IF NOT EXISTS browser_logins (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL REFERENCES users(username),
@@ -1042,6 +1048,7 @@ class DB:
             conn.execute("DELETE FROM sources WHERE username = ?", (username,))
             conn.execute("DELETE FROM locks WHERE username = ?", (username,))
             conn.execute("DELETE FROM browser_sites WHERE username = ?", (username,))
+            conn.execute("DELETE FROM browser_any WHERE username = ?", (username,))
             conn.execute("DELETE FROM browser_logins WHERE username = ?", (username,))
             for table in self._image_tables():
                 conn.execute(f"DELETE FROM {table} WHERE username = ?", (username,))
@@ -1333,6 +1340,17 @@ class DB:
                 if r["site"] == site:
                     self._connect().execute("DELETE FROM browser_sites WHERE id = ?", (r["id"],))
             self._connect().commit()
+
+    def browser_any(self, username: str, way: str) -> bool:
+        """May the model ask to open an address that it came up with itself? Off until the user turns it on."""
+        with self._lock:
+            return self._connect().execute("SELECT 1 FROM browser_any WHERE username = ? AND way = ?", (username, way)).fetchone() is not None
+
+    def set_browser_any(self, username: str, way: str, on: bool) -> None:
+        with self._lock:
+            conn = self._connect()
+            conn.execute("INSERT OR IGNORE INTO browser_any (username, way) VALUES (?, ?)" if on else "DELETE FROM browser_any WHERE username = ? AND way = ?", (username, way))
+            conn.commit()
 
     def browser_state(self, username: str, way: str) -> dict[str, Any] | None:
         rows = self._browser_rows(username, way, "browser_logins")

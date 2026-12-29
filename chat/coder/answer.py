@@ -155,7 +155,7 @@ async def run_answer(db: Any, settings: Any, chat: dict, think: bool, *,
     if surf:
         surf.web = web
         specs = specs + browse.SPECS
-        hints += browse.HINT
+        hints += browse.HINT + (browse.ANY if surf.any else "")
     finder = webpics.Finder(db, chat, web.client, web.searxng, web.options.get("resolve")) if webpics.offered(cfg, chat["profile"]) and not web.problem else None     # SPEC §27
     if finder:
         specs = specs + [webpics.SPEC]
